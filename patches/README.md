@@ -223,9 +223,15 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   (desktop, not Classic) threw "(unknown C++ exception)" and "can only init the Organize Module once" at every start
   (#56, traced by the reporter). Checked with Lightroom 10.0: both dialogs gone, library and Local tab work;
   tests/winrt/apiinfo.c passes; Wine's own wintypes tests have 0 failures.
-- 0140 (2026-11-09): comctl32 ListView returns the mouse wheel to DefWindowProc, which forwards it to the
+- 0181 (2026-11-09, was 0140): comctl32 ListView returns the mouse wheel to DefWindowProc, which forwards it to the
   parent, when it has no scrollable range (GetScrollInfo fails or nMax - nMin + 1 <= nPage). Lightroom
   Classic's Folders list is a ListView inside an outer scroll view, and `LISTVIEW_MouseWheel` consumed
   every wheel message, so the panel never scrolled. User-confirmed: the panel now scrolls. Open: it
   scrolls too far per click, because one click sends about 5 to 10 events of -120. Not tested: a ListView
   with range 0 to 0 and page 0 still consumes the wheel.
+- 0182 (was 0137, then 0141): win32u draws flat caption buttons and a flat window frame in the border colours,
+  without the 3D edge lines.
+- 0183 (was 0142): dxcore QueryState and SetState answer AdapterMemoryBudget. The budget is the dedicated video
+  memory for the local segment group and the shared system memory for the non-local one. SetState stores the
+  reservation without enforcing it. Windows ML (DxO PureRAW 6) took the E_NOTIMPL as a failed device and ran
+  DeepPRIME on the CPU.
