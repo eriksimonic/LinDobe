@@ -103,7 +103,9 @@ class LauncherTests(unittest.TestCase):
                         XDG_CACHE_HOME=str(self.root / 'cache'),
                         PATH=f'{self.runtime}:/usr/bin:/bin')
         for key in ('ADOBEWINE_EXEC', 'REPORTS', 'TEST_RUNNING', 'TEST_WINDOWS',
-                    'TEST_EXIT_AFTER', 'TEST_EXE', 'GIO_EXTRA_MODULES'):
+                    'TEST_EXIT_AFTER', 'TEST_EXE', 'GIO_EXTRA_MODULES',
+                    # sync_dpi reads Xft.dpi from the host X server and writes LogPixels when it differs
+                    'DISPLAY', 'ADOBEWINE_DPI'):
             self.env.pop(key, None)
         config = Path(self.env['XDG_CONFIG_HOME']) / 'adobewine/config'
         config.parent.mkdir(parents=True)
@@ -144,6 +146,20 @@ class LauncherTests(unittest.TestCase):
         self.run_script('bin/adobewine', 'photoshop', self.file)
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
+
+    def test_dpi_is_written_only_when_it_differs(self):
+        self.env['ADOBEWINE_DPI'] = '144'
+        self.run_script('bin/adobewine', 'photoshop', self.file)
+        writes = [call[1] for call in self.calls('wine') if call[1][:2] == ['reg', 'add']]
+        self.assertEqual([w[2] for w in writes],
+                         ['HKCU\\Control Panel\\Desktop',
+                          'HKLM\\System\\CurrentControlSet\\Hardware Profiles\\Current\\Software\\Fonts'])
+        self.assertTrue(all(w[w.index('/d') + 1] == '144' for w in writes))
+        for name in ('user.reg', 'system.reg'):
+            (self.prefix / name).write_text('"LogPixels"=dword:00000090\n')
+        (self.state / 'calls.jsonl').unlink()
+        self.run_script('bin/adobewine', 'photoshop', self.file)
+        self.assertEqual([call[1] for call in self.calls('wine') if call[1][0] == 'reg'], [])
 
     def test_multiple_files_keep_argument_boundaries(self):
         other = self.root / 'Another file.psd'
