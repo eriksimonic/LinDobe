@@ -216,3 +216,5 @@ DXVK (patches-deps): `dxvk-3.1.1-flush-deferred-clears-before-external-rendering
 DXVK (patches-deps): `dxvk-3.1.1-device-lost-wake-waiters.patch` wakes threads waiting in Present or Map when the GPU device is lost. After Effects froze after a layout reset instead of reporting the GPU error and offering to save. Tests: tests/misc/presentlost.c, tests/misc/maplost.c.
 
 DXVK (patches-deps): `dxvk-3.1.1-thread-handle-protect-and-join-without-throw.patch` protects DXVK's thread handles from stray closes and logs instead of aborting when joining a thread fails. After Effects ended once in about 60 runs with "Joining thread failed"; defensive, the cause is not proven.
+
+vkd3d-proton (patches-deps): `vkd3d-proton-3.0.1-keep-allocator-for-closed-lists.patch` lets a closed command list hold its command allocator until the list is reset or released. Illustrator's enhanced Image Trace, also run by Concept to Vector, released the allocator between Close() and ExecuteCommandLists(); the Vulkan command pool was destroyed and freed command buffers were submitted, so Illustrator crashed and hung on exit (#81).
