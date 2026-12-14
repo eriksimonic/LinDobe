@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.11 - 2026-12-14
+
+- **A pen tablet that appears after the app has started now has pressure.** On Wayland desktops, the tablet's devices appear only when the first tablet shows up (OpenTabletDriver started after Photoshop, or the tablet plugged in later). Wine looked for tablets once, and Photoshop asks only once, at startup, so such a pen drew like a mouse, without pressure, until Photoshop was restarted. Now WinTab is ready on Wayland before any tablet appears, and a tablet that comes later (or is replugged on X11) is picked up at once: 6 of 6 test strokes taper with pressure, where every stroke was flat before. Mouse drawing is unchanged on machines without a tablet (patch 0251).
+- **Photoshop no longer crashes now and then when quitting.** About one quit in 13 ended with Adobe's "Release has encountered a problem" crash dialog. Photoshop closes a thread pool while a background job is still using it, which Windows allows; Wine stopped the program there. Fixed in Wine's thread pool (patch 0252, tests/threadpool/closepool.c).
+- **Logs keep Wine's error messages again.** The default `WINEDEBUG` setting meant to keep errors turned them all off by mistake, so a crash could leave nothing in the log. Logs now contain Wine's error lines (about 50 lines in a Photoshop session). The example in docs/TROUBLESHOOTING.md is fixed too (#146).
+
 ## 0.7.10 - 2026-12-13
 
 - **Concept to Vector in Illustrator no longer freezes.** After generating, Concept to Vector runs Illustrator's new AI Image Trace, which draws through D3D12. Our D3D12 layer (vkd3d-proton) threw away GPU work that Illustrator had prepared but not yet run, when Illustrator let go of its command allocator first. The next GPU submit crashed, Illustrator began to shut down, and the shutdown hung, so the window froze near the end of "Generating" (the "1st Party WebView is destroyed" message in the log was a side effect). Image Trace with **Enhanced Presets** on did the same. Both now complete: enhanced Image Trace 3 of 3 (it crashed every time before), Concept to Vector with an own image, and Illustrator quits normally afterwards (#81, patches-deps/vkd3d-proton-3.0.1-keep-allocator-for-closed-lists.patch).
