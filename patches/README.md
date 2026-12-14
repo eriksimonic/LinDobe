@@ -460,6 +460,17 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   showed as a black box for ~15 ms in 17 of 30 openings (#64; seen only on the real screen through the ScreenCast
   stream, the X window's pixels were already drawn). After: 0 of 50, shown median 22 ms after map; menu bar sweep
   0 of 55 black. tests/paint/popmenu.c (a plain TrackPopupMenuEx loop) did not flash without Photoshop's load.
+- 0251 (2026-12-14): winex11/wintab32: tablets plugged in after the application started. An unknown XInput2
+  tablet device makes wintab read the devices again and attach the open contexts; under XWayland with no tablet
+  yet, wintab reports the device and the three "xwayland-tablet" cursors with XWayland's fixed axes (Photoshop
+  asks once at startup and unloads wintab32 otherwise); wintab32 retries a failed load after 2 s. Before: a tablet
+  that came after Photoshop drew without pressure ("Could not map device id"); after: 6 of 6 strokes taper on a
+  fresh XWayland, mouse strokes and CPU unchanged on a server without a tablet. Found while testing #76.
+- 0252 (2026-12-14): ntdll: tp_object_submit no longer asserts !pool->shutdown. A pool closed with CloseThreadpool
+  lives until its objects are released and they can still be submitted (also from their own callbacks); Photoshop
+  2027 closed its pool before its work objects when quitting and died with 0x80000101 about 1 quit in 13.
+  tests/threadpool/closepool.c: 3/3 assert before, 10/10 ok after; Wine's ntdll threadpool and kernel32 thread
+  tests unchanged.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
