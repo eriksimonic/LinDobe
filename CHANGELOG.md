@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.10 - 2026-12-13
+
+- **Concept to Vector in Illustrator no longer freezes.** After generating, Concept to Vector runs Illustrator's new AI Image Trace, which draws through D3D12. Our D3D12 layer (vkd3d-proton) threw away GPU work that Illustrator had prepared but not yet run, when Illustrator let go of its command allocator first. The next GPU submit crashed, Illustrator began to shut down, and the shutdown hung, so the window froze near the end of "Generating" (the "1st Party WebView is destroyed" message in the log was a side effect). Image Trace with **Enhanced Presets** on did the same. Both now complete: enhanced Image Trace 3 of 3 (it crashed every time before), Concept to Vector with an own image, and Illustrator quits normally afterwards (#81, patches-deps/vkd3d-proton-3.0.1-keep-allocator-for-closed-lists.patch).
+
 ## 0.7.9 - 2026-12-11
 
 - **The Flatpak now includes Node, so `lindobe mcp aftereffects` works there too.** Run `flatpak run --command=lindobe io.github.le_birnes.LinDobe mcp aftereffects setup`; it prints the command to give your AI assistant. The server runs in its own sandbox and hands aerender and After Effects' scripting calls to the sandbox that runs Wine. Setup no longer needs git: without it, it downloads the same pinned versions as archives. New: `lindobe mcp aftereffects serve`, the command AI clients start (any install). Also everywhere: a call with After Effects closed now fails at once instead of after a timeout, and aerender's log, which the assistant reads, no longer drowns in GPU-layer messages.

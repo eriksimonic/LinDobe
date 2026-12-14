@@ -1,0 +1,113 @@
+vkd3d-proton 3.0.1: a closed command list keeps its command allocator alive until it is reset or released.
+
+Illustrator's enhanced Image Trace (also run by Concept to Vector) closes command lists, releases their
+allocator, then executes the lists. The allocator's last reference went with Release(), its Vulkan command
+pool was destroyed, and the submission thread submitted the freed command buffers: Wine's vkQueueSubmit
+faulted on the freed handle, Illustrator exited and hung on the way out (LinDobe issue #81).
+Close() now takes an internal allocator reference that Reset() and the list's destruction drop. Those
+references are counted apart so that ID3D12CommandAllocator::Reset() still resets the pool and Release()
+does not report them as pending executions. Base: v3.0.1 (3b10bd7a).
+
+diff --git a/libs/vkd3d/command.c b/libs/vkd3d/command.c
+index 84976e6..b560b19 100644
+--- a/libs/vkd3d/command.c
++++ b/libs/vkd3d/command.c
+@@ -38,6 +38,7 @@ static void d3d12_shared_fence_dec_ref(struct d3d12_shared_fence *fence);
+ static void d3d12_fence_iface_inc_ref(d3d12_fence_iface *iface);
+ static void d3d12_fence_iface_dec_ref(d3d12_fence_iface *iface);
+ static ULONG d3d12_command_allocator_dec_ref(struct d3d12_command_allocator *allocator);
++static void d3d12_command_list_release_submit_allocator(struct d3d12_command_list *list);
+ static HRESULT d3d12_fence_signal_cpu_timeline_semaphore(struct d3d12_fence *fence, uint64_t value);
+ 
+ /* This must be at least twice the number of texture region batches, since we must be able to resolve
+@@ -3027,8 +3028,10 @@ static ULONG STDMETHODCALLTYPE d3d12_command_allocator_Release(ID3D12CommandAllo
+         d3d_destruction_notifier_notify(&allocator->destruction_notifier);
+         pending = d3d12_command_allocator_dec_ref(allocator);
+ 
+-        /* If this does not go to zero, it means that there are still command lists in flight. */
+-        if (pending != 0)
++        /* If this does not go to zero, it means that there are still command lists in flight.
++         * Closed command lists keep a reference on purpose; that is not an application error. */
++        if (pending != 0 && pending > (unsigned int)vkd3d_atomic_uint32_load_explicit(
++                (uint32_t *)&allocator->closed_list_refcount, vkd3d_memory_order_acquire))
+         {
+             ERR("Released all public references, but there are still %u pending command lists "
+                 "awaiting execution from command allocator iface %p! Deferring release.\n", pending, iface);
+@@ -3103,8 +3106,12 @@ static HRESULT STDMETHODCALLTYPE d3d12_command_allocator_Reset(ID3D12CommandAllo
+         TRACE("Resetting command list %p.\n", list);
+     }
+ 
+-    /* We only expect there to be only one internal ref live, the public refcount. */
+-    if ((internal_refs = vkd3d_atomic_uint32_load_explicit(&allocator->internal_refcount, vkd3d_memory_order_acquire)) > 1)
++    /* We only expect there to be only one internal ref live, the public refcount.
++     * References held by closed command lists only keep the allocator alive, they don't
++     * block a reset: resetting the allocator invalidates those lists, as in D3D12. */
++    internal_refs = vkd3d_atomic_uint32_load_explicit(&allocator->internal_refcount, vkd3d_memory_order_acquire);
++    internal_refs -= vkd3d_atomic_uint32_load_explicit((uint32_t *)&allocator->closed_list_refcount, vkd3d_memory_order_acquire);
++    if (internal_refs > 1)
+     {
+         /* HACK: There are currently command lists waiting to be submitted to the queue in the submission threads.
+          * Buggy application, but work around this by not resetting the command pool this time.
+@@ -6606,6 +6613,7 @@ ULONG STDMETHODCALLTYPE d3d12_command_list_Release(d3d12_command_list_iface *ifa
+         /* When command pool is destroyed, all command buffers are implicitly freed. */
+         if (list->allocator)
+             d3d12_command_allocator_free_command_buffer(list->allocator, list);
++        d3d12_command_list_release_submit_allocator(list);
+ 
+ #ifdef VKD3D_ENABLE_PROFILING
+         vkd3d_timestamp_profiler_reset_command_list(list->device->timestamp_profiler, list);
+@@ -6889,7 +6897,13 @@ static HRESULT STDMETHODCALLTYPE d3d12_command_list_Close(d3d12_command_list_ifa
+     if (list->allocator)
+     {
+         d3d12_command_allocator_free_command_buffer(list->allocator, list);
++        /* Keep the allocator alive while the closed list can still be executed. Without this
++         * reference, an allocator released between Close() and ExecuteCommandLists() destroys
++         * its Vulkan command pool, and the queue then submits freed command buffers
++         * (Illustrator's enhanced Image Trace, which works on Windows). */
+         list->submit_allocator = list->allocator;
++        InterlockedIncrement(&list->submit_allocator->closed_list_refcount);
++        d3d12_command_allocator_inc_ref(list->submit_allocator);
+         list->allocator = NULL;
+     }
+ 
+@@ -7173,6 +7187,18 @@ static void d3d12_command_list_reset_api_state(struct d3d12_command_list *list,
+     ID3D12GraphicsCommandList10_SetPipelineState(iface, initial_pipeline_state);
+ }
+ 
++static void d3d12_command_list_release_submit_allocator(struct d3d12_command_list *list)
++{
++    struct d3d12_command_allocator *allocator = list->submit_allocator;
++
++    list->submit_allocator = NULL;
++    if (allocator)
++    {
++        InterlockedDecrement(&allocator->closed_list_refcount);
++        d3d12_command_allocator_dec_ref(allocator);
++    }
++}
++
+ static void d3d12_command_list_reset_internal_state(struct d3d12_command_list *list)
+ {
+     size_t i;
+@@ -7196,7 +7222,7 @@ static void d3d12_command_list_reset_internal_state(struct d3d12_command_list *l
+     list->transfer_batch.tracked_copy_buffer_count = 0;
+     list->wbi_batch.batch_len = 0;
+     list->query_resolve_count = 0;
+-    list->submit_allocator = NULL;
++    d3d12_command_list_release_submit_allocator(list);
+     list->dgc_batch.draws_count = 0;
+ 
+     for (i = 0; i < list->retained_resources_count; i++)
+diff --git a/libs/vkd3d/vkd3d_private.h b/libs/vkd3d/vkd3d_private.h
+index 63154f9..dd6a859 100644
+--- a/libs/vkd3d/vkd3d_private.h
++++ b/libs/vkd3d/vkd3d_private.h
+@@ -2627,6 +2627,8 @@ struct d3d12_command_allocator
+     ID3D12CommandAllocator ID3D12CommandAllocator_iface;
+     LONG refcount;
+     LONG internal_refcount;
++    /* internal references held by closed command lists, see d3d12_command_list_Close() */
++    LONG closed_list_refcount;
+ 
+     D3D12_COMMAND_LIST_TYPE type;
+ 
