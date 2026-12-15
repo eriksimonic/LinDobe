@@ -136,10 +136,16 @@ PY
     exit 0 ;;
   *)
     exe=
-    while IFS='|' read -r command _ folder program _; do
+    while IFS='|' read -r command title folder program _; do
       [ "$cmd" = "$command" ] || continue
-      folder="$(app_folder "$folder")"
+      folder="$(app_folder "$folder" "$program")"
       path="$folder/$program"
+      if [ ! -f "$ADOBE_PROGRAM_FILES/$path" ]; then   # Wine would only log "failed to open": say it where it is seen
+        msg="$title is not installed in this LinDobe prefix ($WINEPREFIX). Install it from Creative Cloud: lindobe cc"
+        echo "$msg" >&2
+        [ -t 2 ] || aw_notify "LinDobe: $title is not installed" "$msg"
+        exit 1
+      fi
       [ "$cmd" = photoshop ] && photoshop_wintab "$folder"
       exe="C:\\Program Files\\Adobe\\${path//\//\\}"
       break
@@ -166,7 +172,7 @@ follow_desktop_dpi() {
 }
 follow_desktop_dpi
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.
-ls "${XDG_DATA_HOME:-$HOME/.local/share}"/applications/adobewine-*.desktop >/dev/null 2>&1 &&
+[ -n "$(old_lindobe_menu_entries)" ] &&
   { "$LINDOBE_SRC/scripts/install-launchers.sh" >/dev/null 2>&1 & }
 # Linux paths (from a file manager or a .desktop %F) become Windows paths.
 args=()
