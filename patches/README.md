@@ -479,6 +479,10 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   so jscript dropped the write and IHTMLWindow2_location_hook never ran. Adobe's licensing pages finish with
   window.location = "https://oobe.adobe.com/?workflow_completed=...": Continue / Quit did nothing; after, Quit on
   Illustrator's licensing page navigates there and Illustrator quits. tests/mshtml/loc-assign.html (iexplore).
+- 0255 (2026-12-15): winex11: a plain popup owned by an enabled captioned window is managed (transient for its
+  owner). Acrobat's quick-tools strip was unmanaged and stayed above every other application on KDE Wayland
+  (#145). Popups shown while the owner is disabled (modal dialog content) stay unmanaged. With warn+x11drv the
+  rule fired for Acrobat's strip, tool menus and notices only; none in Photoshop or Illustrator.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
