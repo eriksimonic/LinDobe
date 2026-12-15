@@ -1,0 +1,67 @@
+From: le-birnes
+Subject: [PATCH] mshtml: clip the text of input and textarea at their padding box, as IE does.
+
+Gecko 47's forms.css sets overflow-clip-box: content-box on input and textarea, so their text is clipped at
+the inner edge of the padding. IE (and Gecko since Firefox 59, in the block direction) clips at the padding
+box. A text box sized just under its line plus padding then shows only part of its text: on the QR code
+sign-in page of Adobe's Creative Cloud installer (delegated.identity.adobe.com/darq/qr), the link field is a
+border-box textarea of 18px with 4px padding, and only the top half of the link was visible.
+
+Each document gets an agent sheet "input,textarea{overflow-clip-box:padding-box}" through
+nsIDOMWindowUtils::LoadSheetUsingURIString when its document mode is locked (overflow-clip-box is a UA-only
+property). Tested: the installer's QR page at 96 and 144 DPI shows the whole link; a page with the same field
+in six variants (fonts, line-height, padding, 43px, input) shows every one whole, and was cut before.
+---
+--- a/dlls/mshtml/mutation.c
++++ b/dlls/mshtml/mutation.c
+@@ -456,6 +456,38 @@
+ }
+ 
+ /*
++ * Gecko 47's forms.css clips the text of input and textarea at their content box (overflow-clip-box:
++ * content-box). IE, and Gecko itself since Firefox 59, clip it at the padding box: text may run into the
++ * padding. A text box made smaller than its line plus padding shows only part of its text here (Adobe's QR
++ * code sign-in page in the Creative Cloud installer: its 18px border-box link textarea with 4px padding showed
++ * the top half of the link). overflow-clip-box is a UA-only property, so the sheet is loaded as an agent sheet.
++ */
++static void add_text_control_clip_sheet(HTMLDocumentNode *doc)
++{
++    static const char sheet[] = "data:text/css,input,textarea%7Boverflow-clip-box:padding-box%7D";
++    nsIDOMWindowUtils *window_utils = NULL;
++    nsACString uri_str;
++    nsresult nsres;
++
++    if(!doc->window || !doc->window->base.outer_window || !doc->window->base.outer_window->nswindow)
++        return;
++
++    get_nsinterface((nsISupports*)doc->window->base.outer_window->nswindow, &IID_nsIDOMWindowUtils,
++                    (void**)&window_utils);
++    if(!window_utils)
++        return;
++
++    nsACString_InitDepend(&uri_str, sheet);
++    nsres = nsIDOMWindowUtils_LoadSheetUsingURIString(window_utils, &uri_str, 0 /* AGENT_SHEET */);
++    nsACString_Finish(&uri_str);
++    if(NS_FAILED(nsres))
++        WARN("LoadSheetUsingURIString failed: %08lx\n", nsres);
++    else
++        TRACE("%p: text control clip sheet added\n", doc);
++    nsIDOMWindowUtils_Release(window_utils);
++}
++
++/*
+  * We may change document mode only in early stage of document lifetime.
+  * Later attempts will not have an effect.
+  */
+@@ -473,8 +505,10 @@
+                 doc->document_mode = COMPAT_MODE_QUIRKS;
+         }
+ 
+-        if(doc->html_document)
++        if(doc->html_document) {
+             nsIDOMHTMLDocument_SetIECompatMode(doc->html_document, get_compat_mode_version(doc->document_mode));
++            add_text_control_clip_sheet(doc);
++        }
+     }
+ 
+     TRACE("%p: %d\n", doc, doc->document_mode);
