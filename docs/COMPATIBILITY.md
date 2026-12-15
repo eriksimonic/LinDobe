@@ -121,7 +121,7 @@ use the same packages, but were not tested separately.
 | GNOME 46+ (Wayland/XWayland or X11) | untested |
 | Xfce, Cinnamon, MATE (X11) | untested, expected to work |
 | Hyprland, Sway, niri (XWayland) | untested; tiling layouts may fight Adobe's floating panels |
-| Native Wayland driver (opt-in, 0.6.9) | experimental: tested on Hyprland by a contributor (#88) and on KDE Plasma 6 |
+| Native Wayland driver (opt-in, 0.6.9) | experimental: tested on Hyprland by a contributor (#88) and on KDE Plasma 6; on in-between scales (125%, 140%, 175%) the apps draw at the next 50% step and the desktop scales them down (0.7.13) |
 
 Wine windows are created without window-manager decorations (Adobe apps draw their own
 title bars). HiDPI: the reference machine runs at 100 % scale; fractional scaling under
