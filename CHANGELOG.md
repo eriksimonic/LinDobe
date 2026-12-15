@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.12 - 2026-12-15
+
+- **"Sign out of another device" works inside the app.** When your Adobe account is already active on two devices, Adobe asks you to sign out of one. Pressing Sign out on that page failed with "Sorry, our server is not responding", because Wine's built-in browser could not send the request Adobe uses to sign a device out. It now goes through, and Adobe answers "You activated this device successfully" (#149, patch 0253).
+- **The buttons that close Adobe's licensing pages work.** "Continue", "Quit Illustrator" and the like did nothing on Adobe's sign-in and licensing pages; only the window's X closed them. These pages finish by moving to an Adobe address that tells the app they are done, and Wine ignored that kind of page change. Fixed in Wine's built-in browser (#149, patch 0254).
+
 ## 0.7.11 - 2026-12-14
 
 - **A pen tablet that appears after the app has started now has pressure.** On Wayland desktops, the tablet's devices appear only when the first tablet shows up (OpenTabletDriver started after Photoshop, or the tablet plugged in later). Wine looked for tablets once, and Photoshop asks only once, at startup, so such a pen drew like a mouse, without pressure, until Photoshop was restarted. Now WinTab is ready on Wayland before any tablet appears, and a tablet that comes later (or is replugged on X11) is picked up at once: 6 of 6 test strokes taper with pressure, where every stroke was flat before. Mouse drawing is unchanged on machines without a tablet (patch 0251).

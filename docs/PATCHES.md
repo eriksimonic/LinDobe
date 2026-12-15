@@ -210,6 +210,8 @@ to WineHQ; help with that is very welcome.
 | 0250 | winex11 | Popups stay transparent one compositor frame after their first frame (`WINE_POPUP_VEIL_SETTLE` ms, default 25, 0 = with the frame as in 0189): Photoshop's document-tab right-click menu no longer flashes as a black box (#64) |
 | 0251 | winex11, wintab32 | A pen tablet that appears after the app started gets pressure: an unknown tablet device makes wintab read the devices again and attach the open contexts; on XWayland with no tablet yet, wintab reports the device and cursors XWayland will create (Photoshop asks once at startup and turns WinTab off otherwise); a failed load is retried after 2 s |
 | 0252 | ntdll | Work can still be submitted to a thread pool after CloseThreadpool, as on Windows (the pool lives until its objects are freed). Photoshop 2027 did this when quitting and Wine stopped it with an assertion, about one quit in 13 |
+| 0253 | mshtml, urlmon | Web pages inside apps can send DELETE and other request types (before, only GET, PUT and POST; PUT went out as POST). Adobe's "Sign out of another device" page failed with "our server is not responding" (#149) |
+| 0254 | mshtml | `window.location = url` navigates again in IE9+ pages (the write was silently ignored). Adobe's licensing pages end that way: their Continue and Quit buttons did nothing (#149) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
