@@ -213,6 +213,7 @@ to WineHQ; help with that is very welcome.
 | 0253 | mshtml, urlmon | Web pages inside apps can send DELETE and other request types (before, only GET, PUT and POST; PUT went out as POST). Adobe's "Sign out of another device" page failed with "our server is not responding" (#149) |
 | 0254 | mshtml | `window.location = url` navigates again in IE9+ pages (the write was silently ignored). Adobe's licensing pages end that way: their Continue and Quit buttons did nothing (#149) |
 | 0255 | winex11 | A plain popup owned by an app's main window is handed to the window manager, so it stays with that window. Acrobat's quick-tools strip stayed above every other app on KDE Wayland (#145) |
+| 0256 | mshtml | Text boxes in Wine's built-in browser clip their text where Windows does (at the padding's outer edge). The link on Adobe's QR code sign-in page showed only its top half |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

@@ -483,6 +483,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   owner). Acrobat's quick-tools strip was unmanaged and stayed above every other application on KDE Wayland
   (#145). Popups shown while the owner is disabled (modal dialog content) stay unmanaged. With warn+x11drv the
   rule fired for Acrobat's strip, tool menus and notices only; none in Photoshop or Illustrator.
+- 0256 (2026-12-15): mshtml: input and textarea clip their text at the padding box, as IE does (Gecko 47's
+  forms.css clips at the content box). The link on Adobe's QR code sign-in page (Creative Cloud installer)
+  showed only its top half.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
