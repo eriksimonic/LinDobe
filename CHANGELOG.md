@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.13 - 2026-12-15
 
 - **Wayland mode: in-between scales look like on a Mac.** With Wine's own Wayland driver (opt-in), on a desktop at 125%, 140% or 175% the apps now draw at the next 50% step (150% or 200%) and your desktop scales them down to its own size, as macOS does. Adobe's interface has layouts for 100%, 150% and 200%, and in-between scales cut text off in some dialogs; now every dialog gets a layout it was designed for, at the size you chose. The X11 mode (the default) is unchanged. `WINE_WAYLAND_SCALE_UP=0` turns it off (patch 0257).
 - **The link on Adobe's QR code sign-in page is readable.** When the Creative Cloud installer or an app asks you to sign in with a QR code, the link below the code, for signing in from another browser, showed only the top half of its letters. Wine's built-in browser cut text boxes off at the inside edge of their padding, where Windows lets the text run into it (patch 0256).
