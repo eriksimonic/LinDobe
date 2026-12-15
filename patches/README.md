@@ -471,6 +471,14 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   2027 closed its pool before its work objects when quitting and died with 0x80000101 about 1 quit in 13.
   tests/threadpool/closepool.c: 3/3 assert before, 10/10 ok after; Wine's ntdll threadpool and kernel32 thread
   tests unchanged.
+- 0253 (2026-12-14): mshtml/urlmon: DELETE and other HTTP methods are sent (nsChannel_SetRequestMethod failed them
+  with "Invalid method"), PUT is no longer sent as POST. Adobe's device-limit page signs a device out with DELETE
+  v1/activations: before, "Sorry, our server is not responding" (#149); after, "You activated this device
+  successfully".
+- 0254 (2026-12-15): mshtml: window.location = url navigates in IE9+ modes. The prototype accessor had no setter,
+  so jscript dropped the write and IHTMLWindow2_location_hook never ran. Adobe's licensing pages finish with
+  window.location = "https://oobe.adobe.com/?workflow_completed=...": Continue / Quit did nothing; after, Quit on
+  Illustrator's licensing page navigates there and Illustrator quits. tests/mshtml/loc-assign.html (iexplore).
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

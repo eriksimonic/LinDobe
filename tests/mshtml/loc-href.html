@@ -1,0 +1,7 @@
+<html><head><meta http-equiv="X-UA-Compatible" content="IE=edge"><script>
+window.onload = function() {
+  if (location.search.indexOf("done") >= 0) { document.title = "href: navigated"; return; }
+  document.title = "href: did not navigate";
+  try { location.href = "loc-href.html?done"; } catch(e) { document.title = "href: threw " + e.message; }
+};
+</script></head><body>x</body></html>

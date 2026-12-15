@@ -1,0 +1,46 @@
+From: le-birnes
+Subject: [PATCH] mshtml: window.location = url navigates again in IE9+ modes.
+
+In IE9+ document modes JavaScript reaches window.location through an accessor on the prototype, built from
+the IDL, which has only a getter: "window.location = url" was dropped silently (jscript "prop_put no
+setter") and IHTMLWindow2_location_hook, which forwards the write to location.href, never ran.
+location.href = url worked.
+
+A prototype property with a hook now also gets a setter, and a property put runs the hook first; a hook
+that does not take the write (S_FALSE) on a read-only property leaves it ignored, as before.
+
+Adobe's licensing pages (NGL workflows in the IE control) end with window.location = "https://oobe.adobe.com/
+?workflow_completed=..."; the host watches for that navigation. Their Continue and Quit buttons did nothing
+(public #149). After: Quit navigates there and Illustrator quits. tests/mshtml/loc-assign.html in iexplore:
+before, no second request; after, loc-assign.html?done is loaded (loc-href.html loads both times).
+---
+--- a/dlls/mshtml/dispex.c
++++ b/dlls/mshtml/dispex.c
+@@ -2707,7 +2707,9 @@
+                 desc->flags |= PROPF_ENUMERABLE;
+             if(This->info->is_prototype) {
+                 desc->iid = This->info->desc->id;
+-                if(func->put_vtbl_off)
++                /* a hook may accept writes to a read-only property (window.location = url forwards to
++                 * location.href), so it needs a setter as well */
++                if(func->put_vtbl_off || func->hook)
+                     desc->flags |= PROPF_WRITABLE;
+             }else {
+                 desc->flags |= PROPF_WRITABLE;
+@@ -2813,9 +2815,15 @@
+         assert(func->get_vtbl_off);
+         return builtin_propget(This, func, dp, ret, ei, caller);
+     case DISPATCH_PROPERTYPUT:
+-        assert(func->put_vtbl_off);
+         if(ret)
+             V_VT(ret) = VT_EMPTY;
++        if(func->hook) {
++            HRESULT hres = func->hook(This, flags, dp, ret, ei, caller);
++            if(hres != S_FALSE)
++                return hres;
++        }
++        if(!func->put_vtbl_off)
++            return S_OK; /* read-only: the write is ignored, as before */
+         return builtin_propput(This, func, dp, ei, caller);
+     default:
+         assert(0);
