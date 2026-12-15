@@ -12,12 +12,12 @@ nsIDOMWindowUtils::LoadSheetUsingURIString when its document mode is locked (ove
 property). Tested: the installer's QR page at 96 and 144 DPI shows the whole link; a page with the same field
 in six variants (fonts, line-height, padding, 43px, input) shows every one whole, and was cut before.
 
-The same sheet centres the QR code on that page only (@-moz-document url-prefix of the page; LinDobe's choice,
-the page itself puts it on the left). Tested: centred, the link whole below it.
+The same sheet centres the QR code and makes the link box 28px tall on that page only (@-moz-document
+url-prefix of the page; LinDobe's choice). Tested: centred, the link whole in a 28px box below it.
 ---
 --- a/dlls/mshtml/mutation.c
 +++ b/dlls/mshtml/mutation.c
-@@ -456,6 +456,42 @@
+@@ -456,6 +456,44 @@
  }
  
  /*
@@ -29,11 +29,13 @@ the page itself puts it on the left). Tested: centred, the link whole below it.
 + */
 +static void add_text_control_clip_sheet(HTMLDocumentNode *doc)
 +{
-+    /* The second rule centres the QR code on Adobe's QR code sign-in page (LinDobe's choice; the page puts it
-+     * on the left): only that page's URL matches. */
++    /* The rules in @-moz-document apply to Adobe's QR code sign-in page only (LinDobe's choice): the QR code is
++     * centred (the page puts it on the left) and the link box gets room around its line (the page's script makes
++     * it 18px). */
 +    static const char sheet[] = "data:text/css,input,textarea%7Boverflow-clip-box:padding-box%7D"
 +        "@-moz-document%20url-prefix(%22https://delegated.identity.adobe.com/darq/qr/%22)%7B"
-+        "%23qr-container%7Btext-align:center%20!important%7D%7D";
++        "%23qr-container%7Btext-align:center%20!important%7D"
++        "%23link%7Bheight:28px%20!important%7D%7D";
 +    nsIDOMWindowUtils *window_utils = NULL;
 +    nsACString uri_str;
 +    nsresult nsres;
@@ -60,7 +62,7 @@ the page itself puts it on the left). Tested: centred, the link whole below it.
   * We may change document mode only in early stage of document lifetime.
   * Later attempts will not have an effect.
   */
-@@ -473,8 +509,10 @@
+@@ -473,8 +511,10 @@
                  doc->document_mode = COMPAT_MODE_QUIRKS;
          }
  

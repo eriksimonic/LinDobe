@@ -2,7 +2,7 @@
 
 ## 0.7.14 - 2026-12-15
 
-- **The QR code on Adobe's sign-in page is centred.** Adobe's page puts it at the left edge under the heading; LinDobe now shows it in the middle of the window, above the link (patch 0256).
+- **The QR code on Adobe's sign-in page is centred.** Adobe's page puts it at the left edge under the heading; LinDobe now shows it in the middle of the window, and the link box below it is taller so the link sits in it comfortably (patch 0256).
 
 ## 0.7.13 - 2026-12-15
 
