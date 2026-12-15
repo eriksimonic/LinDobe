@@ -460,6 +460,29 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   showed as a black box for ~15 ms in 17 of 30 openings (#64; seen only on the real screen through the ScreenCast
   stream, the X window's pixels were already drawn). After: 0 of 50, shown median 22 ms after map; menu bar sweep
   0 of 55 black. tests/paint/popmenu.c (a plain TrackPopupMenuEx loop) did not flash without Photoshop's load.
+- 0251 (2026-12-14): winex11/wintab32: tablets plugged in after the application started. An unknown XInput2
+  tablet device makes wintab read the devices again and attach the open contexts; under XWayland with no tablet
+  yet, wintab reports the device and the three "xwayland-tablet" cursors with XWayland's fixed axes (Photoshop
+  asks once at startup and unloads wintab32 otherwise); wintab32 retries a failed load after 2 s. Before: a tablet
+  that came after Photoshop drew without pressure ("Could not map device id"); after: 6 of 6 strokes taper on a
+  fresh XWayland, mouse strokes and CPU unchanged on a server without a tablet. Found while testing #76.
+- 0252 (2026-12-14): ntdll: tp_object_submit no longer asserts !pool->shutdown. A pool closed with CloseThreadpool
+  lives until its objects are released and they can still be submitted (also from their own callbacks); Photoshop
+  2027 closed its pool before its work objects when quitting and died with 0x80000101 about 1 quit in 13.
+  tests/threadpool/closepool.c: 3/3 assert before, 10/10 ok after; Wine's ntdll threadpool and kernel32 thread
+  tests unchanged.
+- 0253 (2026-12-14): mshtml/urlmon: DELETE and other HTTP methods are sent (nsChannel_SetRequestMethod failed them
+  with "Invalid method"), PUT is no longer sent as POST. Adobe's device-limit page signs a device out with DELETE
+  v1/activations: before, "Sorry, our server is not responding" (#149); after, "You activated this device
+  successfully".
+- 0254 (2026-12-15): mshtml: window.location = url navigates in IE9+ modes. The prototype accessor had no setter,
+  so jscript dropped the write and IHTMLWindow2_location_hook never ran. Adobe's licensing pages finish with
+  window.location = "https://oobe.adobe.com/?workflow_completed=...": Continue / Quit did nothing; after, Quit on
+  Illustrator's licensing page navigates there and Illustrator quits. tests/mshtml/loc-assign.html (iexplore).
+- 0255 (2026-12-15): winex11: a plain popup owned by an enabled captioned window is managed (transient for its
+  owner). Acrobat's quick-tools strip was unmanaged and stayed above every other application on KDE Wayland
+  (#145). Popups shown while the owner is disabled (modal dialog content) stay unmanaged. With warn+x11drv the
+  rule fired for Acrobat's strip, tool menus and notices only; none in Photoshop or Illustrator.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

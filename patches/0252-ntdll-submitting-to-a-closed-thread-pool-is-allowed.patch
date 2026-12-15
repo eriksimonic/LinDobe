@@ -1,0 +1,32 @@
+From: le-birnes
+Subject: [PATCH] ntdll: Submitting to an object of a closed thread pool is allowed.
+
+CloseThreadpool on a pool that still has work, timer, wait or I/O objects does not end it: Windows frees
+the pool once those objects are released, and until then they can still be submitted, also from their
+own callbacks. tp_object_submit asserted !pool->shutdown, so an application that closes its pool first
+and its work objects later died with an assertion (exception 0x80000101). Photoshop 2027 did this when
+quitting, about 1 quit in 13: Adobe's crash dialog, "Unhandled exception 0x80000101" in tp_object_submit
+called from a Photoshop thread-pool callback.
+
+Nothing else needed changing: the objects hold pool references, a submit to a pool without workers starts
+one (num_busy_workers >= num_workers), and a worker of a closed pool runs the queue empty before it exits.
+
+wine/tests/threadpool/closepool.c (closes the pool while a work item resubmits itself 20 times): before,
+3 of 3 runs died on the assert; after, 10 of 10 run all 20 callbacks. Wine's ntdll threadpool (4728) and
+kernel32 thread (979) tests give the same results before and after. Photoshop 2027: 3 of 3 start, draw,
+quit cycles without a crash.
+---
+diff --color -ru a/dlls/ntdll/threadpool.c b/dlls/ntdll/threadpool.c
+--- a/dlls/ntdll/threadpool.c	2026-10-30 09:49:25.113783503 -0300
++++ b/dlls/ntdll/threadpool.c	2026-12-14 09:38:50.347345413 -0300
+@@ -2080,7 +2080,9 @@
+     NTSTATUS status = STATUS_UNSUCCESSFUL;
+ 
+     assert( !object->shutdown );
+-    assert( !pool->shutdown );
++    /* A pool closed with CloseThreadpool lives on until its objects are released, and they can still be
++     * submitted, also from their own callbacks (Photoshop 2027 when it quits). The objects hold pool
++     * references; with no worker left, one is started below and exits when the queue is empty. */
+ 
+     RtlEnterCriticalSection( &pool->cs );
+ 

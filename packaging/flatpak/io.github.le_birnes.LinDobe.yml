@@ -159,7 +159,9 @@ modules:
         commit: 3b10bd7a7ec6a7347e616cf8bea59333afec2255
         dest: deps/src/vkd3d-proton-adobewine
       - type: patch
-        path: ../../patches-deps/vkd3d-proton-3.0.1-export-shared-buffers.patch
+        paths:
+          - ../../patches-deps/vkd3d-proton-3.0.1-export-shared-buffers.patch
+          - ../../patches-deps/vkd3d-proton-3.0.1-keep-allocator-for-closed-lists.patch
         dest: deps/src/vkd3d-proton-adobewine
       - type: git                     # d3d11.dll: Intel GPU counter for Premiere, idle swapchains given up (Audition), WinRT surfaces (Lightroom), resize leak and device-loss freeze (After Effects)
         url: https://github.com/doitsujin/dxvk.git

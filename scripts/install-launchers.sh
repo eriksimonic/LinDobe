@@ -3,11 +3,16 @@
 # KDE, GNOME, Xfce, ...). Remove them again with --remove.
 set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
+source "$LINDOBE_SRC/bin/app-catalog.sh"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICONS="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
 MIME="${XDG_DATA_HOME:-$HOME/.local/share}/mime"
 # Entries of LinDobe 0.6 and earlier (named adobewine-*) are replaced, so no app is listed twice.
-rm -f "$APPS"/adobewine-*.desktop "$ICONS"/adobewine-*.png "$MIME/packages/adobewine.xml"
+old=$(old_lindobe_menu_entries)
+while IFS= read -r f; do
+  [ -n "$f" ] && rm -f "$f" "$ICONS/$(basename "${f%.desktop}").png"
+done <<<"$old"
+[ -n "$old" ] && rm -f "$MIME/packages/adobewine.xml"
 if [ "${1:-}" = --remove ]; then
   rm -f "$APPS"/lindobe-*.desktop "$ICONS"/lindobe-*.png
   if [ -f "$MIME/packages/lindobe.xml" ]; then
@@ -36,7 +41,6 @@ desktop_arg() {
   arg="${arg//$'\t'/\\t}"
   printf '"%s"' "$arg"
 }
-source "$LINDOBE_SRC/bin/app-catalog.sh"
 icon() {  # icon <name> <exe>: default icon group, retaining color depth and alpha
   python3 "$LINDOBE_SRC/scripts/extract-app-icon.py" "$2" "$ICONS/lindobe-$1.png" || true
 }

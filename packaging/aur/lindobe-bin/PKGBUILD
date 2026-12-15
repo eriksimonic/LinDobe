@@ -1,6 +1,6 @@
 # Maintainer: LinDobe contributors (see https://github.com/le-birnes/LinDobe)
 pkgname=lindobe-bin
-pkgver=0.7.9
+pkgver=0.7.12
 pkgrel=1
 pkgdesc="LinDobe (prebuilt): Wine 11.20 with patches for Adobe Creative Cloud apps (Photoshop, Illustrator, Premiere Pro, Audition, Media Encoder)"
 arch=(x86_64)
@@ -29,7 +29,7 @@ optdepends=(
   'git: lindobe mcp aftereffects'
 )
 source=("${url}/releases/download/v${pkgver}/lindobe-${pkgver}-x86_64.tar.zst")
-sha256sums=('699d26d3daf5993c83b905af228ce438009f07dff9258f7a2c83548ba026d46c')
+sha256sums=('680e0c18812c88e025b7108f9599818870a9b327aa509eb52c911150b607e1eb')
 
 package() {
   cp -a "$srcdir/opt" "$pkgdir/"

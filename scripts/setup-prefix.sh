@@ -4,11 +4,12 @@
 #   --windows-fonts DIR   copy fonts from your own Windows installation (its C:\Windows\Fonts
 #                         folder, e.g. a mounted Windows partition). Strongly recommended:
 #                         Adobe's UI asks for Segoe UI, and Photoshop's menu bar crashes without it.
-#   --dpi N               UI scaling for the Adobe apps in DPI (96 = 100%, 144 = 150%, 192 = 200%).
-#                         Default: your desktop's scale (Xft.dpi), so apps match the rest of the
-#                         desktop on HiDPI screens; 96 when it cannot be read.
+#   --dpi N               UI scaling for the Adobe apps in DPI (96 = 100%, 144 = 150%, 192 = 200%), kept
+#                         as chosen. Default (or --dpi auto): your desktop's scale (Xft.dpi), followed at
+#                         every app start when you change it; 96 when it cannot be read.
 set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
+source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 # One setup at a time: two at once (a double start in the hub) download into the same files and break each other.
 # flock -o keeps the lock out of the programs setup starts, so a wineserver left running does not hold it.
 if [ -z "${LINDOBE_SETUP_LOCKED:-}" ] && command -v flock >/dev/null; then
@@ -183,12 +184,19 @@ fi
 wine reg add 'HKCU\Software\Wine\X11 Driver' /v Decorated /d N /f >/dev/null
 wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null
 # HiDPI: Wine draws at 96 DPI unless told otherwise, so on a 2x or 1.5x desktop Adobe's UI is tiny.
-[ -n "$DPI" ] || DPI=$(xrdb -query 2>/dev/null | awk '/^Xft\.dpi:/ {printf "%d", $2}') || true  # no xrdb (Flatpak runtime): pipefail would end setup
+# A scale chosen with --dpi N stays; otherwise each app start follows the desktop's (bin/lindobe, .lindobe-dpi).
+[ "$DPI" = auto ] && DPI=""
+DPI_MODE=fixed
+[ -n "$DPI" ] || { DPI_MODE=auto; DPI=$(aw_desktop_dpi) || true; }
 case "$DPI" in ''|*[!0-9]*) DPI=96 ;; esac
 [ "$DPI" -lt 96 ] && DPI=96; [ "$DPI" -gt 288 ] && DPI=288
-wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$DPI" /f >/dev/null
-wine reg add 'HKLM\System\CurrentControlSet\Hardware Profiles\Current\Software\Fonts' /v LogPixels /t REG_DWORD /d "$DPI" /f >/dev/null
-echo "UI scaling: $DPI DPI ($(( DPI * 100 / 96 ))%). Change with: lindobe setup --dpi N"
+aw_set_prefix_dpi "$DPI"
+echo "$DPI_MODE" > "$WINEPREFIX/.lindobe-dpi"
+if [ $DPI_MODE = auto ]; then
+  echo "UI scaling: $DPI DPI ($(( DPI * 100 / 96 ))%), following your desktop. Fix a scale with: lindobe setup --dpi N"
+else
+  echo "UI scaling: $DPI DPI ($(( DPI * 100 / 96 ))%), kept as chosen. Follow the desktop again with: lindobe setup --dpi auto"
+fi
 # Adobe apps lay out some dialogs wrongly at scales between the 50% steps (also on Windows): at 125% or 140%,
 # After Effects cuts the last line off its alerts. 100%, 150% and 200% are fine.
 if [ $(( DPI % 48 )) -ne 0 ]; then

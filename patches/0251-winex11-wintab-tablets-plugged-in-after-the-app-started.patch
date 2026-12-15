@@ -1,0 +1,391 @@
+From: le-birnes
+Subject: [PATCH] winex11, wintab32: Tablets plugged in after the application started.
+
+wintab read the tablet devices once, when the application first asked. A tablet that appeared later sent
+pen events no cursor mapped to ("Could not map device id N to a cursor" for every packet) and drew without
+pressure. Under XWayland this is the first tablet of a session: XWayland creates its "xwayland-tablet
+stylus/eraser/cursor:<seat>" devices only then (OpenTabletDriver started after Photoshop, a tablet plugged
+in). Under Xorg a replugged tablet gets new device ids. Found while testing public #76.
+
+- winex11: an XInput2 tablet event from an unknown device reads the devices again (once per device id) and
+  attaches the open contexts to them; tablet_attach_queue remembers every context owner, also before any
+  cursor exists, and looks each cursor's device up afresh.
+- winex11: under XWayland with no tablet yet, report the device and the three cursors XWayland will create,
+  with its fixed axes (X/Y 0-262143, pressure 0-65535, tilt -64..63; 9 buttons), device id unknown until
+  the tablet comes. Photoshop asks once at startup and unloads wintab32 when there is none; with the device
+  but no cursors it opened its context but asked for the pressure axis of a device index read from
+  uninitialised memory, and never had pressure.
+- wintab32: after a failed load, try again when asked 2 s later.
+
+Photoshop 2027 (WinTab on), a fresh rootful XWayland with no tablet, the virtual OpenTabletDriver Artist
+tablet plugged in after Photoshop started, strokes 5% -> 100% -> 5% pressure: before, every stroke a flat
+29-30 px; after, 6 of 6 taper 10 -> 29 -> 10 px, as with the tablet plugged in first. Mouse strokes on a
+server that never has a tablet draw the same; Photoshop's CPU the same (idle 27% vs 23%, single samples).
+---
+diff --color -ru a/dlls/winex11.drv/wintab.c b/dlls/winex11.drv/wintab.c
+--- a/dlls/winex11.drv/wintab.c	2026-12-03 22:57:24.012475453 -0300
++++ b/dlls/winex11.drv/wintab.c	2026-12-14 09:28:06.207625169 -0300
+@@ -482,6 +482,120 @@
+ }
+ 
+ 
++/* the system context and device axes, from the first pen's axes: X, Y, pressure, tilt X, tilt Y */
++static void set_system_axes( const XAxisInfo *Axis, int num_axes )
++{
++    if (num_axes>=1)
++    {
++        /* Axis 1 is X */
++        gSysDevice.X.axMin = Axis->min_value;
++        gSysDevice.X.axMax= Axis->max_value;
++        gSysDevice.X.axUnits = TU_INCHES;
++        gSysDevice.X.axResolution = Axis->resolution;
++        gSysContext.lcInOrgX = Axis->min_value;
++        gSysContext.lcOutOrgX = Axis->min_value;
++        gSysContext.lcInExtX = Axis->max_value;
++        gSysContext.lcOutExtX = Axis->max_value;
++        Axis++;
++    }
++    if (num_axes>=2)
++    {
++        /* Axis 2 is Y */
++        gSysDevice.Y.axMin = Axis->min_value;
++        gSysDevice.Y.axMax= Axis->max_value;
++        gSysDevice.Y.axUnits = TU_INCHES;
++        gSysDevice.Y.axResolution = Axis->resolution;
++        gSysContext.lcInOrgY = Axis->min_value;
++        gSysContext.lcOutOrgY = Axis->min_value;
++        gSysContext.lcInExtY = Axis->max_value;
++        gSysContext.lcOutExtY = Axis->max_value;
++        Axis++;
++    }
++    if (num_axes>=3)
++    {
++        /* Axis 3 is Normal Pressure */
++        gSysDevice.NPRESSURE.axMin = Axis->min_value;
++        gSysDevice.NPRESSURE.axMax= Axis->max_value;
++        /* pressure has no unit (the Wacom driver reports TU_NONE, 0) */
++        gSysDevice.NPRESSURE.axUnits = TU_NONE;
++        gSysDevice.NPRESSURE.axResolution = 0;
++        Axis++;
++    }
++    if (num_axes >= 5)
++    {
++        /* Axis 4 and 5 are X and Y tilt */
++        const XAxisInfo *XAxis = Axis;
++        Axis++;
++        if (max (abs(Axis->max_value),
++                 abs(XAxis->max_value)))
++        {
++            gSysDevice.ORIENTATION[0].axMin = 0;
++            gSysDevice.ORIENTATION[0].axMax = 3600;
++            gSysDevice.ORIENTATION[0].axUnits = TU_CIRCLE;
++            gSysDevice.ORIENTATION[0].axResolution
++                                        = CASTFIX32(3600);
++            gSysDevice.ORIENTATION[1].axMin = -1000;
++            gSysDevice.ORIENTATION[1].axMax = 1000;
++            gSysDevice.ORIENTATION[1].axUnits = TU_CIRCLE;
++            gSysDevice.ORIENTATION[1].axResolution
++                                        = CASTFIX32(3600);
++            gSysDevice.ORIENTATION[2].axMin = 0;
++            gSysDevice.ORIENTATION[2].axMax = 3600;
++            gSysDevice.ORIENTATION[2].axUnits = TU_CIRCLE;
++            gSysDevice.ORIENTATION[2].axResolution
++                                        = CASTFIX32(3600);
++            Axis++;
++        }
++    }
++}
++
++/* the axes of XWayland's "xwayland-tablet" devices (xwayland-input.c), the same for every tablet */
++static const XAxisInfo xwayland_tablet_axes[5] =
++{
++    { 10000, 0, 262143 }, { 10000, 0, 262143 }, { 1, 0, 65535 }, { 57, -64, 63 }, { 57, -64, 63 },
++};
++
++/* the cursors XWayland's tablet devices will have: "xwayland-tablet stylus|eraser|cursor:<seat>",
++ * 9 buttons each. Until the devices exist they have no device id (PHYSID 0, which no device has);
++ * rescan_for_device reads the real ones. Photoshop reads the cursors' details once, when it opens
++ * its context, and with none it asked for the pressure axis of a device that does not exist. */
++static void add_xwayland_cursors( const char *seat )
++{
++    static const char *tools[] = { "stylus", "eraser", "cursor" };
++    char name[WT_MAX_NAME_LEN];
++    unsigned int i, j, len;
++
++    for (i = 0; i < ARRAY_SIZE(tools); i++)
++    {
++        WTI_CURSORS_INFO cursor;
++
++        memset( &cursor, 0, sizeof(cursor) );
++        snprintf( name, sizeof(name), "xwayland-tablet %s%s", tools[i], seat );
++        ntdll_umbstowcs( name, strlen( name ) + 1, cursor.NAME, WT_MAX_NAME_LEN );
++        cursor.ACTIVE = 1;
++        cursor.PKTDATA = PK_TIME | PK_CURSOR | PK_BUTTONS |  PK_X | PK_Y |
++                         PK_NORMAL_PRESSURE | PK_TANGENT_PRESSURE | PK_ORIENTATION;
++        cursor.BUTTONS = 9;
++        for (j = 0; j < cursor.BUTTONS; j++)
++        {
++            cursor.BUTTONMAP[j] = j + 1;
++            cursor.SYSBTNMAP[j] = 1 << j;
++        }
++        cursor.NPBUTTON = 1;
++        cursor.NPBTNMARKS[0] = 0;
++        cursor.NPBTNMARKS[1] = 1;
++        cursor.CAPABILITIES = CRC_MULTIMODE;
++        cursor.TYPE = get_cursor_type( name, "xwayland-pointer" );
++        /* like the scan: the cursor name once per button, then an empty string */
++        len = wcslen( cursor.NAME ) + 1;
++        cursor.cchBTNNAMES = len * cursor.BUTTONS + 1;
++        if (!(cursor.BTNNAMES = malloc( sizeof(WCHAR) * cursor.cchBTNNAMES ))) continue;
++        for (j = 0; j < cursor.BUTTONS; j++) memcpy( cursor.BTNNAMES + j * len, cursor.NAME, len * sizeof(WCHAR) );
++        cursor.BTNNAMES[len * cursor.BUTTONS] = 0;
++        if (!add_system_cursor( &cursor )) free( cursor.BTNNAMES );
++    }
++}
++
+ /***********************************************************************
+  *           x11drv_tablet_load_info
+  */
+@@ -497,11 +611,12 @@
+     XDeviceInfo *devices;
+     XDeviceInfo *target = NULL;
+     BOOL    axis_read_complete= FALSE;
++    BOOL    xwayland = FALSE;
++    char    xwayland_seat[16] = "";
+ 
+     XAnyClassPtr        any;
+     XButtonInfoPtr      Button;
+     XValuatorInfoPtr    Val;
+-    XAxisInfoPtr        Axis;
+ 
+     XDevice *opendevice;
+ 
+@@ -566,6 +681,13 @@
+         char *device_type = devices[loop].type ? XGetAtomName(data->display, devices[loop].type) : NULL;
+         WTI_CURSORS_INFO cursor;
+ 
++        if (device_type && !strcmp( device_type, "xwayland-pointer" ))
++        {
++            const char *seat = strrchr( devices[loop].name, ':' );
++
++            xwayland = TRUE;
++            if (!xwayland_seat[0] && seat && strlen( seat ) < sizeof(xwayland_seat)) strcpy( xwayland_seat, seat );
++        }
+         TRACE("Device %i:  [id %d|name %s|type %s|num_classes %d|use %d]\n",
+                 loop, (int) devices[loop].id, devices[loop].name, debugstr_a(device_type),
+                 devices[loop].num_classes, devices[loop].use );
+@@ -661,71 +783,7 @@
+                         */
+                         if (!axis_read_complete && cursor.TYPE == CSR_TYPE_PEN)
+                         {
+-                            Axis = (XAxisInfoPtr) ((char *) Val + sizeof
+-                                (XValuatorInfo));
+-
+-                            if (Val->num_axes>=1)
+-                            {
+-                                /* Axis 1 is X */
+-                                gSysDevice.X.axMin = Axis->min_value;
+-                                gSysDevice.X.axMax= Axis->max_value;
+-                                gSysDevice.X.axUnits = TU_INCHES;
+-                                gSysDevice.X.axResolution = Axis->resolution;
+-                                gSysContext.lcInOrgX = Axis->min_value;
+-                                gSysContext.lcOutOrgX = Axis->min_value;
+-                                gSysContext.lcInExtX = Axis->max_value;
+-                                gSysContext.lcOutExtX = Axis->max_value;
+-                                Axis++;
+-                            }
+-                            if (Val->num_axes>=2)
+-                            {
+-                                /* Axis 2 is Y */
+-                                gSysDevice.Y.axMin = Axis->min_value;
+-                                gSysDevice.Y.axMax= Axis->max_value;
+-                                gSysDevice.Y.axUnits = TU_INCHES;
+-                                gSysDevice.Y.axResolution = Axis->resolution;
+-                                gSysContext.lcInOrgY = Axis->min_value;
+-                                gSysContext.lcOutOrgY = Axis->min_value;
+-                                gSysContext.lcInExtY = Axis->max_value;
+-                                gSysContext.lcOutExtY = Axis->max_value;
+-                                Axis++;
+-                            }
+-                            if (Val->num_axes>=3)
+-                            {
+-                                /* Axis 3 is Normal Pressure */
+-                                gSysDevice.NPRESSURE.axMin = Axis->min_value;
+-                                gSysDevice.NPRESSURE.axMax= Axis->max_value;
+-                                /* pressure has no unit (the Wacom driver reports TU_NONE, 0) */
+-                                gSysDevice.NPRESSURE.axUnits = TU_NONE;
+-                                gSysDevice.NPRESSURE.axResolution = 0;
+-                                Axis++;
+-                            }
+-                            if (Val->num_axes >= 5)
+-                            {
+-                                /* Axis 4 and 5 are X and Y tilt */
+-                                XAxisInfoPtr        XAxis = Axis;
+-                                Axis++;
+-                                if (max (abs(Axis->max_value),
+-                                         abs(XAxis->max_value)))
+-                                {
+-                                    gSysDevice.ORIENTATION[0].axMin = 0;
+-                                    gSysDevice.ORIENTATION[0].axMax = 3600;
+-                                    gSysDevice.ORIENTATION[0].axUnits = TU_CIRCLE;
+-                                    gSysDevice.ORIENTATION[0].axResolution
+-                                                                = CASTFIX32(3600);
+-                                    gSysDevice.ORIENTATION[1].axMin = -1000;
+-                                    gSysDevice.ORIENTATION[1].axMax = 1000;
+-                                    gSysDevice.ORIENTATION[1].axUnits = TU_CIRCLE;
+-                                    gSysDevice.ORIENTATION[1].axResolution
+-                                                                = CASTFIX32(3600);
+-                                    gSysDevice.ORIENTATION[2].axMin = 0;
+-                                    gSysDevice.ORIENTATION[2].axMax = 3600;
+-                                    gSysDevice.ORIENTATION[2].axUnits = TU_CIRCLE;
+-                                    gSysDevice.ORIENTATION[2].axResolution
+-                                                                = CASTFIX32(3600);
+-                                    Axis++;
+-                                }
+-                            }
++                            set_system_axes( (XAxisInfoPtr)((char *)Val + sizeof(XValuatorInfo)), Val->num_axes );
+                             axis_read_complete = TRUE;
+                         }
+                         break;
+@@ -768,6 +826,18 @@
+     } /* for XListInputDevices */
+     pXFreeDeviceList(devices);
+ 
++    if (!axis_read_complete && xwayland)
++    {
++        /* XWayland creates its tablet devices when the first tablet appears, which can be after
++         * the application looked for one (OpenTabletDriver started later, a tablet plugged in).
++         * Applications such as Photoshop ask once at startup and unload wintab32 when there is no
++         * tablet. Report the device and cursors XWayland will create, with its fixed axes; their
++         * device ids come with the tablet (rescan_for_device). */
++        TRACE("XWayland without a tablet yet (seat %s)\n", debugstr_a(xwayland_seat));
++        set_system_axes( xwayland_tablet_axes, ARRAY_SIZE(xwayland_tablet_axes) );
++        add_xwayland_cursors( xwayland_seat );
++        axis_read_complete = TRUE;
++    }
+     if (!axis_read_complete)
+     {
+         disable_system_cursors();
+@@ -832,7 +902,7 @@
+     button_state[curnum] = rc;
+ }
+ 
+-static int cursor_from_device(DWORD deviceid, LPWTI_CURSORS_INFO *cursorp)
++static int find_cursor(DWORD deviceid, LPWTI_CURSORS_INFO *cursorp)
+ {
+     int i;
+     for (i = 0; i < CURSORMAX; i++)
+@@ -841,11 +911,17 @@
+             *cursorp = &gSysCursor[i];
+             return i;
+         }
+-
+-    ERR("Could not map device id %d to a cursor\n",  deviceid);
+     return -1;
+ }
+ 
++static int cursor_from_device(DWORD deviceid, LPWTI_CURSORS_INFO *cursorp)
++{
++    int i = find_cursor( deviceid, cursorp );
++
++    if (i < 0) ERR("Could not map device id %d to a cursor\n",  deviceid);
++    return i;
++}
++
+ static DWORD get_changed_state( WTPACKET *pkt)
+ {
+     DWORD change = 0;
+@@ -1003,6 +1079,30 @@
+     }
+ }
+ 
++static BOOL tablet_attach_queue( HWND owner );
++
++/* A tablet that was plugged in after the cursors were read (the first tablet of an XWayland
++ * session creates its "xwayland-tablet" devices then; under Xorg a replugged tablet gets new
++ * device ids) sends events no cursor maps to, and its pen drew without pressure. Read the
++ * devices again, once per unknown device id, and attach the open contexts to them. */
++static int rescan_for_device( int deviceid, LPWTI_CURSORS_INFO *cursorp )
++{
++    static int tried[32];
++    static unsigned int tried_count;
++    HWND owners[ARRAY_SIZE(attached_owners)];
++    unsigned int i;
++
++    for (i = 0; i < min( tried_count, ARRAY_SIZE(tried) ); i++) if (tried[i] == deviceid) return -1;
++    tried[tried_count++ % ARRAY_SIZE(tried)] = deviceid;
++
++    WARN( "tablet device %d is new, reading the tablet devices again\n", deviceid );
++    if (!load_tablet_info( hwndTabletDefault )) return -1;
++    memcpy( owners, attached_owners, sizeof(owners) );
++    for (i = 0; i < ARRAY_SIZE(owners); i++)
++        if (owners[i] && NtUserIsWindow( owners[i] )) tablet_attach_queue( owners[i] );
++    return find_cursor( deviceid, cursorp );
++}
++
+ /* XInput2 raw motion or button event of a tablet device (see x11drv_xinput2_select_tablet),
+  * each axis as 0..1 of its range */
+ BOOL x11drv_tablet_event( HWND hwnd, int deviceid, unsigned int buttons, Time time,
+@@ -1013,7 +1113,9 @@
+     LPWTI_CURSORS_INFO cursor;
+     int i, curnum;
+ 
+-    if (!hwndTabletDefault || (curnum = cursor_from_device( deviceid, &cursor )) < 0) return FALSE;
++    if (!hwndTabletDefault) return FALSE;
++    if ((curnum = find_cursor( deviceid, &cursor )) < 0 &&
++        (curnum = rescan_for_device( deviceid, &cursor )) < 0) return FALSE;
+     if (!hwnd) hwnd = owner_from_cursor();
+ 
+     /* XInput1 proximity events hardly arrive under XWayland: tell the app the pen came in
+@@ -1121,6 +1223,8 @@
+     if (!win || !xinput_handle) return FALSE;
+ 
+     TRACE("Creating context for window %p (%lx)  %i cursors\n", owner, win, gNumCursors);
++    /* also without a cursor yet: a tablet plugged in later is attached to it (rescan_for_device) */
++    add_attached_owner( owner );
+ 
+     devices = pXListInputDevices(data->display, &num_devices);
+ 
+@@ -1131,6 +1235,7 @@
+         int    event_number=0;
+ 
+         if (!gSysCursor[cur_loop].ACTIVE) continue;
++        target = NULL;
+ 
+         /* the cursor name fits in the buffer because too long names are skipped */
+         ntdll_wcstoumbs(gSysCursor[cur_loop].NAME, wcslen(gSysCursor[cur_loop].NAME) + 1,
+@@ -1158,11 +1263,7 @@
+             /* XInput2 delivers motion and buttons reliably (also under XWayland) */
+             BOOL xi2 = x11drv_xinput2_select_tablet( data->display, win, target->id );
+ 
+-            if (xi2)
+-            {
+-                save_cursor_axes( cur_loop, target );
+-                add_attached_owner( owner );
+-            }
++            if (xi2) save_cursor_axes( cur_loop, target );
+ 
+             DeviceKeyPress(the_device, key_press_type, event_list[event_number]);
+             if (key_press_type) event_number++;
+diff --color -ru a/dlls/wintab32/context.c b/dlls/wintab32/context.c
+--- a/dlls/wintab32/context.c	2026-12-03 22:57:23.961332123 -0300
++++ b/dlls/wintab32/context.c	2026-12-14 09:28:06.207625169 -0300
+@@ -146,6 +146,10 @@
+ static inline BOOL LoadTablet(void)
+ {
+     static enum {TI_START = 0, TI_OK, TI_FAIL} loaded = TI_START;
++    static DWORD failed_at;
++
++    /* no tablet yet: look again now and then, so a tablet plugged in later works without a restart */
++    if (loaded == TI_FAIL && GetTickCount() - failed_at >= 2000) loaded = TI_START;
+ 
+     if (loaded == TI_START)
+     {
+@@ -160,6 +164,7 @@
+         {
+             TRACE("Failed to initialize the tablet to hwnd %p\n", hwndInternal);
+             loaded = TI_FAIL;
++            failed_at = GetTickCount();
+         }
+     }
+ 

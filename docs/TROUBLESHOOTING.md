@@ -6,7 +6,8 @@ First steps for any problem:
    printed when you start an app from a terminal.
 2. `lindobe report` builds a report (system, versions, log tail) with personal data
    removed, shows it to you, and can send it to the project. See [REPORTING.md](REPORTING.md).
-3. More detail in the log: start the app with `WINEDEBUG=+err,+seh,+loaddll lindobe photoshop`.
+3. More detail in the log: start the app with `WINEDEBUG=err+all,+seh,+loaddll lindobe photoshop`
+   (`err+all` keeps every error message; a plain `+err` would name a channel, not the errors).
 
 ## Installation and sign-in
 
@@ -29,7 +30,7 @@ First steps for any problem:
 | Photoshop menu bar missing or white, UI frozen after start (100 % CPU) | Segoe UI is missing: `lindobe setup --windows-fonts <your Windows Fonts folder>`, or install the Selawik fonts and run `lindobe setup` again |
 | Text in some dialogs is blank | Same as above: add your Windows fonts |
 | A panel draws only after resizing | Please report it with `lindobe report`; resizing the window is the workaround |
-| Wrong scaling on HiDPI screens | `lindobe setup` now takes your desktop's scale (Xft.dpi) by default. To choose another: `lindobe setup --dpi 144` (96 = 100 %, 144 = 150 %, 192 = 200 %), then restart the apps |
+| Wrong scaling on HiDPI screens | The apps follow your desktop's scale (Xft.dpi): after you change it in the system settings, close the apps (`lindobe off`) and start them again. To choose another scale and keep it: `lindobe setup --dpi 144` (96 = 100 %, 144 = 150 %, 192 = 200 %); to follow the desktop again: `lindobe setup --dpi auto` |
 | Dialog text cut off: the last line of an alert is missing (After Effects: "Unable to execute script at line 2. ; does not have a va") | Adobe apps size some dialogs wrongly at scales between the 50% steps (125%, 140%); Windows users see it too. At 100%, 150% and 200% the text fits: `lindobe setup --dpi 144` (or 96, 192), then restart the apps |
 | Photoshop: no graphics processor (Preferences > Performance shows none, GPU features greyed out), or Camera Raw: "requires GPU acceleration to edit photos" | Run `lindobe setup` again: it checks the Direct3D 12 feature level and sets `VKD3D_FEATURE_LEVEL` (12_0 or 12_1) in the prefix when the driver offers only 11_x |
 

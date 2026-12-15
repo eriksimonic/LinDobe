@@ -1,0 +1,141 @@
+From: le-birnes
+Subject: [PATCH] mshtml: Send DELETE and other HTTP methods; PUT is no longer sent as POST.
+
+nsChannel_SetRequestMethod knew only GET, PUT and POST and failed every other method ("Invalid method"),
+so XMLHttpRequest.open("DELETE", ...) threw. The method was also never passed to urlmon: a request with
+data went out as POST, so PUT was sent as POST. Native IE sends any method.
+
+A method that is an HTTP token is now kept on the channel (METHOD_CUSTOM) and given to urlmon as
+BINDVERB_CUSTOM with szCustomVerb (urlmon copies and frees it), PUT as BINDVERB_PUT. urlmon sends a
+custom verb without a body (TYMED_NULL) without a FIXME.
+
+Adobe's licensing pages (NGL "overactivation" workflow, shown in the IE control) sign out another device
+with axios DELETE v1/activations: "Sign out" failed with "Sorry, our server is not responding" (public #149).
+After: the page sends DELETE /v1/activations and Adobe answers "You activated this device successfully".
+---
+--- a/dlls/mshtml/binding.h
++++ b/dlls/mshtml/binding.h
+@@ -22,7 +22,8 @@
+ typedef enum {
+     METHOD_GET,
+     METHOD_PUT,
+-    METHOD_POST
++    METHOD_POST,
++    METHOD_CUSTOM  /* any other method, in nsChannel.custom_method */
+ } REQUEST_METHOD;
+ 
+ typedef enum {
+@@ -55,6 +56,7 @@
+     UINT32 response_status;
+     char *response_status_text;
+     REQUEST_METHOD request_method;
++    char *custom_method;
+     struct list response_headers;
+     struct list request_headers;
+ 
+@@ -66,6 +68,8 @@
+     WCHAR *headers;
+     HGLOBAL post_data;
+     ULONG post_data_len;
++    DWORD bind_verb;     /* BINDVERB_PUT or BINDVERB_CUSTOM; otherwise GET, or POST when there is data */
++    WCHAR *custom_verb;  /* for BINDVERB_CUSTOM */
+ } request_data_t;
+ 
+ typedef struct BSCallbackVtbl BSCallbackVtbl;
+--- a/dlls/mshtml/navigate.c
++++ b/dlls/mshtml/navigate.c
+@@ -205,6 +205,7 @@
+     free(request_data->headers);
+     if(request_data->post_data)
+         GlobalFree(request_data->post_data);
++    free(request_data->custom_verb);
+ }
+ 
+ static inline BSCallback *impl_from_IBindStatusCallback(IBindStatusCallback *iface)
+@@ -382,6 +383,16 @@
+         IBindStatusCallback_AddRef(&This->IBindStatusCallback_iface);
+     }
+ 
++    if(This->request_data.bind_verb == BINDVERB_PUT) {
++        pbindinfo->dwBindVerb = BINDVERB_PUT;
++    }else if(This->request_data.bind_verb == BINDVERB_CUSTOM && This->request_data.custom_verb) {
++        size = (lstrlenW(This->request_data.custom_verb)+1)*sizeof(WCHAR);
++        if(!(pbindinfo->szCustomVerb = CoTaskMemAlloc(size)))
++            return E_OUTOFMEMORY;
++        memcpy(pbindinfo->szCustomVerb, This->request_data.custom_verb, size);
++        pbindinfo->dwBindVerb = BINDVERB_CUSTOM;
++    }
++
+     return S_OK;
+ }
+ 
+@@ -1390,6 +1401,16 @@
+             return hres;
+     }
+ 
++    /* Without this, PUT went out as POST and other methods could not be sent at all. */
++    if(nschannel && nschannel->request_method == METHOD_PUT) {
++        This->bsc.request_data.bind_verb = BINDVERB_PUT;
++    }else if(nschannel && nschannel->request_method == METHOD_CUSTOM) {
++        This->bsc.request_data.custom_verb = strdupAtoW(nschannel->custom_method);
++        if(!This->bsc.request_data.custom_verb)
++            return E_OUTOFMEMORY;
++        This->bsc.request_data.bind_verb = BINDVERB_CUSTOM;
++    }
++
+     return S_OK;
+ }
+ 
+--- a/dlls/mshtml/nsio.c
++++ b/dlls/mshtml/nsio.c
+@@ -593,6 +593,7 @@
+ 
+         free(This->content_type);
+         free(This->charset);
++        free(This->custom_method);
+         free(This);
+     }
+ 
+@@ -1224,7 +1225,8 @@
+ 
+     TRACE("(%p)->(%p)\n", This, aRequestMethod);
+ 
+-    nsACString_SetData(aRequestMethod, request_method_strings[This->request_method]);
++    nsACString_SetData(aRequestMethod, This->request_method == METHOD_CUSTOM
++            ? This->custom_method : request_method_strings[This->request_method]);
+     return NS_OK;
+ }
+ 
+@@ -1245,8 +1247,19 @@
+         }
+     }
+ 
+-    ERR("Invalid method %s\n", debugstr_a(method));
+-    return NS_ERROR_UNEXPECTED;
++    /* Other methods (DELETE, PATCH, OPTIONS, ...) go to urlmon as a custom verb, as in native IE.
++     * A method is an HTTP token: Gecko has checked it already for XMLHttpRequest. */
++    if(!*method || strlen(method) > 32 || method[strspn(method,
++            "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")]) {
++        ERR("Invalid method %s\n", debugstr_a(method));
++        return NS_ERROR_UNEXPECTED;
++    }
++
++    free(This->custom_method);
++    if(!(This->custom_method = strdup(method)))
++        return NS_ERROR_OUT_OF_MEMORY;
++    This->request_method = METHOD_CUSTOM;
++    return NS_OK;
+ }
+ 
+ static nsresult NSAPI nsChannel_GetReferrer(nsIHttpChannel *iface, nsIURI **aReferrer)
+--- a/dlls/urlmon/http.c
++++ b/dlls/urlmon/http.c
+@@ -265,6 +265,8 @@
+             IStream_Seek(This->base.post_stream, offset, STREAM_SEEK_SET, NULL);
+             break;
+         }
++        case TYMED_NULL: /* a PUT or custom verb (DELETE) without a body */
++            break;
+         default:
+             FIXME("Unsupported This->base.bind_info.stgmedData.tymed %ld\n", This->base.bind_info.stgmedData.tymed);
+         }
