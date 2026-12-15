@@ -1,0 +1,39 @@
+From: le-birnes
+Subject: [PATCH] winex11: manage plain popups owned by an enabled captioned window.
+
+Acrobat's quick-tools strip at the left of a PDF (select, comment, highlight, ...) is a plain WS_POPUP owned by
+the main window, with no extended style. Wine left it unmanaged (override-redirect), so KWin kept it in its
+overlay layer, above every other application's windows (public #145, KDE Wayland). On Windows an owned window
+only stays above its owner.
+
+Such a popup is now managed: transient for its owner (dialog/utility type), it follows the owner's stacking,
+other applications cover it and it is hidden with the minimized owner. Menus, drop-down lists and tooltips
+are topmost or tool windows and stay unmanaged; layered and no-activate popups too. A popup shown while its
+owner is disabled is a modal dialog's content (Acrobat's "What's new"): managed, KWin raised the owner's
+dimming popup (0239) over it when the owner was clicked, so it stays unmanaged as before.
+
+Tested (laptop, KDE Wayland, Acrobat 26.003): the strip is covered by a terminal raised over it, comes back
+with Acrobat, its tools and their menus work, it hides and returns with minimize/restore; "What's new" stays
+above. With warn+x11drv the rule fired only for Acrobat's strip and its tool menus/notices: none in Photoshop
+(document, options bar drop-down) or Illustrator (document, Properties drop-down).
+---
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -556,6 +556,17 @@
+         {
+             WARN( "popup %p covers its owner %p's client area: managed\n", hwnd, owner );
+             return TRUE;
++        }        /* a plain popup owned by a captioned, enabled window is a panel of that window (Acrobat's quick-tools
++         * strip). Unmanaged, the window manager stacks it above every other application (KWin keeps unmanaged X11
++         * windows above managed ones); managed, it is transient for its owner and follows it, as on Windows (#145).
++         * Menus, drop-down lists and tooltips are topmost or tool windows and stay unmanaged. A popup shown while
++         * its owner is disabled is a modal dialog's content (Acrobat's "What's new"): managed, the window manager
++         * would raise the dimming popup over it when the owner is clicked, so it stays unmanaged, above. */
++        if (owner && !(ex_style & (WS_EX_LAYERED | WS_EX_NOACTIVATE)) &&
++            (NtUserGetWindowLongW( owner, GWL_STYLE ) & (WS_CAPTION | WS_DISABLED)) == WS_CAPTION)
++        {
++            WARN( "plain popup %p owned by captioned window %p: managed\n", hwnd, owner );
++            return TRUE;
+         }
+     }
+     /* default: not managed */
