@@ -112,6 +112,11 @@ class LauncherTests(unittest.TestCase):
         fonts.mkdir(parents=True)
         (fonts / 'MyriadPro-Regular.otf').touch()
         (self.prefix / 'drive_c/users/Public').mkdir(parents=True)
+        for line in (self.source / 'config/apps.txt').read_text().splitlines():   # every app "installed"
+            _, _, folder, executable, _, _ = line.split('|')
+            program = self.prefix / 'drive_c/Program Files/Adobe' / folder.replace('{year}', '2026') / executable
+            program.parent.mkdir(parents=True, exist_ok=True)
+            program.touch()
         self.file = self.root / "Second file & client's project.psd"
         self.file.touch()
 
@@ -131,6 +136,31 @@ class LauncherTests(unittest.TestCase):
 
     def assert_not_killed(self):
         self.assertFalse(any(call[1][0] == 'taskkill' for call in self.calls('wine')))
+
+    def test_missing_app_is_reported_without_starting_wine(self):
+        shutil.rmtree(self.prefix / 'drive_c/Program Files/Adobe/Adobe After Effects 2026')
+        result = subprocess.run(['bash', str(self.source / 'bin/lindobe'), 'aftereffects'], env=self.env,
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Adobe After Effects is not installed', result.stderr)
+        self.assertEqual(self.launches(), [])
+
+    def test_newest_year_that_holds_the_program_is_started(self):
+        (self.prefix / 'drive_c/Program Files/Adobe/Adobe Photoshop 2027').mkdir()   # left by an uninstall
+        self.run_script('bin/lindobe', 'photoshop')
+        self.assertEqual(self.launches()[-1][1][0], 'C:\\Program Files\\Adobe\\Adobe Photoshop 2026\\Photoshop.exe')
+
+    def test_menu_migration_keeps_other_programs_adobewine_entries(self):
+        self.apps.mkdir(parents=True, exist_ok=True)
+        entry = '[Desktop Entry]\nType=Application\nName={0}\nExec={1}\n'
+        (self.apps / 'adobewine-photoshop.desktop').write_text(entry.format('dev', '/src/AdobeWine/bin/adobe photoshop %F'))
+        (self.apps / 'adobewine-illustrator.desktop').write_text(entry.format('old', '/usr/bin/adobewine illustrator %F'))
+        (self.apps / 'adobewine-off.desktop').write_text(
+            entry.format('old', 'flatpak run --command=adobewine io.github.le_birnes.AdobeWine off'))
+        self.run_script('scripts/install-launchers.sh')
+        self.assertTrue((self.apps / 'adobewine-photoshop.desktop').exists())
+        self.assertFalse((self.apps / 'adobewine-illustrator.desktop').exists())
+        self.assertFalse((self.apps / 'adobewine-off.desktop').exists())
 
     def test_visible_apps_receive_files_without_exit_delay(self):
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='1')
@@ -402,6 +432,7 @@ class LauncherTests(unittest.TestCase):
         self.assertIn('*.unrelated', (self.data / 'mime/globs2').read_text())
 
     def test_uninstalled_apps_are_not_advertised_as_handlers(self):
+        shutil.rmtree(self.prefix / 'drive_c/Program Files/Adobe')   # setUp installs every app
         self.install_native_apps({'aftereffects'})
         files = self.native_files()
         results = json.loads(self.gio('files', *files).stdout)
