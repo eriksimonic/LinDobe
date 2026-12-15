@@ -11,10 +11,13 @@ Each document gets an agent sheet "input,textarea{overflow-clip-box:padding-box}
 nsIDOMWindowUtils::LoadSheetUsingURIString when its document mode is locked (overflow-clip-box is a UA-only
 property). Tested: the installer's QR page at 96 and 144 DPI shows the whole link; a page with the same field
 in six variants (fonts, line-height, padding, 43px, input) shows every one whole, and was cut before.
+
+The same sheet centres the QR code on that page only (@-moz-document url-prefix of the page; LinDobe's choice,
+the page itself puts it on the left). Tested: centred, the link whole below it.
 ---
 --- a/dlls/mshtml/mutation.c
 +++ b/dlls/mshtml/mutation.c
-@@ -456,6 +456,38 @@
+@@ -456,6 +456,42 @@
  }
  
  /*
@@ -26,7 +29,11 @@ in six variants (fonts, line-height, padding, 43px, input) shows every one whole
 + */
 +static void add_text_control_clip_sheet(HTMLDocumentNode *doc)
 +{
-+    static const char sheet[] = "data:text/css,input,textarea%7Boverflow-clip-box:padding-box%7D";
++    /* The second rule centres the QR code on Adobe's QR code sign-in page (LinDobe's choice; the page puts it
++     * on the left): only that page's URL matches. */
++    static const char sheet[] = "data:text/css,input,textarea%7Boverflow-clip-box:padding-box%7D"
++        "@-moz-document%20url-prefix(%22https://delegated.identity.adobe.com/darq/qr/%22)%7B"
++        "%23qr-container%7Btext-align:center%20!important%7D%7D";
 +    nsIDOMWindowUtils *window_utils = NULL;
 +    nsACString uri_str;
 +    nsresult nsres;
@@ -53,7 +60,7 @@ in six variants (fonts, line-height, padding, 43px, input) shows every one whole
   * We may change document mode only in early stage of document lifetime.
   * Later attempts will not have an effect.
   */
-@@ -473,8 +505,10 @@
+@@ -473,8 +509,10 @@
                  doc->document_mode = COMPAT_MODE_QUIRKS;
          }
  
