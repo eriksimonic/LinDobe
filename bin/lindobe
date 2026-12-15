@@ -164,11 +164,17 @@ follow_desktop_dpi() {
   [ -f "$WINEPREFIX/user.reg" ] || return 0
   [ "$(cat "$WINEPREFIX/.lindobe-dpi" 2>/dev/null)" = fixed ] && return 0
   command -v python3 >/dev/null && [ "$(aw_server_state)" = none ] || return 0
-  want=$(aw_desktop_dpi) || return 0
+  local desk note=
+  desk=$(aw_desktop_dpi) || return 0
+  want=$desk
+  if [ "${WINE_WAYLAND_SCALE_UP:-0}" != 0 ] && aw_prefix_wayland; then
+    want=$(aw_render_dpi "$desk")
+    [ "$want" != "$desk" ] && note=", drawn at $(( want * 100 / 96 ))% and scaled down to your desktop's $(( desk * 100 / 96 ))%"
+  fi
   have=$(aw_prefix_dpi) || return 0
   [ "$want" = "$have" ] && return 0
   aw_set_prefix_dpi "$want" || return 0
-  echo "UI scale now follows your desktop: $(( want * 100 / 96 ))% (was $(( have * 100 / 96 ))%). To keep a fixed scale: lindobe setup --dpi N"
+  echo "UI scale now follows your desktop: $(( want * 100 / 96 ))%$note (was $(( have * 100 / 96 ))%). To keep a fixed scale: lindobe setup --dpi N"
 }
 follow_desktop_dpi
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.

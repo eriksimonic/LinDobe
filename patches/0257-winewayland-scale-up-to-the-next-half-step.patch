@@ -1,0 +1,169 @@
+From: le-birnes
+Subject: [PATCH] winewayland: optionally render at the next half step above the compositor scale.
+
+With WINE_WAYLAND_SCALE_UP=1 (LinDobe sets it), a window's scale is the compositor's fractional scale rounded
+up to a multiple of 1/2 (1.25 and 1.4 -> 1.5, 1.75 -> 2). Windows render at that step and the compositor scales
+their buffers down through the viewport, as macOS does for in-between scales. Monitors are reported as their
+logical size times that step, so a maximized window fills the screen. LinDobe sets LogPixels to the step
+(96 * step), so Adobe's UI uses its 150% or 200% layout instead of an in-between scale.
+
+Tested in a nested KWin (virtual backend, 3000x1875 at 1.25): off, the screen is 3000x1875 and a maximized
+window 3000x1875; on, the screen is 3600x2250 (2400x1500 logical * 1.5) and a maximized window 3600x2250;
+Photoshop 2027 starts and runs (main window configured 1728x1080 logical = 2592x1620). No effect without the
+variable, at integer or half scales, or with the X11 driver.
+---
+--- a/dlls/winewayland.drv/display.c
++++ b/dlls/winewayland.drv/display.c
+@@ -31,6 +31,7 @@
+ 
+ #include "ntuser.h"
+ 
++#include <math.h>
+ #include <stdlib.h>
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(waylanddrv);
+@@ -38,6 +39,7 @@
+ struct output_info
+ {
+     int x, y;
++    int width, height; /* in Windows pixels: the mode, or logical size * render scale (wayland_render_scale) */
+     struct wayland_output_state *output;
+ };
+ 
+@@ -59,10 +61,10 @@
+ 
+ static inline BOOL output_info_overlap(struct output_info *a, struct output_info *b)
+ {
+-    return b->x < a->x + a->output->current_mode->width &&
+-           b->x + b->output->current_mode->width > a->x &&
+-           b->y < a->y + a->output->current_mode->height &&
+-           b->y + b->output->current_mode->height > a->y;
++    return b->x < a->x + a->width &&
++           b->x + b->width > a->x &&
++           b->y < a->y + a->height &&
++           b->y + b->height > a->y;
+ }
+ 
+ /* Map a point to one of the four quadrants of our 2d coordinate space:
+@@ -144,16 +146,16 @@
+             rel_x = (move->output->logical_x - anchor->output->logical_x +
+                      (x_use_end ? move->output->logical_w : 0)) /
+                     (double)anchor->output->logical_w;
+-            move->x = anchor->x + anchor->output->current_mode->width * rel_x -
+-                      (x_use_end ? move->output->current_mode->width : 0);
++            move->x = anchor->x + anchor->width * rel_x -
++                      (x_use_end ? move->width : 0);
+ 
+             /* Similarly for the Y axis. */
+             y_use_end = move->output->logical_y < anchor->output->logical_y;
+             rel_y = (move->output->logical_y - anchor->output->logical_y +
+                      (y_use_end ? move->output->logical_h : 0)) /
+                     (double)anchor->output->logical_h;
+-            move->y = anchor->y + anchor->output->current_mode->height * rel_y -
+-                      (y_use_end ? move->output->current_mode->height : 0);
++            move->y = anchor->y + anchor->height * rel_y -
++                      (y_use_end ? move->height : 0);
+         }
+     }
+ 
+@@ -211,8 +213,8 @@
+     struct gdi_monitor monitor = {0};
+ 
+     SetRect(&monitor.rc_monitor, output_info->x, output_info->y,
+-            output_info->x + output_info->output->current_mode->width,
+-            output_info->y + output_info->output->current_mode->height);
++            output_info->x + output_info->width,
++            output_info->y + output_info->height);
+     OffsetRect(&monitor.rc_monitor, -primary->x, -primary->y);
+ 
+     /* We don't have a direct way to get the work area in Wayland. */
+@@ -253,6 +255,18 @@
+     current.dmPosition.x = output_info->x - primary->x;
+     current.dmPosition.y = output_info->y - primary->y;
+ 
++    if (output_info->width != output_info->output->current_mode->width ||
++        output_info->height != output_info->output->current_mode->height)
++    {
++        /* scaled-up screen: its one mode is the scaled logical size */
++        current.dmPelsWidth = output_info->width;
++        current.dmPelsHeight = output_info->height;
++        modes[modes_count++] = current;
++        device_manager->add_modes(&current, modes_count, modes, param);
++        free(modes);
++        return;
++    }
++
+     RB_FOR_EACH_ENTRY(output_mode, &output_info->output->modes,
+                       struct wayland_output_mode, entry)
+     {
+@@ -285,7 +299,24 @@
+     {
+         if (!output->current.current_mode) continue;
+         output_info = wl_array_add(&output_info_array, sizeof(*output_info));
+-        if (output_info) output_info->output = &output->current;
++        if (output_info)
++        {
++            struct wayland_output_state *state = &output->current;
++            double scale, render;
++
++            output_info->output = state;
++            output_info->width = state->current_mode->width;
++            output_info->height = state->current_mode->height;
++            if (state->logical_w > 0 && state->logical_h > 0 &&
++                (scale = (double)state->current_mode->width / state->logical_w) > 1.0 &&
++                (render = wayland_render_scale(scale)) != scale)
++            {
++                output_info->width = round(state->logical_w * render);
++                output_info->height = round(state->logical_h * render);
++                TRACE("%s: scale %.3f rendered at %.2f: %dx%d\n", state->name, scale, render,
++                      output_info->width, output_info->height);
++            }
++        }
+         else ERR("Failed to allocate space for output_info\n");
+     }
+ 
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -226,13 +226,31 @@
+     xdg_toplevel_handle_close
+ };
+ 
++/* Render scale for a compositor scale (LinDobe). With WINE_WAYLAND_SCALE_UP=1, windows render at the next
++ * multiple of 1/2 at or above the compositor's scale (1.25 -> 1.5, 1.75 -> 2) and the compositor scales them
++ * down, as macOS does for in-between scales: an app drawn for 150% (LogPixels 144) on a 125% desktop shows at
++ * the desktop's size, sharp, instead of being drawn at an odd scale that Adobe's UI does not support. Windows
++ * then see a screen of logical size * render scale (display.c). */
++double wayland_render_scale(double scale)
++{
++    static int enabled = -1;
++
++    if (enabled < 0)
++    {
++        const char *env = getenv("WINE_WAYLAND_SCALE_UP");
++        enabled = env && *env && *env != '0';
++    }
++    if (!enabled || scale <= 1.0) return scale;
++    return ceil(scale * 2.0 - 0.01) / 2.0;
++}
++
+ void wp_fractional_scale_handle_scale(void* user_data,
+                                       struct wp_fractional_scale_v1 *fractional_scale_v1,
+                                       uint32_t scale_fixed)
+ {
+     struct wayland_win_data *data;
+     struct wayland_surface *surface;
+-    double scale = scale_fixed / 120.0;
++    double scale = wayland_render_scale(scale_fixed / 120.0);
+     HWND hwnd = user_data;
+ 
+     TRACE("hwnd=%p scale=%lf\n", hwnd, scale);
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -362,6 +362,7 @@
+  */
+ 
+ BOOL wayland_output_create(uint32_t id, uint32_t version);
++double wayland_render_scale(double scale);
+ void wayland_output_destroy(struct wayland_output *output);
+ void wayland_output_use_xdg_extension(struct wayland_output *output);
+ 

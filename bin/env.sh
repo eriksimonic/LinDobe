@@ -70,6 +70,10 @@ fi
 if [ -e /.flatpak-info ] && [ -z "${OCL_ICD_VENDORS:-}${OCL_ICD_FILENAMES:-}" ] && [ -d /app/etc/OpenCL/vendors ]; then
   export OCL_ICD_VENDORS=/app/etc/OpenCL/vendors
 fi
+# Wine's Wayland driver (opt-in): on an in-between desktop scale (125%, 140%, 175%), draw windows at the next 50%
+# step and let the compositor scale them down, as macOS does (patch 0257; LogPixels follows, see bin/desktop-dpi.sh).
+# Set WINE_WAYLAND_SCALE_UP=0 to draw at the desktop's own scale. No effect with the X11 driver (the default).
+export WINE_WAYLAND_SCALE_UP="${WINE_WAYLAND_SCALE_UP-1}"
 # AMD's OpenCL rejects some of Premiere's kernels without this, and those clips scrub black (#15). Only AMD's driver reads it.
 export AMD_OCL_BUILD_OPTIONS_APPEND="${AMD_OCL_BUILD_OPTIONS_APPEND--Wf,-Wno-error=incompatible-pointer-types}"
 

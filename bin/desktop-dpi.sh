@@ -30,6 +30,19 @@ aw_prefix_dpi() {  # the scale the prefix has now (HKCU\Control Panel\Desktop Lo
   echo $(( 16#$hex ))
 }
 
+aw_prefix_wayland() {  # true when the prefix uses Wine's own Wayland driver (HKCU\Software\Wine\Drivers Graphics)
+  awk '/^\[Software\\\\Wine\\\\Drivers\]/ {s = 1; next} /^\[/ {s = 0}
+       s && /^"Graphics"="wayland"/ {f = 1} END {exit !f}' "$WINEPREFIX/user.reg" 2>/dev/null
+}
+
+# The scale apps draw at with Wine's Wayland driver: the next 50% step at or above the desktop's (120 -> 144,
+# 134 -> 144, 168 -> 192). The driver (WINE_WAYLAND_SCALE_UP, bin/env.sh) hands windows to the compositor at
+# that step and the compositor scales them down to the desktop's size, as macOS does: Adobe's UI has 100%,
+# 150% and 200% layouts, and an in-between scale cut text in some dialogs.
+aw_render_dpi() {
+  if [ "$1" -le 96 ]; then echo "$1"; else echo $(( ($1 + 47) / 48 * 48 )); fi
+}
+
 aw_set_prefix_dpi() {
   wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$1" /f >/dev/null &&
   wine reg add 'HKLM\System\CurrentControlSet\Hardware Profiles\Current\Software\Fonts' /v LogPixels /t REG_DWORD /d "$1" /f >/dev/null

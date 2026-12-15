@@ -486,6 +486,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0256 (2026-12-15): mshtml: input and textarea clip their text at the padding box, as IE does (Gecko 47's
   forms.css clips at the content box). The link on Adobe's QR code sign-in page (Creative Cloud installer)
   showed only its top half.
+- 0257 (2026-12-15): winewayland: WINE_WAYLAND_SCALE_UP=1 renders windows at the compositor scale rounded up
+  to a multiple of 1/2 and reports monitors as logical size * that step; the compositor scales down (macOS-like
+  in-between scales). The launcher sets LogPixels to 96 * step for Wayland-driver prefixes.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
