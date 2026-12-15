@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The apps follow your desktop's scale when you change it.** Before, LinDobe read the scale only once, at setup: after switching your desktop from 140% to 150%, Adobe's apps stayed at 140%. They now pick up the new scale the next time they start (with all Adobe apps closed). A scale you chose yourself with `lindobe setup --dpi N` stays as it is; `lindobe setup --dpi auto` follows the desktop again. It also works in the Flatpak, which could not read the desktop's scale before.
+
 ## 0.7.12 - 2026-12-15
 
 - **"Sign out of another device" works inside the app.** When your Adobe account is already active on two devices, Adobe asks you to sign out of one. Pressing Sign out on that page failed with "Sorry, our server is not responding", because Wine's built-in browser could not send the request Adobe uses to sign a device out. It now goes through, and Adobe answers "You activated this device successfully" (#149, patch 0253).
