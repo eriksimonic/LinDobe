@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # LinDobe launcher.
-#   lindobe setup [--windows-fonts DIR] [--dpi N]  create or refresh the Wine prefix (run once)
+#   lindobe setup [--windows-fonts DIR] [--dpi N|auto]  create or refresh the Wine prefix (run once)
 #   lindobe <app> [files...]              open a supported Adobe app
 #   lindobe run <program.exe> [args...]     run any Windows program in the LinDobe prefix
 #   lindobe off [--force]                   close the Adobe apps like their close button, then stop Wine
@@ -11,6 +11,7 @@
 #   lindobe mcp aftereffects [setup|status|serve|uninstall]  connect AI assistants to After Effects (docs/AFTER-EFFECTS-MCP.md)
 source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/app-catalog.sh"
+source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 use_ie_licensing() {  # Adobe's Chromium licensing window draws nothing under Wine; without it Adobe uses the IE one
   local f r=1
   for f in "$WINEPREFIX/drive_c/Program Files"*"/Common Files/Adobe/Adobe Desktop Common/NGL/adobe_licensing_wf.exe"; do
@@ -150,6 +151,20 @@ PY
 esac
 # Creative Cloud restores the helper when it updates itself, so this runs at every start.
 use_ie_licensing || true
+# The apps' UI scale follows the desktop's: changed in the system settings, it applies at the next start. Only
+# when Wine is not running, since all its programs must share one scale; not after "lindobe setup --dpi N".
+follow_desktop_dpi() {
+  local want have
+  [ -f "$WINEPREFIX/user.reg" ] || return 0
+  [ "$(cat "$WINEPREFIX/.lindobe-dpi" 2>/dev/null)" = fixed ] && return 0
+  command -v python3 >/dev/null && [ "$(aw_server_state)" = none ] || return 0
+  want=$(aw_desktop_dpi) || return 0
+  have=$(aw_prefix_dpi) || return 0
+  [ "$want" = "$have" ] && return 0
+  aw_set_prefix_dpi "$want" || return 0
+  echo "UI scale now follows your desktop: $(( want * 100 / 96 ))% (was $(( have * 100 / 96 ))%). To keep a fixed scale: lindobe setup --dpi N"
+}
+follow_desktop_dpi
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.
 ls "${XDG_DATA_HOME:-$HOME/.local/share}"/applications/adobewine-*.desktop >/dev/null 2>&1 &&
   { "$LINDOBE_SRC/scripts/install-launchers.sh" >/dev/null 2>&1 & }
