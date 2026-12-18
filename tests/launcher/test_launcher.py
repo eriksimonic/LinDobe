@@ -27,6 +27,14 @@ if name == 'wine' and args == ['tasklist']:
     counter.write_text(str(count))
     if os.environ.get('TEST_RUNNING') == '1' and count <= int(os.environ.get('TEST_EXIT_AFTER', '100')):
         print(os.environ.get('TEST_EXE', 'Photoshop.exe') + ' 1234 Console')
+elif name == 'wine' and args[:2] == ['reg', 'query']:
+    if args[2:] != [r'HKCU\\Software\\Wine\\Drivers', '/v', 'Graphics']:
+        sys.exit(1)
+    graphics = os.environ.get('TEST_GRAPHICS', 'x11')
+    if graphics == 'error':
+        sys.exit(1)
+    if graphics:
+        print(f'    Graphics    REG_SZ    {graphics}\\r')
 elif name == 'python3':
     counter = root / 'windows'
     count = int(counter.read_text()) if counter.exists() else 0
@@ -77,7 +85,7 @@ class LauncherTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.source = self.root / 'source'
-        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/lindobe',
+        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/desktop-dpi.sh', 'bin/lindobe',
                          'config/apps.txt', 'config/lindobe.xml', 'scripts/install-launchers.sh'):
             target = self.source / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -103,7 +111,7 @@ class LauncherTests(unittest.TestCase):
                         XDG_CACHE_HOME=str(self.root / 'cache'),
                         PATH=f'{self.runtime}:/usr/bin:/bin')
         for key in ('LINDOBE_EXEC', 'REPORTS', 'TEST_RUNNING', 'TEST_WINDOWS',
-                    'TEST_EXIT_AFTER', 'TEST_EXE', 'GIO_EXTRA_MODULES'):
+                    'TEST_EXIT_AFTER', 'TEST_EXE', 'TEST_GRAPHICS', 'GIO_EXTRA_MODULES'):
             self.env.pop(key, None)
         config = Path(self.env['XDG_CONFIG_HOME']) / 'lindobe/config'
         config.parent.mkdir(parents=True)
@@ -130,9 +138,8 @@ class LauncherTests(unittest.TestCase):
                 if call[0] == name] if log.exists() else []
 
     def launches(self):
-        """Wine calls that start a program. The launcher also asks Wine for its process list (tasklist): before a
-        start, to find an app stuck closing, and after the app exits, to end Adobe's background helpers."""
-        return [call for call in self.calls('wine') if call[1][:1] not in (['tasklist'], ['taskkill'])]
+        """Wine calls that start a program, excluding launcher diagnostics and cleanup."""
+        return [call for call in self.calls('wine') if call[1][0] not in ('reg', 'tasklist', 'taskkill')]
 
     def assert_not_killed(self):
         self.assertFalse(any(call[1][0] == 'taskkill' for call in self.calls('wine')))
@@ -187,6 +194,30 @@ class LauncherTests(unittest.TestCase):
         self.run_script('bin/lindobe', 'photoshop', self.file, other)
         self.assertEqual(self.launches()[-1][1][1:],
                          ['Z:' + str(path).replace('/', '\\') for path in (self.file, other)])
+        self.assertEqual(self.calls('sleep'), [])
+        self.assert_not_killed()
+
+    def test_wayland_apps_receive_files_when_x11_has_no_windows(self):
+        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0', TEST_GRAPHICS='wayland')
+        for command, executable, suffix in (('photoshop', 'Photoshop.exe', '.psd'),
+                                            ('aftereffects', 'AfterFX.exe', '.aep')):
+            with self.subTest(app=command):
+                self.env['TEST_EXE'] = executable
+                project = self.file.with_suffix(suffix)
+                project.touch()
+                self.run_script('bin/lindobe', command, project)
+                self.assertEqual(self.launches()[-1][1][-1], 'Z:' + str(project).replace('/', '\\'))
+        self.assertEqual(self.calls('python3'), [])
+        self.assertEqual(self.calls('sleep'), [])
+        self.assert_not_killed()
+
+    def test_unknown_graphics_driver_does_not_authorize_termination(self):
+        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0')
+        for graphics in ('', 'error', 'x11,wayland'):
+            with self.subTest(graphics=graphics):
+                self.env['TEST_GRAPHICS'] = graphics
+                self.run_script('bin/lindobe', 'photoshop', self.file)
+        self.assertEqual(self.calls('python3'), [])
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
 

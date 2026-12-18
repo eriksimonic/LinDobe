@@ -191,6 +191,11 @@ done
 # through its single-instance check and nothing would open. Only windowless processes need
 # the 10 s exit grace period; a running app should receive new files immediately.
 app_windows() {
+  local drivers
+  # X11 window enumeration cannot see a native Wayland app. Only trust an
+  # empty result when the prefix is explicitly configured to use X11.
+  drivers=$(wine reg query 'HKCU\Software\Wine\Drivers' /v Graphics 2>/dev/null) || return 1
+  grep -Eq '^[[:space:]]*Graphics[[:space:]]+REG_SZ[[:space:]]+x11[[:space:]]*$' <<<"$drivers" || return 1
   python3 -c "
 import sys
 from Xlib import display
