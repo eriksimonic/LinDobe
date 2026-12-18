@@ -29,7 +29,7 @@ optdepends=(
   'git: lindobe mcp aftereffects'
 )
 source=("${url}/releases/download/v${pkgver}/lindobe-${pkgver}-x86_64.tar.zst")
-sha256sums=('1d11d41631c6b5e0590b716f130db9daccc74fbb70dc3e8a13bec32d3060b59d')
+sha256sums=('536fa1397be62febe42f8d8d2536a0a76e341be88cfb6991ad4e425fbf998d97')
 
 package() {
   cp -a "$srcdir/opt" "$pkgdir/"
