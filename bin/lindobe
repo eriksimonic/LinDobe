@@ -187,9 +187,11 @@ for a in "$@"; do
 done
 # Creative Cloud (Chromium): with GPU vsync a page change can stay off screen until a repaint.
 [ "$cmd" = cc ] && args=(--disable-gpu-vsync "${args[@]}")
-# An app that "closed" but did not exit (no window, process still there) would take this launch
-# through its single-instance check and nothing would open. Only windowless processes need
-# the 10 s exit grace period; a running app should receive new files immediately.
+prefix_uses_x11() {
+  local drivers
+  drivers=$(wine reg query 'HKCU\Software\Wine\Drivers' /v Graphics 2>/dev/null) || return 1
+  grep -Eq '^[[:space:]]*Graphics[[:space:]]+REG_SZ[[:space:]]+x11[[:space:]]*$' <<<"$drivers"
+}
 app_windows() {
   python3 -c "
 import sys
@@ -205,11 +207,12 @@ for w in d.screen().root.query_tree().children:
 print(n)" "$1" 2>/dev/null
 }
 name="${exe##*\\}"
-if [ "$cmd" != run ] && wine tasklist 2>/dev/null | grep -qiF "$name"; then
+# Only an explicit X11 prefix can use the X11 window list to detect a process stuck closing.
+if [ "$cmd" != run ] && wine tasklist 2>/dev/null | grep -qiF "$name" && prefix_uses_x11; then
   has_win=$(app_windows "$name")
   if [ "$has_win" = 0 ]; then
     for _ in $(seq 10); do wine tasklist 2>/dev/null | grep -qiF "$name" || break; sleep 1; done
-    if wine tasklist 2>/dev/null | grep -qiF "$name" && [ "$(app_windows "$name")" = 0 ]; then
+    if wine tasklist 2>/dev/null | grep -qiF "$name" && prefix_uses_x11 && [ "$(app_windows "$name")" = 0 ]; then
       wine taskkill /f /im "$name" >/dev/null 2>&1
       echo "A previous ${name%.exe} was stuck closing (no window); ended it."
     fi
