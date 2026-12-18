@@ -1,0 +1,150 @@
+From: le-birnes
+Subject: [PATCH] gdiplus: implement the Blur effect in GdipBitmapApplyEffect.
+
+Illustrator 2027 blurs a bitmap through GdipBitmapApplyEffect while it builds the Window > Info panel. The stub
+returned NotImplemented, Adobe's Owl UI library threw Owl::Win32::Win32Exception, the panel's Adam sheet was never
+created and IllustratorUI.aip then read through it ("ShowArea"): page fault at address 0. It showed 1 time in 5 at
+the default log level and every time with heavier logging; Windows opened Info 13 times in 13.
+
+Blur is a separable Gaussian (the radius covers three standard deviations) on premultiplied ARGB, limited to the
+region of interest; expandEdge makes pixels outside the bitmap transparent, otherwise edge pixels repeat. Other
+effects still return NotImplemented. Pixels are not identical to Windows GDI+, whose kernel is stronger
+(tests/gdiplus/blurtest.c).
+
+diff --git a/dlls/gdiplus/image.c b/dlls/gdiplus/image.c
+index 538478a..26fd631 100644
+--- a/dlls/gdiplus/image.c
++++ b/dlls/gdiplus/image.c
+@@ -153,15 +153,126 @@ static HRESULT set_palette(IWICBitmapFrameEncode *frame, ColorPalette *palette)
+     return hr;
+ }
+ 
++/* One pass of a separable Gaussian blur over premultiplied ARGB pixels: n pixels
++ * spaced 'step' apart. Outside the run, pixels are transparent when expand_edge
++ * is set (soft edges) and repeat the edge pixel otherwise. */
++static void blur_run(DWORD *px, INT n, INT step, const INT *kernel, INT kr,
++    BOOL expand_edge, DWORD *tmp)
++{
++    INT i, k, c;
++
++    for (i = 0; i < n; i++)
++        tmp[i] = px[i * step];
++
++    for (i = 0; i < n; i++)
++    {
++        INT sum[4] = {0, 0, 0, 0};
++        for (k = -kr; k <= kr; k++)
++        {
++            INT j = i + k;
++            DWORD v;
++            if (j < 0 || j >= n)
++            {
++                if (expand_edge) continue;
++                j = j < 0 ? 0 : n - 1;
++            }
++            v = tmp[j];
++            for (c = 0; c < 4; c++)
++                sum[c] += ((v >> (c * 8)) & 0xff) * kernel[k + kr];
++        }
++        for (c = 0; c < 4; c++)
++            sum[c] = min(255, (sum[c] + 0x8000) >> 16);
++        /* premultiplied: no channel may exceed alpha */
++        for (c = 0; c < 3; c++)
++            sum[c] = min(sum[c], sum[3]);
++        px[i * step] = sum[0] | (sum[1] << 8) | (sum[2] << 16) | ((DWORD)sum[3] << 24);
++    }
++}
++
++static GpStatus apply_blur(GpBitmap *bitmap, const struct BlurParams *params, const GpRect *rect)
++{
++    BitmapData data;
++    INT kernel[2 * 256 + 1], kr, i, total = 0, x, y;
++    float sigma;
++    DWORD *tmp;
++    GpStatus stat;
++
++    if (params->radius < 0.0f || params->radius > 255.0f)
++        return InvalidParameter;
++
++    kr = ceilf(params->radius);
++    if (kr == 0)
++        return Ok;
++
++    /* the radius covers three standard deviations */
++    sigma = max(params->radius / 3.0f, 0.5f);
++    for (i = -kr; i <= kr; i++)
++        total += kernel[i + kr] = 1 + (INT)(65536.0f * expf(-(i * i) / (2.0f * sigma * sigma)));
++    for (i = 0; i <= 2 * kr; i++)
++        kernel[i] = (INT)((INT64)kernel[i] * 65536 / total);
++
++    stat = GdipBitmapLockBits(bitmap, rect, ImageLockModeRead | ImageLockModeWrite,
++                              PixelFormat32bppPARGB, &data);
++    if (stat != Ok)
++        return stat;
++
++    if ((tmp = malloc(max(data.Width, data.Height) * sizeof(DWORD))))
++    {
++        for (y = 0; y < data.Height; y++)
++            blur_run((DWORD *)((BYTE *)data.Scan0 + y * data.Stride), data.Width, 1,
++                     kernel, kr, params->expandEdge, tmp);
++        for (x = 0; x < data.Width; x++)
++            blur_run((DWORD *)data.Scan0 + x, data.Height, data.Stride / 4,
++                     kernel, kr, params->expandEdge, tmp);
++        free(tmp);
++    }
++    else
++        stat = OutOfMemory;
++
++    GdipBitmapUnlockBits(bitmap, &data);
++    return stat;
++}
++
+ GpStatus WINGDIPAPI GdipBitmapApplyEffect(GpBitmap* bitmap, CGpEffect* effect,
+     RECT* roi, BOOL useAuxData, VOID** auxData, INT* auxDataSize)
+ {
+-    FIXME("(%p %p %p %d %p %p): stub\n", bitmap, effect, roi, useAuxData, auxData, auxDataSize);
+-    /*
+-     * Note: According to Jose Roca's GDI+ docs, this function is not
+-     * implemented in Windows's GDI+.
+-     */
+-    return NotImplemented;
++    GpRect rect;
++
++    TRACE("(%p %p %s %d %p %p)\n", bitmap, effect, wine_dbgstr_rect(roi), useAuxData, auxData, auxDataSize);
++
++    if (!bitmap || !effect)
++        return InvalidParameter;
++
++    if (roi)
++    {
++        rect.X = max(roi->left, 0);
++        rect.Y = max(roi->top, 0);
++        rect.Width = min(roi->right, (LONG)bitmap->width) - rect.X;
++        rect.Height = min(roi->bottom, (LONG)bitmap->height) - rect.Y;
++        if (rect.Width <= 0 || rect.Height <= 0)
++            return InvalidParameter;
++    }
++    else
++    {
++        rect.X = rect.Y = 0;
++        rect.Width = bitmap->width;
++        rect.Height = bitmap->height;
++    }
++
++    if (useAuxData)
++    {
++        if (auxData) *auxData = NULL;
++        if (auxDataSize) *auxDataSize = 0;
++    }
++
++    switch (effect->type)
++    {
++    case BlurEffect:
++        return apply_blur(bitmap, &effect->params.blur, &rect);
++    default:
++        FIXME("effect type %d not implemented\n", effect->type);
++        return NotImplemented;
++    }
+ }
+ 
+ GpStatus WINGDIPAPI GdipBitmapCreateApplyEffect(GpBitmap** inputBitmaps,

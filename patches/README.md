@@ -501,6 +501,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   unreachable after 0039, a safety net);
   only the encodings enabled in WINHTTP_OPTION_DECOMPRESSION are decoded; a decoded body loses Content-Encoding in
   the headers and raw headers (as WinINet), so clients do not inflate it twice. From Neutron PR #9 (c66-wh), on 0039.
+- 0262 (2026-12-18): gdiplus: GdipBitmapApplyEffect implements Blur (separable Gaussian on PARGB, region of
+  interest, expandEdge). Illustrator 2027 Window > Info blurred a bitmap, got NotImplemented, Owl threw, the Info
+  panel's Adam sheet stayed null and IllustratorUI.aip crashed (1/5 runs; Windows 13/13 fine). tests/gdiplus/blurtest.c.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
