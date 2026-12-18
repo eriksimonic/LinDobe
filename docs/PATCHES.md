@@ -212,9 +212,12 @@ to WineHQ; help with that is very welcome.
 | 0252 | ntdll | Work can still be submitted to a thread pool after CloseThreadpool, as on Windows (the pool lives until its objects are freed). Photoshop 2027 did this when quitting and Wine stopped it with an assertion, about one quit in 13 |
 | 0253 | mshtml, urlmon | Web pages inside apps can send DELETE and other request types (before, only GET, PUT and POST; PUT went out as POST). Adobe's "Sign out of another device" page failed with "our server is not responding" (#149) |
 | 0254 | mshtml | `window.location = url` navigates again in IE9+ pages (the write was silently ignored). Adobe's licensing pages end that way: their Continue and Quit buttons did nothing (#149) |
-| 0255 | winex11 | A plain popup owned by an app's main window is handed to the window manager, so it stays with that window. Acrobat's quick-tools strip stayed above every other app on KDE Wayland (#145) |
+| 0255 | winex11 | A plain popup owned by an app's main window is handed to the window manager, so it stays with that window. Acrobat's quick-tools strip stayed above every other app on KDE Wayland (#145). Menus, drop-down lists and tooltips are left out: handed over, Illustrator's menus lost their clicks (#165) |
 | 0256 | mshtml | Text boxes in Wine's built-in browser clip their text where Windows does (at the padding's outer edge). The link on Adobe's QR code sign-in page showed only its top half |
 | 0257 | winewayland | Wayland mode on an in-between scale (125%, 140%, 175%): windows draw at the next 50% step and the desktop scales them down, as macOS does (WINE_WAYLAND_SCALE_UP, on by default in LinDobe) |
+| 0259 | taskschd | Scheduled tasks can have time and boot triggers and keep their principal (user, logon type, run level), as Adobe's background tasks set them up. Contributed (#164) |
+| 0260 | advapi32 | A file's integrity label can be read and written (LABEL_SECURITY_INFORMATION). Contributed (#164) |
+| 0261 | winhttp | Compressed downloads: only the encodings the app enabled are decoded, a decoded reply drops its Content-Encoding header, and unread data is kept. Contributed (#164) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
