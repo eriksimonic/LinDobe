@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.16 - 2026-12-18
+
+- **Illustrator no longer crashes when you open Window > Info.** About one time in five, opening the Info panel closed Illustrator. While building the panel, Illustrator blurs a small image through Windows' GDI+ graphics library, and Wine had never implemented that blur: the call failed, the panel was left half-built, and Illustrator then crashed reading it. Wine now does the blur. Checked against Windows, where Info opened 13 times in 13 (patch 0262, tests/gdiplus/blurtest.c).
+- **Opening a file in an app that is already running works with Wine's Wayland driver.** With the Wayland mode, double-clicking a file in the file manager while After Effects or Photoshop was open could close the running app and start it again. The launcher looked for the app's window through X11, where Wayland-mode windows don't appear, so it took the app for stuck. It now does that check only in X11 mode. Contributed (#166), with thanks to its author.
+
 ## 0.7.15 - 2026-12-18
 
 - **Illustrator's menus work again.** Since 0.7.13, clicking an item in a menu or a right-click menu did nothing in some setups: Object > Expand Appearance, Release Clipping Mask, the Window menu's panels, and Help > About never opened (#165). The fix for Acrobat's tools strip in 0.7.13 also handed Illustrator's menus to the window manager as normal windows, and KWin then passed the focus back and forth between the menu and the main window, so the click was lost. Menus, drop-down lists and tooltips are now left out of that change. Acrobat's strip still stays with Acrobat (patch 0255).
