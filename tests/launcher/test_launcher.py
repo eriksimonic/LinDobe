@@ -205,7 +205,8 @@ class LauncherTests(unittest.TestCase):
                 self.env['TEST_EXE'] = executable
                 project = self.file.with_suffix(suffix)
                 project.touch()
-                self.run_script('bin/lindobe', command, project)
+                result = self.run_script('bin/lindobe', command, project)
+                self.assertNotIn('is still running', result.stdout)
                 self.assertEqual(self.launches()[-1][1][-1], 'Z:' + str(project).replace('/', '\\'))
         self.assertEqual(self.calls('python3'), [])
         self.assertEqual(self.calls('sleep'), [])
@@ -216,7 +217,8 @@ class LauncherTests(unittest.TestCase):
         for graphics in ('', 'error', 'x11,wayland'):
             with self.subTest(graphics=graphics):
                 self.env['TEST_GRAPHICS'] = graphics
-                self.run_script('bin/lindobe', 'photoshop', self.file)
+                result = self.run_script('bin/lindobe', 'photoshop', self.file)
+                self.assertNotIn('is still running', result.stdout)
         self.assertEqual(self.calls('python3'), [])
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
