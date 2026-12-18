@@ -483,12 +483,24 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   owner). Acrobat's quick-tools strip was unmanaged and stayed above every other application on KDE Wayland
   (#145). Popups shown while the owner is disabled (modal dialog content) stay unmanaged. With warn+x11drv the
   rule fired for Acrobat's strip, tool menus and notices only; none in Photoshop or Illustrator.
+  2026-12-18 (#165): menus (class #32768, made topmost only when shown) and save-bits/drop-shadow classes are
+  excluded; managed, Illustrator's own menus lost their clicks (menu items, Window > panels, Help > About).
 - 0256 (2026-12-15): mshtml: input and textarea clip their text at the padding box, as IE does (Gecko 47's
   forms.css clips at the content box). The link on Adobe's QR code sign-in page (Creative Cloud installer)
   showed only its top half.
 - 0257 (2026-12-15): winewayland: WINE_WAYLAND_SCALE_UP=1 renders windows at the compositor scale rounded up
   to a multiple of 1/2 and reports monitors as logical size * that step; the compositor scales down (macOS-like
   in-between scales). The launcher sets LogPixels to 96 * step for Wayland-driver prefixes.
+- 0259 (2026-12-16, #164, contributed): taskschd: ITriggerCollection::Create makes time and boot triggers
+  (ITimeTrigger, IBootTrigger); IPrincipal keeps Id, DisplayName, UserId, GroupId, LogonType and RunLevel, and the
+  task XML reader takes every LogonType and RunLevel HighestAvailable (Adobe Genuine Service, Creative Cloud tasks).
+  From Neutron PR #9 (c67-tsk), shared by its author in #164; applies unchanged.
+- 0260 (2026-12-16, #164, contributed): advapi32: LABEL_SECURITY_INFORMATION in Get/Set(Named)SecurityInfo (the
+  integrity label is in the SACL; read with READ_CONTROL, written with WRITE_OWNER). From Neutron PR #9 (c68-adv).
+- 0261 (2026-12-16, #164, contributed): winhttp: gzip_fill_buffer appends after unread data (it wrote at offset 0;
+  unreachable after 0039, a safety net);
+  only the encodings enabled in WINHTTP_OPTION_DECOMPRESSION are decoded; a decoded body loses Content-Encoding in
+  the headers and raw headers (as WinINet), so clients do not inflate it twice. From Neutron PR #9 (c66-wh), on 0039.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

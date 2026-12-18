@@ -16,24 +16,37 @@ Tested (laptop, KDE Wayland, Acrobat 26.003): the strip is covered by a terminal
 with Acrobat, its tools and their menus work, it hides and returns with minimize/restore; "What's new" stays
 above. With warn+x11drv the rule fired only for Acrobat's strip and its tool menus/notices: none in Photoshop
 (document, options bar drop-down) or Illustrator (document, Properties drop-down).
+
+Menus are excluded by class (#32768) and other short-lived popups by class style (save-bits or drop shadow), not
+only by WS_EX_TOPMOST: a menu window is created as a plain popup and made topmost only when shown, so the first
+version managed Illustrator's menus too. KWin then passed the focus back and forth between the menu and the main
+window and the click on a menu item was lost: menu commands, Window > panels and Help > About did nothing
+(public #165, 0.7.13/0.7.14). Tested (laptop, KDE Wayland, X11 mode): Illustrator 2027 Help > About, Window >
+Layers and the canvas context menu work, no popup managed; Acrobat's strip is still managed.
 ---
 --- a/dlls/winex11.drv/window.c
 +++ b/dlls/winex11.drv/window.c
-@@ -556,6 +556,17 @@
-         {
+@@ -556,6 +556,23 @@
              WARN( "popup %p covers its owner %p's client area: managed\n", hwnd, owner );
              return TRUE;
-+        }        /* a plain popup owned by a captioned, enabled window is a panel of that window (Acrobat's quick-tools
+         }
++        /* a plain popup owned by a captioned, enabled window is a panel of that window (Acrobat's quick-tools
 +         * strip). Unmanaged, the window manager stacks it above every other application (KWin keeps unmanaged X11
 +         * windows above managed ones); managed, it is transient for its owner and follows it, as on Windows (#145).
-+         * Menus, drop-down lists and tooltips are topmost or tool windows and stay unmanaged. A popup shown while
-+         * its owner is disabled is a modal dialog's content (Acrobat's "What's new"): managed, the window manager
-+         * would raise the dimming popup over it when the owner is clicked, so it stays unmanaged, above. */
++         * Menus, drop-down lists and tooltips stay unmanaged: a menu (class #32768) is created as a plain popup and
++         * made topmost only when shown, so it is recognised by its class, and the others by their class style
++         * (save-bits or drop shadow); managed, the window manager passed the focus back and forth between the menu
++         * and its owner and the click on a menu item was lost (Illustrator, #165). A popup shown while its owner
++         * is disabled is a modal dialog's content (Acrobat's "What's new"): managed, the window manager would
++         * raise the dimming popup over it when the owner is clicked, so it stays unmanaged, above. */
 +        if (owner && !(ex_style & (WS_EX_LAYERED | WS_EX_NOACTIVATE)) &&
-+            (NtUserGetWindowLongW( owner, GWL_STYLE ) & (WS_CAPTION | WS_DISABLED)) == WS_CAPTION)
++            (NtUserGetWindowLongW( owner, GWL_STYLE ) & (WS_CAPTION | WS_DISABLED)) == WS_CAPTION &&
++            NtUserGetClassLongW( hwnd, GCW_ATOM ) != 32768 /* menu */ &&
++            !(NtUserGetClassLongW( hwnd, GCL_STYLE ) & (CS_SAVEBITS | CS_DROPSHADOW)))
 +        {
 +            WARN( "plain popup %p owned by captioned window %p: managed\n", hwnd, owner );
 +            return TRUE;
-         }
++        }
      }
      /* default: not managed */
+     return FALSE;

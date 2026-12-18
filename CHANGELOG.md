@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.15 - 2026-12-18
+
+- **Illustrator's menus work again.** Since 0.7.13, clicking an item in a menu or a right-click menu did nothing in some setups: Object > Expand Appearance, Release Clipping Mask, the Window menu's panels, and Help > About never opened (#165). The fix for Acrobat's tools strip in 0.7.13 also handed Illustrator's menus to the window manager as normal windows, and KWin then passed the focus back and forth between the menu and the main window, so the click was lost. Menus, drop-down lists and tooltips are now left out of that change. Acrobat's strip still stays with Acrobat (patch 0255).
+- **Contributed Wine fixes from Neutron (#164), with thanks to their author.** Scheduled tasks can have time and boot triggers and keep their user and run level, as Adobe's background tasks set them up (patch 0259). A file's integrity label can be read and written (patch 0260). Compressed downloads through WinHTTP decode only what the app asked for and no longer leave a stale Content-Encoding header, so an app does not try to unpack a reply twice (patch 0261).
+
 ## 0.7.14 - 2026-12-15
 
 - **The QR code on Adobe's sign-in page is centred.** Adobe's page puts it at the left edge under the heading; LinDobe now shows it in the middle of the window, and the link box below it is taller so the link sits in it comfortably (patch 0256).

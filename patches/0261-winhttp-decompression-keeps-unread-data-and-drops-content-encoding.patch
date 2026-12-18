@@ -1,0 +1,61 @@
+From: Randy Northrup <randy@neodesk.dev>
+Subject: [PATCH] winhttp: decompression keeps unread data, honours the gzip/deflate flags and drops Content-Encoding.
+
+- gzip_fill_buffer appended decompressed data at offset 0 even when the buffer still held unread data, which
+  was overwritten (Neutron reproduced it: a 100-byte read, then 64 KiB). Not reachable after LinDobe's 0039, which
+  returns the buffered data first (no refill with data left); kept as a safety net.
+- Only the encodings the application enabled with WINHTTP_OPTION_DECOMPRESSION are decompressed.
+- Once the body is decoded, Content-Encoding is removed from the headers and the raw headers (as WinINet does),
+  so a client does not inflate it a second time (Creative Cloud CDN responses were corrupted).
+
+From Neutron PR #9 (github.com/Nico-LaFoucate/neutron-wine/pull/9, patch c66-wh, LGPL-2.1+), shared by its author in
+LinDobe #164; rebased onto LinDobe's 0039 (raw header removal uses remove_raw_header).
+Tested (laptop): tests/winhttp/gzipread.c fetches gzip-served files (26153 and 169272 bytes) in 100-byte, 65536-byte and
+100-then-65536-byte reads: body identical to curl --compressed before and after (0039); Content-Encoding no longer in the raw headers or WinHttpQueryHeaders.
+
+Signed-off-by: Randy Northrup <randy@neodesk.dev>
+---
+--- a/dlls/winhttp/request.c
++++ b/dlls/winhttp/request.c
+@@ -401,7 +401,7 @@
+ {
+     struct gzip_stream *gzip_stream = (struct gzip_stream *)stream;
+     z_stream *zstream = &gzip_stream->zstream;
+-    DWORD size, to_read, offset = 0, ret = ERROR_SUCCESS;
++    DWORD size, to_read, offset, ret = ERROR_SUCCESS;
+     int zres;
+ 
+     if (gzip_end_of_data( stream, request )) return ERROR_SUCCESS;
+@@ -411,6 +411,8 @@
+         if (buf->size) memmove( buf->buf, buf->buf + buf->pos, buf->size );
+         buf->pos = 0;
+     }
++    /* append after data still unread in the buffer; from 0 it was overwritten */
++    offset = buf->size;
+     to_read = sizeof(buf->buf) - buf->size;
+ 
+     while (to_read && !gzip_stream->end_of_data)
+@@ -2835,6 +2837,10 @@
+      * from it and overran the heap with the decompressed data) */
+     remove_header( request, L"Content-Length", FALSE );
+     remove_raw_header( request, L"Content-Length" );
++    /* the body is no longer encoded: a client that sees Content-Encoding would inflate it again (as WinINet,
++     * which strips the header once it has decoded the body) */
++    remove_header( request, L"Content-Encoding", FALSE );
++    remove_raw_header( request, L"Content-Encoding" );
+     request->content_length = ~0ull;
+     return ERROR_SUCCESS;
+ }
+@@ -2886,8 +2892,10 @@
+             buflen = sizeof(buf);
+             if (!query_headers( request, WINHTTP_QUERY_CONTENT_ENCODING, NULL, buf, &buflen, NULL ))
+             {
+-                if (!wcsicmp( buf, L"gzip" )) ret = init_gzip_stream( request, TRUE );
+-                else if (!wcsicmp( buf, L"deflate" )) ret = init_gzip_stream( request, FALSE );
++                if ((request->hdr.decompression & WINHTTP_DECOMPRESSION_FLAG_GZIP) && !wcsicmp( buf, L"gzip" ))
++                    ret = init_gzip_stream( request, TRUE );
++                else if ((request->hdr.decompression & WINHTTP_DECOMPRESSION_FLAG_DEFLATE) && !wcsicmp( buf, L"deflate" ))
++                    ret = init_gzip_stream( request, FALSE );
+                 else WARN( "unexpected content encoding %s\n", debugstr_w(buf) );
+             }
+         }
