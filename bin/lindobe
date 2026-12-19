@@ -8,10 +8,12 @@
 #   lindobe launchers [--remove]            add the installed apps to the desktop menu
 #   lindobe report [--note "..."]           send a problem report (you see it first)
 #   lindobe winecfg|regedit|shell           Wine tools for this prefix
+#   lindobe drives [on|off]                 drive letters for your other disks (D:, E:, ...)
 #   lindobe mcp aftereffects [setup|status|serve|uninstall]  connect AI assistants to After Effects (docs/AFTER-EFFECTS-MCP.md)
 source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/app-catalog.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
+source "$LINDOBE_SRC/bin/drives.sh"
 use_ie_licensing() {  # Adobe's Chromium licensing window draws nothing under Wine; without it Adobe uses the IE one
   local f r=1
   for f in "$WINEPREFIX/drive_c/Program Files"*"/Common Files/Adobe/Adobe Desktop Common/NGL/adobe_licensing_wf.exe"; do
@@ -40,7 +42,16 @@ case "$cmd" in
   setup)       exec "$LINDOBE_SRC/scripts/setup-prefix.sh" "$@" ;;
   launchers)   exec "$LINDOBE_SRC/scripts/install-launchers.sh" "$@" ;;
   report)      exec "$LINDOBE_SRC/scripts/report.sh" "$@" ;;
-  winecfg|regedit) exec wine "$cmd" ;;
+  winecfg|regedit) aw_map_drives; exec wine "$cmd" ;;
+  drives)
+    case "${1:-}" in
+      off) touch "$WINEPREFIX/.lindobe-drives-off"
+           echo "LinDobe no longer adds drive letters. The letters it made stay; remove them in lindobe winecfg > Drives." ;;
+      on)  rm -f "$WINEPREFIX/.lindobe-drives-off"; aw_map_drives ;;
+      "")  aw_map_drives ;;
+      *)   echo "usage: lindobe drives [on|off]" >&2; exit 2 ;;
+    esac
+    aw_list_drives; exit 0 ;;
   mcp)
     app="${1:-}"; [ $# -gt 0 ] && shift; sub="${1:-setup}"; [ $# -gt 0 ] && shift
     mcp_home="${XDG_DATA_HOME:-$HOME/.local/share}/lindobe/ae-mcp"
@@ -131,7 +142,7 @@ PY
     use_ie_licensing && echo "done" || echo "nothing to do (helper not present or already renamed)"
     exit 0 ;;
   ""|-h|--help)
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
     printf 'Apps: %s\n' "$(cut -d'|' -f1 "$ADOBE_APP_CATALOG" | paste -sd '|')"
     exit 0 ;;
   *)
@@ -177,6 +188,7 @@ follow_desktop_dpi() {
   echo "UI scale now follows your desktop: $(( want * 100 / 96 ))%$note (was $(( have * 100 / 96 ))%). To keep a fixed scale: lindobe setup --dpi N"
 }
 follow_desktop_dpi
+aw_map_drives
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.
 [ -n "$(old_lindobe_menu_entries)" ] &&
   { "$LINDOBE_SRC/scripts/install-launchers.sh" >/dev/null 2>&1 & }

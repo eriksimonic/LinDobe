@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Your other disks get drive letters (#171).** A work partition (NTFS, exFAT, FAT32, ext4, a Mac disk: anything Linux mounts under /media, /run/media or /mnt) now appears in the Adobe apps' Open and Save dialogs as D:, E:, and so on. Before, it was only reachable through Z:\media\..., and people made the links by hand. New disks get a letter at the next app start; a disk that is unplugged keeps its letter for when it comes back. Letters made by you or in Wine settings are left alone. `lindobe drives` lists the letters, `lindobe drives off` stops adding them. Tested in Wine with a disk whose name has a space: listed, read and written from D:.
+- **Wine settings in the LinDobe window (#171).** The apps page has a "Wine settings" row that opens winecfg for LinDobe's prefix (drives, audio, Windows version), the same as `lindobe winecfg`.
+- **The LinDobe window says when a new version is out (#171).** At most once a day it asks GitHub for the latest release; when it is newer than yours, a bar at the top shows the version and a Download button that opens the release page. Nothing else is sent or fetched. `LINDOBE_UPDATE_CHECK=0` turns it off.
+
 ## 0.7.16 - 2026-12-18
 
 - **Illustrator no longer crashes when you open Window > Info.** About one time in five, opening the Info panel closed Illustrator. While building the panel, Illustrator blurs a small image through Windows' GDI+ graphics library, and Wine had never implemented that blur: the call failed, the panel was left half-built, and Illustrator then crashed reading it. Wine now does the blur. Checked against Windows, where Info opened 13 times in 13 (patch 0262, tests/gdiplus/blurtest.c).
