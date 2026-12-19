@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-19
+
+This version is installed by hand, as before (the new CCINSTALLER.flatpak, the package or the tarball). From here on, LinDobe offers new versions itself.
 
 - **Your other disks get drive letters (#171).** A work partition (NTFS, exFAT, FAT32, ext4, a Mac disk: anything Linux mounts under /media, /run/media or /mnt) now appears in the Adobe apps' Open and Save dialogs as D:, E:, and so on. Before, it was only reachable through Z:\media\..., and people made the links by hand. New disks get a letter at the next app start; a disk that is unplugged keeps its letter for when it comes back. Letters made by you or in Wine settings are left alone. `lindobe drives` lists the letters, `lindobe drives off` stops adding them. Tested in Wine with a disk whose name has a space: listed, read and written from D:.
 - **Wine settings in the LinDobe window (#171).** The apps page has a "Wine settings" row that opens winecfg for LinDobe's prefix (drives, audio, Windows version), the same as `lindobe winecfg`.
