@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Your other disks get drive letters (#171).** A work partition (NTFS, exFAT, FAT32, ext4, a Mac disk: anything Linux mounts under /media, /run/media or /mnt) now appears in the Adobe apps' Open and Save dialogs as D:, E:, and so on. Before, it was only reachable through Z:\media\..., and people made the links by hand. New disks get a letter at the next app start; a disk that is unplugged keeps its letter for when it comes back. Letters made by you or in Wine settings are left alone. `lindobe drives` lists the letters, `lindobe drives off` stops adding them. Tested in Wine with a disk whose name has a space: listed, read and written from D:.
+- **Wine settings in the LinDobe window (#171).** The apps page has a "Wine settings" row that opens winecfg for LinDobe's prefix (drives, audio, Windows version), the same as `lindobe winecfg`.
+- **LinDobe updates itself (#171).** At most once a day the LinDobe window asks GitHub for the newest release. When there is one, a bar at the top offers it; **Update…** shows what is new and, once you agree, closes the Adobe apps (they may ask to save), downloads the release, checks it against the SHA-256 that GitHub lists, installs it the way LinDobe was installed, and restarts LinDobe. The Flatpak installs the new bundle (it now has Flatpak's permission to do that on the host); the Arch package and the tarball in /opt/lindobe ask for your password. A git checkout is shown the release page. In a terminal: `lindobe update`. Nothing else is sent or fetched; `LINDOBE_UPDATE_CHECK=0` turns the check off.
+
 ## 0.7.16 - 2026-12-18
 
 - **Illustrator no longer crashes when you open Window > Info.** About one time in five, opening the Info panel closed Illustrator. While building the panel, Illustrator blurs a small image through Windows' GDI+ graphics library, and Wine had never implemented that blur: the call failed, the panel was left half-built, and Illustrator then crashed reading it. Wine now does the blur. Checked against Windows, where Info opened 13 times in 13 (patch 0262, tests/gdiplus/blurtest.c).

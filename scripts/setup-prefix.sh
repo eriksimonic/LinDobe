@@ -10,6 +10,7 @@
 set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
+source "$LINDOBE_SRC/bin/drives.sh"
 # One setup at a time: two at once (a double start in the hub) download into the same files and break each other.
 # flock -o keeps the lock out of the programs setup starts, so a wineserver left running does not hold it.
 if [ -z "${LINDOBE_SETUP_LOCKED:-}" ] && command -v flock >/dev/null; then
@@ -246,5 +247,7 @@ if [ "${LINDOBE_LINK_DLLS:-0}" = 1 ]; then
   done
   echo "linked $n Wine DLLs into the prefix instead of copies"
 fi
+# Disks mounted under /media, /run/media, /mnt as D:, E:, ... (#171; `lindobe drives off` to stop)
+aw_map_drives
 wineserver -w
 echo "prefix ready: $WINEPREFIX ($(wine --version))"

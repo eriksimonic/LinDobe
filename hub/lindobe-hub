@@ -6,7 +6,7 @@ things are done, so the terminal route and this window always do the same:
   3. Creative Cloud: Adobe's current installer, downloaded from Adobe at that moment, then sign-in
   4. apps    open, close all, menu entries, report a problem
 After a LinDobe update the prefix is refreshed once (setup can safely run again)."""
-import ctypes, glob, os, platform, re, shutil, subprocess, sys, threading, urllib.parse
+import ctypes, glob, json, os, platform, re, shutil, subprocess, sys, threading, urllib.parse
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
 from gi.repository import Adw, Gio, GLib, Gtk
@@ -84,7 +84,12 @@ class Hub(Adw.ApplicationWindow):
         super().__init__(application=app, title='LinDobe', default_width=560, default_height=640)
         self.toasts = Adw.ToastOverlay()
         tv = Adw.ToolbarView(); tv.add_top_bar(Adw.HeaderBar()); tv.set_content(self.toasts)
+        # A newer LinDobe on GitHub: a bar at the top, whose button installs it after the user agrees (#171).
+        self.banner = Adw.Banner()
+        self.banner.connect('button-clicked', lambda b: self.offer_update())
+        tv.add_top_bar(self.banner)
         self.set_content(tv)
+        threading.Thread(target=self.check_update, daemon=True).start()
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT)
         self.toasts.set_child(self.stack)
         # First start runs straight through, like a Windows installer: checks, setup, Creative Cloud's installer,
@@ -284,6 +289,7 @@ class Hub(Adw.ApplicationWindow):
         for title, sub, cb in (('Creative Cloud', 'Install more apps, updates, fonts', lambda: self.launch('cc')),
                                ('Add the apps to the app menu', 'So they open like any other program', self.menu),
                                ('Close all Adobe apps', 'Like their close buttons; they may ask to save', self.close_all),
+                               ('Wine settings', 'Drives, audio, Windows version (winecfg)', self.winecfg),
                                ('Report a problem', 'You see the report before anything is sent', lambda: self.report())):
             r = Adw.ActionRow(title=title, subtitle=sub, activatable=True)
             r.add_suffix(Gtk.Image(icon_name='go-next-symbolic')); r.connect('activated', lambda _r, c=cb: c())
@@ -299,6 +305,77 @@ class Hub(Adw.ApplicationWindow):
                 return True
             self.watch = GLib.timeout_add_seconds(10, check)
 
+    def check_update(self):
+        """`lindobe update --check` (GitHub's release list, at most once a day): the bar when a newer one is out."""
+        r = subprocess.run([AW, 'update', '--check'], capture_output=True, text=True)
+        try: st = json.loads(r.stdout)
+        except ValueError: return
+        if not st.get('newer'): return
+        def show():
+            self.update_info = st
+            self.banner.set_title(f'LinDobe {st["latest"]} is out (you have {st["current"]})')
+            self.banner.set_button_label('Update…' if st['can_install'] else 'Download')
+            self.banner.set_revealed(True)
+        GLib.idle_add(show)
+
+    def offer_update(self):
+        st = self.update_info
+        if not st['can_install']:                          # a git checkout or an unknown install: its release page
+            Gtk.UriLauncher(uri=st['page']).launch(self, None, None); return
+        body = (f'This downloads {st["size"] / 1e6:.0f} MB from GitHub, checks it and installs it. Open Adobe apps are '
+                'closed first, and may ask to save. Your apps, files and sign-in stay as they are.')
+        if st['needs_password']: body += ' LinDobe is installed for the whole system, so your password is asked for.'
+        d = Adw.AlertDialog(heading=f'Update LinDobe to {st["latest"]}?', body=body)
+        tv = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD, left_margin=8, right_margin=8)
+        tv.get_buffer().set_text("What's new:\n\n" + st['notes'].strip())
+        d.set_extra_child(Gtk.ScrolledWindow(child=tv, min_content_height=220, min_content_width=440))
+        d.add_response('later', 'Later'); d.add_response('notes', 'Release page'); d.add_response('update', 'Update')
+        d.set_response_appearance('update', Adw.ResponseAppearance.SUGGESTED); d.set_default_response('update')
+        d.connect('response', lambda _d, r: self.update() if r == 'update' else
+                  r == 'notes' and Gtk.UriLauncher(uri=st['page']).launch(self, None, None))
+        d.present(self)
+
+    def update(self):
+        st = self.update_info
+        self.banner.set_revealed(False)
+        bar = Gtk.ProgressBar(show_text=True, text='Starting')
+        msg = Gtk.Label(wrap=True, xalign=0)
+        self.page('update', 'folder-download-symbolic', f'Updating to LinDobe {st["latest"]}',
+                  'Your apps, files and sign-in stay as they are.', bar, msg)
+
+        def line(s):
+            s = s.strip()
+            m = re.fullmatch(r'progress (\d+)', s)
+            if m: bar.set_fraction(int(m.group(1)) / 100); bar.set_text(f'Downloading: {m.group(1)}%')
+            elif s: bar.set_text(s[:70]); self.update_last = s
+
+        def done(rc):
+            box = msg.get_parent()
+            if rc == 0:
+                bar.set_fraction(1); bar.set_text('Installed')
+                msg.set_label(f'LinDobe {st["latest"]} is installed. Restart LinDobe to use it; '
+                              'it then refreshes its Windows setup once.')
+                box.append(self.button('Restart LinDobe', self.restart))
+            else:
+                bar.set_text('The update stopped')
+                msg.set_label(getattr(self, 'update_last', '') + f'\n\nLinDobe {st["current"]} is still installed.')
+                box.append(self.button('Try again', self.update))
+                box.append(self.button('Back', self.route, False))
+        self.run([AW, 'update', '--yes'], line, done)
+
+    def restart(self):
+        # The new version is a new process: start it once this one has gone (one LinDobe window at a time).
+        if os.path.exists('/.flatpak-info'):                # on the host, with the LINDOBE_* settings it had
+            env = [f'--env={k}={v}' for k, v in os.environ.items()
+                   if k.startswith('LINDOBE_') and k not in ('LINDOBE_SRC', 'LINDOBE_RUNTIME')]
+            # setsid -f: flatpak-spawn returns at once, so this sandbox (and the old version's files) can end
+            cmd = ['flatpak-spawn', '--host', 'setsid', '-f', 'sh', '-c', 'sleep 2; exec "$@" >/dev/null 2>&1 </dev/null',
+                   'sh', 'flatpak', 'run', *env, os.environ['FLATPAK_ID']]
+        else:
+            cmd = ['sh', '-c', 'sleep 2; exec "$0"', os.path.realpath(__file__)]
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.get_application().quit()
+
     # ---- actions -------------------------------------------------------------------------------------------------
     def launch(self, cmd):
         subprocess.Popen([AW, cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -307,6 +384,10 @@ class Hub(Adw.ApplicationWindow):
     def menu(self):
         self.run([AW, 'launchers'], lambda s: None,
                  lambda rc: self.toast('Added to the app menu' if rc == 0 else 'Could not add the menu entries'))
+
+    def winecfg(self):
+        subprocess.Popen([AW, 'winecfg'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.toast('Opening Wine settings…')
 
     def close_all(self):
         self.run([AW, 'off'], lambda s: None, lambda rc: self.toast(
