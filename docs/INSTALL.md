@@ -192,6 +192,14 @@ To close everything cleanly (the apps may ask to save): `lindobe off`.
 
 ## Updating LinDobe
 
+Since 0.8, LinDobe looks for a new release once a day and offers it at the top of its window: **Update…**
+shows what is new, then closes the Adobe apps, downloads the release, checks it and installs it the way LinDobe
+was installed (the Flatpak, the Arch package or the tarball in /opt/lindobe; the last two ask for your password).
+In a terminal the same is `lindobe update` (`flatpak run --command=lindobe io.github.le_birnes.LinDobe update` for the
+Flatpak). `LINDOBE_UPDATE_CHECK=0` turns the daily check off.
+
+A git checkout is updated by hand:
+
 ```sh
 cd LinDobe && git pull && scripts/build-wine.sh
 ```

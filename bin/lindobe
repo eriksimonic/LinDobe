@@ -9,6 +9,7 @@
 #   lindobe report [--note "..."]           send a problem report (you see it first)
 #   lindobe winecfg|regedit|shell           Wine tools for this prefix
 #   lindobe drives [on|off]                 drive letters for your other disks (D:, E:, ...)
+#   lindobe update [--yes|--check]          install LinDobe's newest release
 #   lindobe mcp aftereffects [setup|status|serve|uninstall]  connect AI assistants to After Effects (docs/AFTER-EFFECTS-MCP.md)
 source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/app-catalog.sh"
@@ -42,6 +43,7 @@ case "$cmd" in
   setup)       exec "$LINDOBE_SRC/scripts/setup-prefix.sh" "$@" ;;
   launchers)   exec "$LINDOBE_SRC/scripts/install-launchers.sh" "$@" ;;
   report)      exec "$LINDOBE_SRC/scripts/report.sh" "$@" ;;
+  update)      exec python3 "$LINDOBE_SRC/scripts/update.py" "$@" ;;
   winecfg|regedit) aw_map_drives; exec wine "$cmd" ;;
   drives)
     case "${1:-}" in
@@ -142,7 +144,7 @@ PY
     use_ie_licensing && echo "done" || echo "nothing to do (helper not present or already renamed)"
     exit 0 ;;
   ""|-h|--help)
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
     printf 'Apps: %s\n' "$(cut -d'|' -f1 "$ADOBE_APP_CATALOG" | paste -sd '|')"
     exit 0 ;;
   *)

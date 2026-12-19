@@ -6,7 +6,7 @@ things are done, so the terminal route and this window always do the same:
   3. Creative Cloud: Adobe's current installer, downloaded from Adobe at that moment, then sign-in
   4. apps    open, close all, menu entries, report a problem
 After a LinDobe update the prefix is refreshed once (setup can safely run again)."""
-import ctypes, glob, json, os, platform, re, shutil, subprocess, sys, threading, time, urllib.parse
+import ctypes, glob, json, os, platform, re, shutil, subprocess, sys, threading, urllib.parse
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
 from gi.repository import Adw, Gio, GLib, Gtk
@@ -23,7 +23,6 @@ REPO = os.environ.get('LINDOBE_REPO', 'le-birnes/LinDobe')
 CC_URL = ('https://prod-rel-ffc-ccm.oobesaas.adobe.com/adobe-ffc-external/core/v1/wam/download'
           '?sapCode=KCCC&productName=Creative%20Cloud&os=win')
 NEED_GB = 25
-UPDATE_CHECK = os.path.join(HOME, 'update-check')   # when the last release check ran, and what it found
 with open(os.path.join(SRC, 'config', 'apps.txt'), encoding='utf-8') as catalog:
     APPS = {cmd: (name.removeprefix('Adobe '), folder, exe)
             for cmd, name, folder, exe, _, _ in (line.rstrip('\n').split('|') for line in catalog)}
@@ -71,32 +70,6 @@ def gpus():
     return out
 
 
-def version_key(v):
-    return tuple(int(x) for x in re.findall(r'\d+', v)[:4])
-
-
-def latest_release():
-    """(version, page) of LinDobe's newest release on GitHub, asked at most once a day (#171). Nothing but the
-    release list is fetched; LINDOBE_UPDATE_CHECK=0 turns it off."""
-    if os.environ.get('LINDOBE_UPDATE_CHECK', '1') == '0':
-        return None
-    try:
-        with open(UPDATE_CHECK) as fh: last = json.load(fh)
-        if time.time() - last['time'] < 86400: return last['version'], last['page']
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    r = subprocess.run(['curl', '-fsSL', '--max-time', '20', '-H', 'Accept: application/vnd.github+json',
-                        f'https://api.github.com/repos/{REPO}/releases/latest'], capture_output=True, text=True)
-    try:
-        rel = json.loads(r.stdout); found = rel['tag_name'].lstrip('v'), rel['html_url']
-    except (ValueError, KeyError, TypeError, AttributeError):
-        return None                                          # offline or rate-limited: ask again next start
-    os.makedirs(HOME, exist_ok=True)
-    with open(UPDATE_CHECK, 'w') as fh:
-        json.dump({'time': time.time(), 'version': found[0], 'page': found[1]}, fh)
-    return found
-
-
 def windows_fonts():
     """C:\\Windows\\Fonts of a mounted Windows partition, if there is one with Segoe UI."""
     for pat in ('/run/media/*/*/Windows/Fonts', '/media/*/*/Windows/Fonts', '/mnt/*/Windows/Fonts', '/mnt/Windows/Fonts'):
@@ -111,10 +84,9 @@ class Hub(Adw.ApplicationWindow):
         super().__init__(application=app, title='LinDobe', default_width=560, default_height=640)
         self.toasts = Adw.ToastOverlay()
         tv = Adw.ToolbarView(); tv.add_top_bar(Adw.HeaderBar()); tv.set_content(self.toasts)
-        # A newer LinDobe on GitHub: say so at the top, with a button to its download page (#171).
-        self.banner = Adw.Banner(button_label='Download')
-        self.banner.connect('button-clicked', lambda b: (
-            Gtk.UriLauncher(uri=b.page).launch(self, None, None), b.set_revealed(False)))
+        # A newer LinDobe on GitHub: a bar at the top, whose button installs it after the user agrees (#171).
+        self.banner = Adw.Banner()
+        self.banner.connect('button-clicked', lambda b: self.offer_update())
         tv.add_top_bar(self.banner)
         self.set_content(tv)
         threading.Thread(target=self.check_update, daemon=True).start()
@@ -334,15 +306,75 @@ class Hub(Adw.ApplicationWindow):
             self.watch = GLib.timeout_add_seconds(10, check)
 
     def check_update(self):
-        found = latest_release()
-        if found and version_key(found[0]) > version_key(VERSION):
-            def show():
-                self.banner.page = found[1]
-                how = ('download the new .flatpak file and open it' if os.path.exists('/.flatpak-info') else
-                       'update it the way you installed it')
-                self.banner.set_title(f'LinDobe {found[0]} is out (you have {VERSION}): {how}')
-                self.banner.set_revealed(True)
-            GLib.idle_add(show)
+        """`lindobe update --check` (GitHub's release list, at most once a day): the bar when a newer one is out."""
+        r = subprocess.run([AW, 'update', '--check'], capture_output=True, text=True)
+        try: st = json.loads(r.stdout)
+        except ValueError: return
+        if not st.get('newer'): return
+        def show():
+            self.update_info = st
+            self.banner.set_title(f'LinDobe {st["latest"]} is out (you have {st["current"]})')
+            self.banner.set_button_label('Update…' if st['can_install'] else 'Download')
+            self.banner.set_revealed(True)
+        GLib.idle_add(show)
+
+    def offer_update(self):
+        st = self.update_info
+        if not st['can_install']:                          # a git checkout or an unknown install: its release page
+            Gtk.UriLauncher(uri=st['page']).launch(self, None, None); return
+        body = (f'This downloads {st["size"] / 1e6:.0f} MB from GitHub, checks it and installs it. Open Adobe apps are '
+                'closed first, and may ask to save. Your apps, files and sign-in stay as they are.')
+        if st['needs_password']: body += ' LinDobe is installed for the whole system, so your password is asked for.'
+        d = Adw.AlertDialog(heading=f'Update LinDobe to {st["latest"]}?', body=body)
+        tv = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD, left_margin=8, right_margin=8)
+        tv.get_buffer().set_text("What's new:\n\n" + st['notes'].strip())
+        d.set_extra_child(Gtk.ScrolledWindow(child=tv, min_content_height=220, min_content_width=440))
+        d.add_response('later', 'Later'); d.add_response('notes', 'Release page'); d.add_response('update', 'Update')
+        d.set_response_appearance('update', Adw.ResponseAppearance.SUGGESTED); d.set_default_response('update')
+        d.connect('response', lambda _d, r: self.update() if r == 'update' else
+                  r == 'notes' and Gtk.UriLauncher(uri=st['page']).launch(self, None, None))
+        d.present(self)
+
+    def update(self):
+        st = self.update_info
+        self.banner.set_revealed(False)
+        bar = Gtk.ProgressBar(show_text=True, text='Starting')
+        msg = Gtk.Label(wrap=True, xalign=0)
+        self.page('update', 'folder-download-symbolic', f'Updating to LinDobe {st["latest"]}',
+                  'Your apps, files and sign-in stay as they are.', bar, msg)
+
+        def line(s):
+            s = s.strip()
+            m = re.fullmatch(r'progress (\d+)', s)
+            if m: bar.set_fraction(int(m.group(1)) / 100); bar.set_text(f'Downloading: {m.group(1)}%')
+            elif s: bar.set_text(s[:70]); self.update_last = s
+
+        def done(rc):
+            box = msg.get_parent()
+            if rc == 0:
+                bar.set_fraction(1); bar.set_text('Installed')
+                msg.set_label(f'LinDobe {st["latest"]} is installed. Restart LinDobe to use it; '
+                              'it then refreshes its Windows setup once.')
+                box.append(self.button('Restart LinDobe', self.restart))
+            else:
+                bar.set_text('The update stopped')
+                msg.set_label(getattr(self, 'update_last', '') + f'\n\nLinDobe {st["current"]} is still installed.')
+                box.append(self.button('Try again', self.update))
+                box.append(self.button('Back', self.route, False))
+        self.run([AW, 'update', '--yes'], line, done)
+
+    def restart(self):
+        # The new version is a new process: start it once this one has gone (one LinDobe window at a time).
+        if os.path.exists('/.flatpak-info'):                # on the host, with the LINDOBE_* settings it had
+            env = [f'--env={k}={v}' for k, v in os.environ.items()
+                   if k.startswith('LINDOBE_') and k not in ('LINDOBE_SRC', 'LINDOBE_RUNTIME')]
+            # setsid -f: flatpak-spawn returns at once, so this sandbox (and the old version's files) can end
+            cmd = ['flatpak-spawn', '--host', 'setsid', '-f', 'sh', '-c', 'sleep 2; exec "$@" >/dev/null 2>&1 </dev/null',
+                   'sh', 'flatpak', 'run', *env, os.environ['FLATPAK_ID']]
+        else:
+            cmd = ['sh', '-c', 'sleep 2; exec "$0"', os.path.realpath(__file__)]
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.get_application().quit()
 
     # ---- actions -------------------------------------------------------------------------------------------------
     def launch(self, cmd):
