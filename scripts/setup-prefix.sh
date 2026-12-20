@@ -51,7 +51,8 @@ get "$SHARE/gecko/wine-gecko-2.47.4-x86_64.msi" https://dl.winehq.org/wine/wine-
     e590b7d988a32d6aa4cf1d8aa3aa3d33766fdd4cf4c89c2dcc2095ecb28d066f
 get "$SHARE/mono/wine-mono-11.3.0-x86.msi" https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-x86.msi \
     df2dfc1665c2511882e7cabd56eafd0c0a3d94e5a7e86f969277f6c189d418d3
-for f in "$SHARE"/gecko/*.msi "$SHARE"/mono/*.msi; do [ -e "$WINECACHE/${f##*/}" ] || ln -s "$f" "$WINECACHE/"; done
+# -sfn: a link left from an earlier LINDOBE_HOME points nowhere, so -e is false but the name is taken (#177)
+for f in "$SHARE"/gecko/*.msi "$SHARE"/mono/*.msi; do [ -e "$WINECACHE/${f##*/}" ] || ln -sfn "$f" "$WINECACHE/${f##*/}"; done
 
 [ -f "$WINEPREFIX/system.reg" ] || wineboot -i
 wineserver -w
