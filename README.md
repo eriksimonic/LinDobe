@@ -46,23 +46,34 @@ anything is sent. More help: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## What works
 
-| App | State |
-|---|---|
-| Creative Cloud | Sign in, install, update and open apps, fonts, files |
-| Photoshop | Everyday editing, layers, type, filters, Remove Background, Generative Fill, export. All 75 filters and adjustments tested give the same result as on Windows |
-| Illustrator | Shapes, pen, type, effects, Pathfinder, Image Trace, save and export |
-| Premiere Pro | Import, editing, color (Lumetri), titles, playback, fast NVIDIA export |
-| Media Encoder | Export queue, presets, GPU-accelerated encoding |
-| Audition | Recording, multitrack, effects, noise reduction, mixdown |
-| After Effects | Opens and renders real projects, 3D text; less tested |
-| InDesign | Layout, styles, tables, placed images, PDF export; less tested |
-| Lightroom Classic | Import, ratings, keywords, collections, Develop, AI masking, export to JPEG, TIFF, PSD and DNG |
-| Lightroom | Opens, edits and exports; less tested |
-| Bridge | Browsing, previews, metadata, batch rename, Camera Raw, Image Processor, contact sheets |
-| Animate | Drawing, shape tweens, video export through Media Encoder, SWF and HTML5 Canvas publishing; new, less tested |
-| Acrobat Pro | Read, comment, edit, combine, export to Word, Excel and PowerPoint, sign, OCR, print. Protected Mode is off |
+**Short version: almost everything we've tried.** Every app below installs, opens, saves and exports. We check
+functions one by one against the same thing done on Windows, and of the roughly 900 menu items, effects and export
+presets checked so far, about ten behave differently. Most functions haven't been checked yet, and that doesn't mean
+they're broken: it means nobody has tried them under LinDobe and told us. If something fails for you, it's probably
+new to us, so please [tell us](../../issues/new?template=compatibility.yml).
 
-Details for each app: [docs/STATUS.md](docs/STATUS.md).
+"Well tested" means we use the app for real work and its main tasks have been checked against Windows. "Less tested"
+means it works in our tests, but we've used it less, so expect more rough edges.
+
+| App | Versions tested | State |
+|---|---|---|
+| Creative Cloud | current desktop app | Well tested: sign in, install, update and open apps, fonts, files |
+| Photoshop | 2026, 2027 | Well tested: editing, layers, type, filters, Remove Background, Generative Fill, export. All 75 filters and adjustments checked give the same result as on Windows |
+| Illustrator | 2026, 2027 | Well tested: shapes, pen, type, effects, Pathfinder, Image Trace, save and export |
+| Premiere Pro | 2026, 2027 | Well tested: import, editing, color (Lumetri), titles, playback, fast NVIDIA export |
+| Media Encoder | 2025, 2027 | Well tested: export queue, presets, GPU-accelerated encoding |
+| Audition | 2026, 2027 | Well tested: recording, multitrack, effects, noise reduction, mixdown |
+| After Effects | 2026, 2027 | Less tested: opens and renders real projects, 3D text, effects |
+| InDesign | 2026, 2027 | Less tested: layout, styles, tables, placed images, PDF export |
+| Lightroom Classic | 16 | Well tested: import, ratings, keywords, collections, Develop, AI masking, export to JPEG, TIFF, PSD and DNG |
+| Lightroom (the cloud one) | 10 | Less tested: opens, edits and exports |
+| Bridge | 2026, 2027 | Well tested: browsing, previews, metadata, batch rename, Camera Raw, Image Processor, contact sheets |
+| Animate | 2024, 2027 | Less tested: drawing, shape tweens, video export through Media Encoder, SWF and HTML5 Canvas publishing |
+| Acrobat Pro | 2026 (26.003) | Well tested: read, comment, edit, combine, export to Word, Excel and PowerPoint, sign, OCR, print. Protected Mode is off |
+
+LinDobe follows Adobe's current releases, so the newest version is the one to use. Older versions aren't checked.
+
+Details for each app, and the known problems: [docs/STATUS.md](docs/STATUS.md).
 
 ## Good to know
 
