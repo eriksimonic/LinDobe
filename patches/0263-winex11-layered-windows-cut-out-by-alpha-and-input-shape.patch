@@ -1,0 +1,240 @@
+From: le-birnes
+Subject: [PATCH] winex11: with a compositor, cut layered windows out by alpha and input shape, not a bounding shape.
+
+Illustrator's Help > About is two layered windows: the artwork (per-pixel alpha, UpdateLayeredWindow) and the
+text over it (SetLayeredWindowAttributes with a colour key). Wine cut both out with an X bounding shape built
+from the pixels: about 2500 rectangles for the artwork and about 15000 for the text. KWin redoes region
+arithmetic over a window's whole bounding shape on every pointer motion (KWin::Region::sliceBand/unite were 64%
+of its samples), so while About was open each mouse move cost it a frame's worth of CPU: 94-99% on a hidden
+KWin 6.8.4 test screen, and Illustrator felt laggy on KDE Plasma (public #165). An input shape of the same
+complexity costs KWin nothing (a 14820-rectangle test window: bounding 99%, input 0.3%, none 0.2%).
+
+With a compositor running, a layered ARGB window now gets no bounding shape. Its alpha channel hides the
+cut-out pixels and the same mask goes into the input shape, so clicks still pass through them as on Windows
+(X uses bounding AND input for picking, so the clickable area is unchanged). A colour-keyed window gets the ARGB
+visual too (before, SetLayeredWindowAttributes always chose the default visual); the key-coloured pixels are
+put fully transparent from a copy, the surface keeps its key colour, and a constant alpha stays the window
+opacity property. Without a compositor nothing changes. A WS_EX_TRANSPARENT window keeps its empty input
+shape, and a style change no longer resets the cut-out to the full window.
+
+Tested (laptop, hidden KWin 6.8.4 Wayland + Xwayland, X11 mode, Illustrator 2027 offline in a prefix copy):
+About opens with bounding 1 / input 2479 and 1 / 14879 rectangles, KWin stays at 0.3% while the mouse moves
+(was 94%), the composited About matches (no key-colour fringes, alpha-0 pixels have no colour), a click or Esc
+closes it, and a new document with a rectangle works. Click-through on an input shape was checked with test
+windows on KWin, managed and override-redirect.
+---
+--- a/dlls/winex11.drv/bitblt.c
++++ b/dlls/winex11.drv/bitblt.c
+@@ -1590,6 +1590,8 @@
+     struct x11drv_image  *image;
+     BOOL                  byteswap;
+     BOOL                  use_alpha;
++    BOOL                  input_cut;   /* the cut-out is in the alpha channel and the input shape, see below */
++    BOOL                  input_cut_empty; /* ... and that cut-out left nothing */
+ };
+ 
+ static struct x11drv_window_surface *get_x11_surface( struct window_surface *surface )
+@@ -1790,7 +1792,7 @@
+ /* Is a compositing manager running (it owns _NET_WM_CM_Sn)? Without one the X server ignores the alpha channel of a
+  * per-pixel-alpha window: every pixel the shape keeps is drawn as is, premultiplied, so a faint black shadow
+  * becomes solid black. Checked at most once a second. */
+-static BOOL compositor_running(void)
++BOOL compositor_running(void)
+ {
+     static Atom atom;
+     static BOOL running;
+@@ -1849,6 +1851,70 @@
+ }
+ #endif
+ 
++#ifdef HAVE_LIBXSHAPE
++/* KWin redoes region arithmetic over a window's whole bounding shape on every pointer motion, so a layered window
++ * cut out to thousands of rectangles (the text of Illustrator's About box, colour-keyed: ~15000) made KWin and the
++ * whole desktop lag while it was open (public #165). An input shape of the same complexity costs it nothing. With a
++ * compositor, an ARGB window therefore gets no bounding shape: the alpha channel makes the cut-out pixels invisible
++ * and the input shape lets clicks through them, as Windows does for layered windows. */
++BOOL input_shape_empty( Window window )
++{
++    int count = 0, ordering, i;
++    XRectangle *rects = XShapeGetRectangles( gdi_display, window, ShapeInput, &count, &ordering );
++    BOOL empty = TRUE;
++
++    for (i = 0; i < count; i++) if (rects[i].width && rects[i].height) empty = FALSE;
++    if (rects) XFree( rects );
++    return empty;
++}
++
++static BOOL shape_bits_empty( const BITMAPINFO *shape_info, const BYTE *shape_bits )
++{
++    UINT i;
++
++    for (i = 0; i < shape_info->bmiHeader.biSizeImage; i++) if (shape_bits[i]) return FALSE;
++    return TRUE;
++}
++
++/* Put part of a colour-keyed ARGB surface: pixels the shape keeps are opaque (a constant alpha is the window's
++ * opacity property), the keyed-out ones fully transparent. The surface pixels themselves keep the key colour. */
++static void put_color_keyed( struct x11drv_window_surface *surface, XImage *ximage, const RECT *rect,
++                             const RECT *dirty, const BITMAPINFO *shape_info, const BYTE *shape_bits,
++                             UINT opaque )
++{
++    UINT shape_stride = shape_bits ? shape_info->bmiHeader.biSizeImage / abs( shape_info->bmiHeader.biHeight ) : 0;
++    int shape_height = shape_bits ? abs( shape_info->bmiHeader.biHeight ) : 0;
++    int width = dirty->right - dirty->left, height = dirty->bottom - dirty->top, x, y;
++    XImage image = *ximage;
++    UINT *bits;
++
++    if (width <= 0 || height <= 0) return;
++    if (!(bits = malloc( (size_t)width * height * 4 ))) return;
++    for (y = 0; y < height; y++)
++    {
++        const UINT *src = (const UINT *)(ximage->data + (dirty->top + y) * ximage->bytes_per_line) + dirty->left;
++        const BYTE *row = shape_bits && dirty->top + y < shape_height ? shape_bits + (dirty->top + y) * shape_stride : NULL;
++        UINT *dst = bits + y * width;
++
++        for (x = 0; x < width; x++)
++        {
++            UINT sx = dirty->left + x;
++            if (!shape_bits || (row && sx / 8 < shape_stride && (row[sx / 8] & (0x80 >> (sx % 8)))))
++                dst[x] = src[x] | opaque;
++            else
++                dst[x] = 0;
++        }
++    }
++    image.data = (char *)bits;
++    image.width = width;
++    image.height = height;
++    image.bytes_per_line = width * 4;
++    XPutImage( gdi_display, surface->window, surface->gc, &image, 0, 0, rect->left + dirty->left,
++               rect->top + dirty->top, width, height );
++    free( bits );
++}
++#endif
++
+ /***********************************************************************
+  *           x11drv_surface_flush
+  */
+@@ -1859,7 +1925,8 @@
+     UINT alpha_mask = window_surface->alpha_mask, alpha_bits = window_surface->alpha_bits;
+     struct x11drv_window_surface *surface = get_x11_surface( window_surface );
+     XImage *ximage = surface->image->ximage, temporary_image;
+-    BOOL temporary = FALSE;
++    BOOL temporary = FALSE, input_cut = FALSE;
++    RECT full = {0, 0, rect->right - rect->left, rect->bottom - rect->top};
+     const unsigned char *src = color_bits;
+     unsigned char *dst = (unsigned char *)ximage->data;
+ 
+@@ -1906,6 +1973,16 @@
+                 ptr[x] |= alpha_bits;
+     }
+ 
++#ifdef HAVE_LIBXSHAPE
++    input_cut = surface->use_alpha && !surface->byteswap && ximage->bits_per_pixel == 32 && compositor_running();
++    if (input_cut != surface->input_cut)
++    {
++        if (!input_cut && !input_shape_empty( surface->window ))
++            XShapeCombineMask( gdi_display, surface->window, ShapeInput, 0, 0, None, ShapeSet );
++        surface->input_cut = input_cut;
++        shape_changed = TRUE;
++    }
++#endif
+     if (shape_changed)
+     {
+ #ifdef HAVE_LIBXSHAPE
+@@ -1923,16 +2000,24 @@
+          * Compositors that ignore X shapes (Hyprland) show those stale pixels. Before an alpha
+          * surface changes shape, put all of it unshaped: its alpha channel holds the same cut-out,
+          * and while the shape stays the same, the pixels outside it stay current. */
+-        if (surface->use_alpha)
++        if (input_cut)
+         {
+-            RECT full = {0, 0, rect->right - rect->left, rect->bottom - rect->top};
++            /* a WS_EX_TRANSPARENT window has an empty input shape (sync_window_input_shape): it stays so */
++            BOOL transparent = input_shape_empty( surface->window ) && !surface->input_cut_empty;
+ 
+             XShapeCombineMask( gdi_display, surface->window, ShapeBounding, 0, 0, None, ShapeSet );
++            if (!transparent) XShapeCombineMask( gdi_display, surface->window, ShapeInput, 0, 0, shape, ShapeSet );
++            surface->input_cut_empty = shape_bits && shape_bits_empty( shape_info, shape_bits );
++            dirty = &full;   /* nothing clips the puts now: put all of it once */
++        }
++        else if (surface->use_alpha)
++        {
++            XShapeCombineMask( gdi_display, surface->window, ShapeBounding, 0, 0, None, ShapeSet );
+             if (temporary || !put_shm_image( ximage, &surface->image->shminfo, surface->window, surface->gc, rect, &full ))
+                 XPutImage( gdi_display, surface->window, surface->gc, ximage, 0, 0, rect->left, rect->top,
+                            full.right, full.bottom );
+         }
+-        XShapeCombineMask( gdi_display, surface->window, ShapeBounding, 0, 0, shape, ShapeSet );
++        if (!input_cut) XShapeCombineMask( gdi_display, surface->window, ShapeBounding, 0, 0, shape, ShapeSet );
+         if (shape) XFreePixmap( gdi_display, shape );
+ #endif /* HAVE_LIBXSHAPE */
+     }
+@@ -1941,6 +2026,12 @@
+         set_alpha_threshold_shape( surface, shape_info, shape_bits, color_info, color_bits );
+ #endif
+ 
++#ifdef HAVE_LIBXSHAPE
++    if (input_cut && window_surface->color_key != CLR_INVALID)
++        put_color_keyed( surface, ximage, rect, dirty, shape_info, shape_bits,
++                         window_surface->alpha_mask ? 0 : 0xff000000 );
++    else
++#endif
+     if (temporary || !put_shm_image( ximage, &surface->image->shminfo, surface->window, surface->gc, rect, dirty ))
+         XPutImage( gdi_display, surface->window, surface->gc, ximage, dirty->left,
+                    dirty->top, rect->left + dirty->left, rect->top + dirty->top,
+@@ -2038,6 +2129,7 @@
+         surface->image = image;
+         surface->byteswap = byteswap;
+         surface->use_alpha = use_alpha;
++        surface->input_cut = surface->input_cut_empty = FALSE;
+         surface->window = window;
+         surface->gc = XCreateGC( gdi_display, window, 0, NULL );
+         XSetSubwindowMode( gdi_display, surface->gc, IncludeInferiors );
+@@ -2089,7 +2181,7 @@
+     }
+ 
+     *surface = create_surface( data->hwnd, data->whole_window, &data->vis, surface_rect,
+-                               layered ? data->use_alpha : FALSE );
++                               layered || data->layered ? data->use_alpha : FALSE );
+ 
+ done:
+     release_win_data( data );
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -671,6 +671,10 @@
+         TRACE( "window %p/%lx set empty input shape for WS_EX_TRANSPARENT\n",
+                data->hwnd, data->whole_window );
+     }
++    else if (data->use_alpha && compositor_running() && !input_shape_empty( data->whole_window ))
++    {
++        /* keep the cut-out of a layered ARGB window, its surface put it there (bitblt.c, input_cut) */
++    }
+     else
+     {
+         /* For normal windows, reset input shape to default (full window) */
+@@ -3819,6 +3823,14 @@
+ 
+     if (data)
+     {
++#ifdef HAVE_LIBXSHAPE
++        /* A colour key cuts the window out pixel by pixel. With a compositor, an ARGB window carries the cut-out in
++         * its alpha channel and input shape instead of a bounding shape of thousands of rectangles (bitblt.c,
++         * input_cut; public #165). The constant alpha stays the opacity property, as without a colour key. */
++        if ((flags & LWA_COLORKEY) && !data->embedded && argb_visual.visualid && compositor_running())
++            set_window_visual( data, &argb_visual, TRUE );
++        else
++#endif
+         set_window_visual( data, &default_visual, FALSE );
+ 
+         if (data->whole_window)
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -755,6 +755,8 @@
+ extern void attach_client_window( struct x11drv_win_data *data, Window client_window );
+ extern void destroy_client_window( HWND hwnd, Window client_window );
+ extern void set_window_visual( struct x11drv_win_data *data, const XVisualInfo *vis, BOOL use_alpha );
++extern BOOL compositor_running(void);
++extern BOOL input_shape_empty( Window window );
+ extern void change_systray_owner( Display *display, Window systray_window );
+ extern BOOL update_clipboard( HWND hwnd );
+ extern void init_win_context(void);

@@ -219,6 +219,7 @@ to WineHQ; help with that is very welcome.
 | 0260 | advapi32 | A file's integrity label can be read and written (LABEL_SECURITY_INFORMATION). Contributed (#164) |
 | 0261 | winhttp | Compressed downloads: only the encodings the app enabled are decoded, a decoded reply drops its Content-Encoding header, and unread data is kept. Contributed (#164) |
 | 0262 | gdiplus | The Blur effect works (GdipBitmapApplyEffect). Illustrator's Window > Info crashed now and then while it built the panel |
+| 0263 | winex11 | With a compositor, a see-through (layered) window is cut out by its alpha channel and input shape instead of an X shape of thousands of rectangles. KWin redid that shape on every mouse move, so Illustrator lagged while Help > About was open (#165) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 - 2026-12-21
+
+- **Illustrator no longer lags while Help > About is open (#165).** The About box is two see-through windows, and Wine cut them out with X shapes of about 17,000 small rectangles, one run per letter edge. KWin redoes the arithmetic over such a shape on every mouse move, so with About open it used a whole CPU core and everything felt slow. With a compositor running, Wine now hides those pixels through the window's alpha channel and keeps clicks passing through them with an input shape, which KWin handles at no cost: 0.3% CPU instead of 94% while the mouse moves. This applies to every app's see-through windows; without a compositor nothing changes (patch 0263).
+- **Setup no longer stops with "File exists" (#177).** When LinDobe had been moved or reinstalled to another folder, setup found links to the old copies of Wine's Gecko and Mono installers in Wine's download cache, links that now pointed nowhere, and stopped. It now replaces them.
+- **A clearer "What works" in the README (#175):** one table with each app, the versions tested and how well, and a note that untested doesn't mean broken.
+
 ## 0.8.0 - 2026-12-19
 
 This version is installed by hand, as before (the new CCINSTALLER.flatpak, the package or the tarball). From here on, LinDobe offers new versions itself.
