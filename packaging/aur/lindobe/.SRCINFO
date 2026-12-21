@@ -1,6 +1,6 @@
 pkgbase = lindobe
 	pkgdesc = LinDobe: Wine 11.20 with patches for Adobe Creative Cloud apps (Photoshop, Illustrator, Premiere Pro, Audition, Media Encoder)
-	pkgver = 0.8.0
+	pkgver = 0.8.1
 	pkgrel = 1
 	url = https://github.com/le-birnes/LinDobe
 	arch = x86_64
@@ -69,9 +69,9 @@ pkgbase = lindobe
 	options = !lto
 	options = !debug
 	options = staticlibs
-	source = lindobe-0.8.0.tar.gz::https://github.com/le-birnes/LinDobe/archive/refs/tags/v0.8.0.tar.gz
+	source = lindobe-0.8.1.tar.gz::https://github.com/le-birnes/LinDobe/archive/refs/tags/v0.8.1.tar.gz
 	source = https://dl.winehq.org/wine/source/11.x/wine-11.20.tar.xz
-	sha256sums = a52b7b0c54f4b2d5f397112763f242cc14c673a8424f3996741f8ad945cab2c1
+	sha256sums = 764c54651867b42d424396f87997c49948131c8176518395fab19abf488affcd
 	sha256sums = eac8ca448f9c0087f963026b4dc276d1e2b7fbb64056edc093e59bbb7e56fe28
 
 pkgname = lindobe
