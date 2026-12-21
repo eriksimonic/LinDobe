@@ -504,6 +504,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0262 (2026-12-18): gdiplus: GdipBitmapApplyEffect implements Blur (separable Gaussian on PARGB, region of
   interest, expandEdge). Illustrator 2027 Window > Info blurred a bitmap, got NotImplemented, Owl threw, the Info
   panel's Adam sheet stayed null and IllustratorUI.aip crashed (1/5 runs; Windows 13/13 fine). tests/gdiplus/blurtest.c.
+- 0263 (2026-12-21): winex11: with a compositor, layered ARGB windows are cut out by alpha + ShapeInput instead of a
+  bounding shape; colour-keyed layered windows get the ARGB visual (key pixels put transparent from a copy). KWin
+  redid region arithmetic over Illustrator's About box shape (~17000 rects) on every pointer motion (#165).
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
