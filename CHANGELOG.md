@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.3 - 2026-12-22
 
 - **Setup no longer stops the first time a disk gets a drive letter.** Since 0.8.0, setup ended with "Setup stopped" right after it gave out the very first letter, and only finished on "Try again". In the Flatpak this could hit every new install, because Flatpak always shows the /mnt folder as if a disk were mounted there; LinDobe now recognises that and no longer makes a D: for it.
 

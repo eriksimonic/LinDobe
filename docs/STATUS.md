@@ -1,7 +1,7 @@
 # Status
 
 Results from the reference machine (see [COMPATIBILITY.md](COMPATIBILITY.md)), first recorded
-with LinDobe 0.1.0 in October 2026; the current version is 0.8.2 (fixes since then: CHANGELOG.md,
+with LinDobe 0.1.0 in October 2026; the current version is 0.8.3 (fixes since then: CHANGELOG.md,
 full per-app checklists: ROADMAP.md). Each item was done with real mouse and keyboard input or with the
 app's own scripting, and checked objectively: file properties with ffprobe or PIL, audio
 measurements, pixel comparisons against the same export made on Windows, or a screenshot.
@@ -90,7 +90,7 @@ measurements, pixel comparisons against the same export made on Windows, or a sc
 | 9 | Preferences | menu > Preferences | settings open | PASS: General (account, storage, launch-at-login), Services (Adobe Fonts on, download folder) |
 | 10 | Files / offline | Files tab | listing | PASS: cloud documents with thumbnails (Express projects, PDFs), Shared/Projects/Libraries sections |
 
-## Illustrator 2026 (30.8.2, installed by Creative Cloud)
+## Illustrator 2026 (30.8.3, installed by Creative Cloud)
 Scripted with an ExtendScript scenario run inside Illustrator under Wine; outputs compared with the outputs of the same scenario on Windows.
 | # | Function | How | Pass criterion | Status |
 |---|---|---|---|---|
