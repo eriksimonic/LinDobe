@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 - 2026-12-22
 
 - **Photoshop keeps up with quick pen strokes (#76).** Each report from a pen also moves the mouse pointer, and while the pen touched, Wine queued every one of those moves instead of merging them as it does for a mouse. With fast handwriting Photoshop fell behind, and a stroke finished appearing up to 0.9 s after the pen was lifted. Now it takes about 0.1 s, close to a mouse, with WinTab and with Windows Ink. Every point of the stroke is still delivered.
 - **Acrobat's tooltips no longer stay on top of other apps (#145).** If a tooltip was showing when you switched to another app, it stayed above that app until you went back to Acrobat. Acrobat closes a tooltip when another window is under the pointer, but Wine only knew its own windows and kept answering that the pointer was still over Acrobat. Any app that watches the pointer this way gets the right answer now (patch 0265).
