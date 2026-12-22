@@ -252,3 +252,4 @@ fi
 aw_map_drives
 wineserver -w
 echo "prefix ready: $WINEPREFIX ($(wine --version))"
+echo "logs: $LINDOBE_HOME/logs"

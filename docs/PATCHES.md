@@ -221,6 +221,7 @@ to WineHQ; help with that is very welcome.
 | 0262 | gdiplus | The Blur effect works (GdipBitmapApplyEffect). Illustrator's Window > Info crashed now and then while it built the panel |
 | 0263 | winex11 | With a compositor, a see-through (layered) window is cut out by its alpha channel and input shape instead of an X shape of thousands of rectangles. KWin redid that shape on every mouse move, so Illustrator lagged while Help > About was open (#165) |
 | 0264 | server | While a pen draws, its mouse moves are merged like those of a mouse. They piled up during quick strokes, and Photoshop finished the ink up to 0.9 s after the pen was lifted (#76) |
+| 0265 | win32u | When another application comes to the front over a resting pointer, Wine no longer takes the pointer to be over its own covered window. Acrobat left a tooltip on top of the other application (#145) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

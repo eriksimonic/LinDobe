@@ -3,7 +3,9 @@
 First steps for any problem:
 
 1. Every run writes a log to `~/.local/share/lindobe/logs/<app>-<date>.log`; the path is
-   printed when you start an app from a terminal.
+   printed when you start an app from a terminal, and `lindobe setup` prints the folder. The Flatpak keeps
+   it in `~/.var/app/io.github.le_birnes.LinDobe/data/lindobe/logs/`, or, if you installed it before the
+   rename to LinDobe, in `~/.var/app/io.github.le_birnes.AdobeWine/data/adobewine/logs/`.
 2. `lindobe report` builds a report (system, versions, log tail) with personal data
    removed, shows it to you, and can send it to the project. See [REPORTING.md](REPORTING.md).
 3. More detail in the log: start the app with `WINEDEBUG=err+all,+seh,+loaddll lindobe photoshop`
