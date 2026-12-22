@@ -1,0 +1,809 @@
+From: le-birnes
+Subject: [PATCH] wintab32, winex11, win32u: Pen packets keep coming while the application is busy, each with its position.
+
+On Windows the tablet driver queues WinTab packets by itself. Here they came through the X connection of the thread
+that owns the context's window, and the server learned the pointer position when that thread read its mouse events.
+Photoshop's main thread is busy for about 50 ms at the start of every stroke. During that time no packet arrived, then
+all of them at once, and since Photoshop takes the pressure from the packet but the position from GetCursorPos, every
+one of them landed on the same spot: fast strokes and circles began with a straight segment (public #76). Merging the
+mouse moves of a touching pen (0264) made this more regular, because a busy thread is then left with a single move.
+
+- wintab32 reads the packets on a thread of its own, with its own X connection (raw XInput2 events reach every
+  connection that selects them). The application's threads keep sending the pointer messages of Windows Ink. When
+  the driver has no such thread (no XInput2, other drivers), packets come as before.
+- Each packet remembers where the pointer was. After a thread takes packets out of the queue, GetCursorPos gives
+  that thread their positions, one per call (Photoshop calls it once per packet) and then the last, for at most 50 ms
+  and until SetCursorPos is called. Other threads get the live position from the driver while packets are coming in,
+  instead of one up to 100 ms old.
+- The packet of a pen press now arrives on another connection than the button message, which could overtake it: 6 times
+  in 54 strokes on a loaded machine. Photoshop then draws that stroke without pressure (34 of 54 with the packet held
+  back 10 ms on purpose, 0 after). So a button message waits for the packet of the same event, at most 20 ms and only
+  when the pen was in use in the last 100 ms.
+- The queue keeps up to 2048 packets when the application does not read them in time, instead of dropping what goes
+  over the size it asked for, which could be the lift of the pen. A WTQueueSizeSet below the number of waiting packets
+  no longer cuts the memory they are in.
+- The proximity message sent when the pen comes in brought an all-zero packet, or the previous one again. It is
+  sent once the packet is filled in.
+
+Photoshop 2027, the reporter's own strokes replayed: 761-1022 of 4925 px of the path had no ink before, 216-218 after
+(the faint ends of the strokes), also with the pen coming from OpenTabletDriver and a virtual USB tablet.
+---
+--- a/include/ntuser.h
++++ b/include/ntuser.h
+@@ -437,6 +437,8 @@
+     NtUserWintabInfo,
+     NtUserWintabInit,
+     NtUserWintabPacket,
++    NtUserWintabThread,
++    NtUserWintabPosition,
+ };
+ 
+ /* NtUserThunkedMenuItemInfo codes */
+--- a/dlls/win32u/input.c
++++ b/dlls/win32u/input.c
+@@ -807,6 +807,8 @@
+     return i;
+ }
+ 
++static LONG set_cursor_serial; /* counts the calls of NtUserSetCursorPos */
++
+ /***********************************************************************
+  *	     NtUserSetCursorPos (win32u.@)
+  */
+@@ -817,6 +819,7 @@
+     INT prev_x, prev_y, new_x, new_y;
+ 
+     rect = map_rect_virt_to_raw( rect, get_thread_dpi() );
++    InterlockedIncrement( &set_cursor_serial );
+     SERVER_START_REQ( set_cursor )
+     {
+         req->flags = SET_CURSOR_POS;
+@@ -835,6 +838,69 @@
+     return ret;
+ }
+ 
++static LONG wintab_packet_time;
++
++/* A wintab application reads the pressure from the packets, but may take the position from GetCursorPos, once per
++ * packet (Photoshop). The server learns the position when the thread of the window under the pointer reads its mouse
++ * events. While that thread is busy the position stood still and the points in between were lost, so ask the driver
++ * for it while packets come in. */
++void note_wintab_packet(void)
++{
++    InterlockedExchange( &wintab_packet_time, NtGetTickCount() | 1 );
++}
++
++static BOOL is_pen_drawing(void)
++{
++    LONG time = InterlockedCompareExchange( &wintab_packet_time, 0, 0 );
++    return time && NtGetTickCount() - (DWORD)time + 1 < 50;
++}
++
++/* An application that fell behind reads packets of a moment ago. Until it reads the next ones, GetCursorPos tells the
++ * thread that took packets where the pen was then, so that pressure and position belong together and no part of the
++ * stroke is skipped. Photoshop takes all waiting packets at once and then calls GetCursorPos for each of them: give
++ * their positions in turn, and stay at the last. */
++static __thread struct
++{
++    POINT pos[128];
++    UINT  count, next;
++    DWORD time;
++    LONG  serial;
++} wintab_pos;
++
++void set_wintab_positions( const POINT *pos, UINT count )
++{
++    if (count > ARRAY_SIZE(wintab_pos.pos))
++    {
++        pos += count - ARRAY_SIZE(wintab_pos.pos);
++        count = ARRAY_SIZE(wintab_pos.pos);
++    }
++    memcpy( wintab_pos.pos, pos, count * sizeof(*pos) );
++    wintab_pos.count = count;
++    wintab_pos.next = 0;
++    wintab_pos.time = NtGetTickCount();
++    wintab_pos.serial = InterlockedCompareExchange( &set_cursor_serial, 0, 0 );
++}
++
++static BOOL get_wintab_position( POINT *pt )
++{
++    DWORD now;
++
++    if (!wintab_pos.count) return FALSE;
++    now = NtGetTickCount();
++    if (now - wintab_pos.time > 50 || wintab_pos.serial != InterlockedCompareExchange( &set_cursor_serial, 0, 0 ))
++    {
++        wintab_pos.count = 0;
++        return FALSE;
++    }
++    *pt = wintab_pos.pos[wintab_pos.next];
++    if (wintab_pos.next + 1 < wintab_pos.count)
++    {
++        wintab_pos.next++;
++        wintab_pos.time = now;
++    }
++    return TRUE;
++}
++
+ static BOOL get_raw_cursor_pos( POINT *pt )
+ {
+     struct object_lock lock = OBJECT_LOCK_INIT;
+@@ -843,6 +909,8 @@
+     DWORD last_change = 0;
+     NTSTATUS status;
+ 
++    if (get_wintab_position( pt )) return TRUE;
++
+     while ((status = get_shared_desktop( &lock, &desktop_shm )) == STATUS_PENDING)
+     {
+         pt->x = desktop_shm->cursor.x;
+@@ -852,7 +920,7 @@
+     if (status) return FALSE;
+ 
+     /* query new position from graphics driver if we haven't updated recently */
+-    if (NtGetTickCount() - last_change > 100) ret = user_driver->pGetCursorPos( pt );
++    if (NtGetTickCount() - last_change > 100 || is_pen_drawing()) ret = user_driver->pGetCursorPos( pt );
+     return ret;
+ }
+ 
+--- a/dlls/win32u/message.c
++++ b/dlls/win32u/message.c
+@@ -4863,6 +4863,12 @@
+         return post_dde_message_call( hwnd, msg, wparam, lparam, result_info );
+ 
+     case NtUserWintabDriverCall:
++        if (msg == NtUserWintabPacket) note_wintab_packet();
++        if (msg == NtUserWintabPosition)
++        {
++            set_wintab_positions( result_info, wparam );
++            return TRUE;
++        }
+         return user_driver->pWintabProc( hwnd, msg, wparam, lparam, result_info );
+ 
+     default:
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -109,6 +109,8 @@
+ extern BOOL get_async_keyboard_state( BYTE state[256] );
+ extern BOOL set_capture_window( HWND hwnd, UINT gui_flags, HWND *prev_ret );
+ extern BOOL is_cursor_left_behind(void);
++extern void note_wintab_packet(void);
++extern void set_wintab_positions( const POINT *pos, UINT count );
+ extern BOOL set_foreground_window( HWND hwnd, BOOL mouse, BOOL force );
+ extern BOOL set_active_window( HWND hwnd, HWND *prev, BOOL mouse, BOOL focus, DWORD new_active_thread_id );
+ extern BOOL set_ime_composition_rect( HWND hwnd, RECT rect );
+--- a/dlls/wintab32/context.c
++++ b/dlls/wintab32/context.c
+@@ -190,6 +190,20 @@
+         return MulDiv(abs(InExt) - (In - InOrg), abs(OutExt), abs(InExt)) + OutOrg;
+ }
+ 
++/* Photoshop asks for 128 packets, half a second of a fast tablet, and now and then takes longer than that before it
++ * reads them. Lost packets are lost ink, or a pen that never lifts, so keep more than the application asked for. */
++#define MAX_KEPT_PACKETS 2048
++
++static void grow_packet_queue(LPOPENCONTEXT context)
++{
++    INT count = min(MAX_KEPT_PACKETS, max(128, context->QueueAlloc * 2));
++    WTPACKET *queue;
++
++    if (count <= context->QueueAlloc || !(queue = realloc(context->PacketQueue, count * sizeof(*queue)))) return;
++    context->PacketQueue = queue;
++    context->QueueAlloc = count;
++}
++
+ LPOPENCONTEXT AddPacketToContextQueue(LPWTPACKET packet, HWND hwnd)
+ {
+     LPOPENCONTEXT ptr=NULL;
+@@ -237,10 +251,11 @@
+ 
+             DUMPPACKET(*packet);
+ 
+-            if (tgt == ptr->QueueSize)
++            if (tgt >= ptr->QueueAlloc) grow_packet_queue(ptr);
++            if (tgt >= ptr->QueueAlloc)
+             {
+                 TRACE("Queue Overflow %p\n",ptr->handle);
+-                ptr->PacketQueue[tgt-1].pkStatus |= TPS_QUEUE_ERR;
++                if (tgt) ptr->PacketQueue[tgt-1].pkStatus |= TPS_QUEUE_ERR;
+             }
+             else
+             {
+@@ -299,6 +314,30 @@
+ }
+ 
+ 
++/* the thread that takes packets out of the queue gets their positions from GetCursorPos; while the
++ * pen only hovers the last one is enough. Called with csTablet held, which keeps the packets in place. */
++static void set_packet_positions(const WTPACKET *packets, UINT count)
++{
++    POINT pos[128];
++    BOOL touching = FALSE;
++    UINT i;
++
++    if (count > ARRAY_SIZE(pos))
++    {
++        packets += count - ARRAY_SIZE(pos);
++        count = ARRAY_SIZE(pos);
++    }
++    for (i = 0; i < count; i++)
++    {
++        if (!packets[i].has_pos) return;
++        if (packets[i].pkButtons) touching = TRUE;
++        pos[i].x = packets[i].pos_x;
++        pos[i].y = packets[i].pos_y;
++    }
++    if (touching) NtUserMessageCall(0, NtUserWintabPosition, count, 0, pos, NtUserWintabDriverCall, FALSE);
++    else NtUserMessageCall(0, NtUserWintabPosition, 1, 0, &pos[count - 1], NtUserWintabDriverCall, FALSE);
++}
++
+ static LPVOID TABLET_CopyPacketData(LPOPENCONTEXT context, LPVOID lpPkt,
+                                     LPWTPACKET wtp)
+ {
+@@ -507,6 +546,7 @@
+     newcontext->QueueSize = 50;
+     newcontext->PacketsQueued = 0;
+     newcontext->PacketQueue = malloc(sizeof(WTPACKET) * newcontext->QueueSize);
++    newcontext->QueueAlloc = newcontext->PacketQueue ? newcontext->QueueSize : 0;
+ 
+     EnterCriticalSection(&csTablet);
+     newcontext->handle = gTopContext++;
+@@ -515,6 +555,7 @@
+     LeaveCriticalSection(&csTablet);
+ 
+     NtUserMessageCall(hWnd, NtUserWintabAttach, 0, 0, NULL, NtUserWintabDriverCall, FALSE);
++    TABLET_StartInputThread();
+ 
+     TABLET_PostTabletMessage(newcontext, _WT_CTXOPEN(newcontext->context.lcMsgBase), (WPARAM)newcontext->handle,
+                       newcontext->context.lcStatus, TRUE);
+@@ -632,6 +673,7 @@
+     }
+ 
+ 
++    if (limit > 0) set_packet_positions(context->PacketQueue, limit);
+     if (limit < context->PacketsQueued)
+     {
+         memmove(context->PacketQueue, &context->PacketQueue[limit],
+@@ -674,8 +716,9 @@
+     {
+         if (lpPkt)
+            TABLET_CopyPacketData(context ,lpPkt, wtp);
++        set_packet_positions(wtp, 1);
+ 
+-        if ((rc+1) < context->QueueSize)
++        if ((rc+1) < context->PacketsQueued)
+         {
+             memmove(context->PacketQueue, &context->PacketQueue[rc+1],
+                 (context->PacketsQueued - (rc+1))*sizeof(WTPACKET));
+@@ -1150,7 +1193,7 @@
+ 
+     TRACE("(%p, %d)\n", hCtx, nPkts);
+ 
+-    if (!hCtx) return FALSE;
++    if (!hCtx || nPkts <= 0) return FALSE;
+ 
+     EnterCriticalSection(&csTablet);
+ 
+@@ -1161,10 +1204,19 @@
+         return FALSE;
+     }
+ 
+-    context->PacketQueue = realloc(context->PacketQueue, sizeof(WTPACKET) * nPkts);
+-
++    if (nPkts > context->QueueAlloc)
++    {
++        WTPACKET *queue = realloc(context->PacketQueue, sizeof(WTPACKET) * nPkts);
++        if (!queue)
++        {
++            LeaveCriticalSection(&csTablet);
++            return FALSE;
++        }
++        context->PacketQueue = queue;
++        context->QueueAlloc = nPkts;
++    }
+     context->QueueSize = nPkts;
+     LeaveCriticalSection(&csTablet);
+ 
+-    return nPkts;
++    return TRUE;
+ }
+--- a/dlls/wintab32/wintab32.c
++++ b/dlls/wintab32/wintab32.c
+@@ -86,6 +86,43 @@
+     return hwndTablet;
+ }
+ 
++/* On Windows the tablet driver queues packets by itself. Here they came through the X connection of the thread that
++ * owns the context's window: while that thread was busy none arrived, and then all of them at once. Photoshop is busy
++ * for some 50 ms at the start of a stroke and left those points out. So read them on a thread of our own. */
++static DWORD WINAPI input_thread(void *arg)
++{
++    HWND hwnd = CreateWindowW(L"WineTabletClass", L"Tablet input", 0,
++                              0, 0, 0, 0, HWND_MESSAGE, 0, wintab_instance, 0);
++    MSG msg;
++
++    if (!hwnd || !NtUserMessageCall(hwnd, NtUserWintabThread, 0, 0, NULL, NtUserWintabDriverCall, FALSE))
++    {
++        TRACE("no input thread, packets come through the context's thread\n");
++        if (hwnd) DestroyWindow(hwnd);
++        FreeLibraryAndExitThread(wintab_instance, 0);
++    }
++    while (GetMessageW(&msg, 0, 0, 0)) DispatchMessageW(&msg);
++    return 0;
++}
++
++static BOOL WINAPI start_input_thread(INIT_ONCE *once, void *param, void **context)
++{
++    HMODULE module;
++    HANDLE thread;
++
++    /* the thread keeps the DLL loaded */
++    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (const WCHAR *)input_thread, &module)) return TRUE;
++    if ((thread = CreateThread(NULL, 0, input_thread, NULL, 0, NULL))) CloseHandle(thread);
++    else FreeLibrary(module);
++    return TRUE;
++}
++
++void TABLET_StartInputThread(void)
++{
++    static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
++    InitOnceExecuteOnce(&init_once, start_input_thread, NULL, NULL);
++}
++
+ BOOL WINAPI DllMain(HINSTANCE hInstDLL, DWORD fdwReason, LPVOID lpReserved)
+ {
+     TRACE("%p, %lx, %p\n",hInstDLL,fdwReason,lpReserved);
+@@ -125,11 +162,13 @@
+                 LPOPENCONTEXT handler;
+                 if (NtUserMessageCall(hwnd, NtUserWintabPacket, 0, 0, &packet, NtUserWintabDriverCall, FALSE))
+                 {
++                    EnterCriticalSection(&csTablet); /* another thread may close the context */
+                     handler = AddPacketToContextQueue(&packet,(HWND)lParam);
+                     if (handler && handler->context.lcOptions & CXO_MESSAGES)
+                        TABLET_PostTabletMessage(handler, _WT_PACKET(handler->context.lcMsgBase),
+                                    (WPARAM)packet.pkSerialNumber,
+                                    (LPARAM)handler->handle, FALSE);
++                    LeaveCriticalSection(&csTablet);
+                 }
+                 return 0;
+             }
+@@ -139,10 +178,12 @@
+                 LPOPENCONTEXT handler;
+                 if (NtUserMessageCall(hwnd, NtUserWintabPacket, 0, 0, &packet, NtUserWintabDriverCall, FALSE))
+                 {
++                    EnterCriticalSection(&csTablet);
+                     handler = AddPacketToContextQueue(&packet,(HWND)wParam);
+                     if (handler)
+                         TABLET_PostTabletMessage(handler, WT_PROXIMITY,
+                                                 (WPARAM)handler->handle, lParam, TRUE);
++                    LeaveCriticalSection(&csTablet);
+                 }
+                 return 0;
+             }
+--- a/dlls/wintab32/wintab_internal.h
++++ b/dlls/wintab32/wintab_internal.h
+@@ -131,6 +131,9 @@
+         UINT pkTangentPressure;
+         ORIENTATION pkOrientation;
+         ROTATION pkRotation; /* 1.1 */
++        /* not part of the packets applications see: where the pointer was, in raw screen coordinates */
++        BOOL has_pos;
++        LONG pos_x, pos_y;
+ } WTPACKET, *LPWTPACKET;
+ 
+ typedef struct tagOPENCONTEXT
+@@ -143,10 +146,12 @@
+     INT         QueueSize;
+     INT         PacketsQueued;
+     LPWTPACKET  PacketQueue;
++    INT         QueueAlloc;  /* packets that fit in PacketQueue, at least QueueSize */
+     struct tagOPENCONTEXT *next;
+ } OPENCONTEXT, *LPOPENCONTEXT;
+ 
+ HWND TABLET_GetInternalWindow(void);
++void TABLET_StartInputThread(void);
+ int TABLET_PostTabletMessage(LPOPENCONTEXT newcontext, UINT msg, WPARAM wParam,
+                              LPARAM lParam, BOOL send_always);
+ LPOPENCONTEXT AddPacketToContextQueue(LPWTPACKET packet, HWND hwnd);
+--- a/dlls/winex11.drv/mouse.c
++++ b/dlls/winex11.drv/mouse.c
+@@ -27,6 +27,7 @@
+ 
+ #include <math.h>
+ #include <dlfcn.h>
++#include <pthread.h>
+ #include <X11/Xlib.h>
+ #include <X11/cursorfont.h>
+ #include <stdarg.h>
+@@ -362,8 +363,10 @@
+     unsigned int buttons;
+ } tablet_ranges[32];
+ 
++static pthread_mutex_t tablet_ranges_mutex = PTHREAD_MUTEX_INITIALIZER;
++
+ /* find or add the state of a device; ranges and kind are queried the first time */
+-static int query_tablet_ranges( Display *display, int deviceid )
++static int find_tablet_ranges( Display *display, int deviceid )
+ {
+     XIDeviceInfo *info;
+     int i, j, count, slot = -1;
+@@ -400,29 +403,49 @@
+     return slot;
+ }
+ 
++static int query_tablet_ranges( Display *display, int deviceid )
++{
++    int slot;
++
++    pthread_mutex_lock( &tablet_ranges_mutex );
++    slot = find_tablet_ranges( display, deviceid );
++    pthread_mutex_unlock( &tablet_ranges_mutex );
++    return slot;
++}
++
+ /* select raw events of the pen devices on the root window, so pen input reaches applications
+  * as pointer messages (Windows Ink) whether or not they use wintab; rescanned when devices change */
+ static Display *tablet_display;
++/* the connection of wintab's own thread, which makes the wintab packets once it runs */
++static Display *wintab_display;
++
++static void select_hierarchy_events( Display *display )
++{
++    unsigned char mask_bits[XIMaskLen(XI_LASTEVENT)];
++    XIEventMask mask;
++
++    mask.mask     = mask_bits;
++    mask.mask_len = sizeof(mask_bits);
++    mask.deviceid = XIAllDevices;
++    memset( mask_bits, 0, sizeof(mask_bits) );
++    XISetMask( mask_bits, XI_HierarchyChanged );
++    pXISelectEvents( display, DefaultRootWindow( display ), &mask, 1 );
++}
+ 
+ static void select_tablet_raw_events( Display *display )
+ {
+     static LONG selected;
+-    unsigned char mask_bits[XIMaskLen(XI_LASTEVENT)], hier_bits[XIMaskLen(XI_LASTEVENT)];
+-    XIEventMask mask, hier;
++    unsigned char mask_bits[XIMaskLen(XI_LASTEVENT)];
++    XIEventMask mask;
+     XIDeviceInfo *info;
+     int i, count, slot;
+ 
+     if (!InterlockedExchange( &selected, 1 ))
+     {
+         tablet_display = display;
+-        hier.mask     = hier_bits;
+-        hier.mask_len = sizeof(hier_bits);
+-        hier.deviceid = XIAllDevices;
+-        memset( hier_bits, 0, sizeof(hier_bits) );
+-        XISetMask( hier_bits, XI_HierarchyChanged );
+-        pXISelectEvents( display, DefaultRootWindow( display ), &hier, 1 );
++        select_hierarchy_events( display );
+     }
+-    if (display != tablet_display) return;
++    if (display != tablet_display && display != wintab_display) return;
+     if (!(info = pXIQueryDevice( display, XIAllDevices, &count ))) return;
+ 
+     for (i = 0; i < count; i++)
+@@ -506,6 +529,57 @@
+     return TRUE;
+ }
+ 
++/* An application learns from the packet of a pen press that the mouse button message after it is the pen's; Photoshop
++ * draws the stroke without pressure when the message comes first. The two arrive on different connections, so a button
++ * message waits until wintab's thread has had the same event. */
++static pthread_mutex_t wintab_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t wintab_cond = PTHREAD_COND_INITIALIZER;
++static Time wintab_button_time;    /* time of the last pen button event it handled */
++static DWORD wintab_active_ticks;  /* when it last handled any pen event */
++
++static void wintab_event_done( Time time, BOOL is_button )
++{
++    pthread_mutex_lock( &wintab_mutex );
++    wintab_active_ticks = NtGetTickCount();
++    if (is_button) wintab_button_time = time;
++    pthread_mutex_unlock( &wintab_mutex );
++    if (is_button) pthread_cond_broadcast( &wintab_cond );
++}
++
++static void wait_for_wintab_button( Display *display, Time time )
++{
++    struct timespec end;
++
++    if (!wintab_display || display == wintab_display) return;
++    clock_gettime( CLOCK_REALTIME, &end );
++    if ((end.tv_nsec += 20000000) >= 1000000000)
++    {
++        end.tv_nsec -= 1000000000;
++        end.tv_sec++;
++    }
++    pthread_mutex_lock( &wintab_mutex );
++    /* a mouse has no such event: don't wait when no pen was in use just now */
++    while (NtGetTickCount() - wintab_active_ticks < 100 && (int)(time - wintab_button_time) > 0)
++        if (pthread_cond_timedwait( &wintab_cond, &wintab_mutex, &end )) break;
++    pthread_mutex_unlock( &wintab_mutex );
++}
++
++/***********************************************************************
++ *              x11drv_xinput2_start_wintab_thread
++ *
++ * Raw events reach every connection that selects them. Wintab's thread gets its own, so packets
++ * keep coming while the application's threads are busy.
++ */
++BOOL x11drv_xinput2_start_wintab_thread( Display *display )
++{
++    if (!xinput2_available) return FALSE;
++    if (InterlockedCompareExchangePointer( (void **)&wintab_display, display, NULL )) return FALSE;
++    select_hierarchy_events( display );
++    select_tablet_raw_events( display );
++    XFlush( display );
++    return TRUE;
++}
++
+ /***********************************************************************
+  *              X11DRV_TabletRawEvent
+  *
+@@ -516,13 +590,17 @@
+     struct x11drv_thread_data *data = x11drv_thread_data();
+     XIRawEvent *event = xev->data;
+     double axes[5] = {0};
+-    unsigned int i, axes_mask = 0, prev_buttons;
++    static unsigned int wintab_buttons[ARRAY_SIZE(tablet_ranges)];
++    unsigned int i, axes_mask = 0, prev_buttons, *buttons;
+     const double *value = event->valuators.values;
++    BOOL wintab_thread;
+     int slot;
+ 
+     if (!data || event->deviceid == data->xinput2_pointer) return FALSE;
+     if ((slot = query_tablet_ranges( data->display, event->deviceid )) < 0) return FALSE;
+     if (!tablet_ranges[slot].is_tablet) return FALSE;
++    wintab_thread = data->display == wintab_display;
++    buttons = wintab_thread ? &wintab_buttons[slot] : &tablet_ranges[slot].buttons;
+ 
+     /* pass each axis as 0..1 of its XInput2 range, wintab maps it to the range it reports */
+     for (i = 0; i < event->valuators.mask_len * 8; i++)
+@@ -534,22 +612,25 @@
+         {
+             min = tablet_ranges[slot].min[i];
+             max = tablet_ranges[slot].max[i];
+-            tablet_ranges[slot].value[i] = *value;
++            if (!wintab_thread) tablet_ranges[slot].value[i] = *value;
+             axes[i] = max > min ? (*value - min) / (max - min) : 0.0;
+             axes_mask |= 1 << i;
+         }
+         value++;
+     }
+     /* XI2 button i is wintab button i - 1 */
+-    prev_buttons = tablet_ranges[slot].buttons;
++    prev_buttons = *buttons;
+     if (event->detail >= 1 && event->detail <= 32)
+     {
+-        if (event->evtype == XI_RawButtonPress) tablet_ranges[slot].buttons |= 1 << (event->detail - 1);
+-        if (event->evtype == XI_RawButtonRelease) tablet_ranges[slot].buttons &= ~(1 << (event->detail - 1));
++        if (event->evtype == XI_RawButtonPress) *buttons |= 1 << (event->detail - 1);
++        if (event->evtype == XI_RawButtonRelease) *buttons &= ~(1 << (event->detail - 1));
+     }
+ 
+-    x11drv_tablet_event( 0, event->deviceid, tablet_ranges[slot].buttons, event->time, axes, axes_mask );
+-    send_pen_pointer( slot, prev_buttons );
++    /* wintab's thread makes the packets, the other one the pointer messages; without it one does both */
++    if (wintab_thread || !wintab_display)
++        x11drv_tablet_event( 0, event->deviceid, *buttons, event->time, axes, axes_mask );
++    if (wintab_thread) wintab_event_done( event->time, event->evtype != XI_RawMotion );
++    if (!wintab_thread) send_pen_pointer( slot, prev_buttons );
+     return TRUE;
+ }
+ 
+@@ -1786,6 +1867,7 @@
+     POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
+     struct x11drv_win_data *data;
+ 
++    wait_for_wintab_button( event->display, event->time );
+     if (button >= NB_BUTTONS) return FALSE;
+     flags = button_down_flags[button];
+ 
+@@ -1812,6 +1894,7 @@
+     UINT button = event->button - 1, flags, time = EVENT_x11_time_to_win32_time( event->time );
+     POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
+ 
++    wait_for_wintab_button( event->display, event->time );
+     if (button >= NB_BUTTONS || !(flags = button_up_flags[button])) return FALSE;
+ 
+     TRACE( "hwnd %p/%lx button %u pos %s\n", hwnd, event->window, button, wine_dbgstr_point( &pt ) );
+--- a/dlls/winex11.drv/wintab.c
++++ b/dlls/winex11.drv/wintab.c
+@@ -255,6 +255,9 @@
+         UINT pkTangentPressure;
+         ORIENTATION pkOrientation;
+         ROTATION pkRotation; /* 1.1 */
++        /* not part of the packets applications see: where the pointer was, in raw screen coordinates */
++        BOOL has_pos;
++        LONG pos_x, pos_y;
+ } WTPACKET, *LPWTPACKET;
+ 
+ static int           motion_type;
+@@ -266,9 +269,11 @@
+ static int           proximity_out_type;
+ 
+ static HWND          hwndTabletDefault;
+-static WTPACKET      gMsgPacket;
+-static DWORD         gSerial;
+-static WTPACKET      last_packet;
++static HWND          hwndTabletThread;  /* window of wintab's own thread (NtUserWintabThread) */
++static __thread WTPACKET gMsgPacket;    /* the packet a thread is making */
++static WTPACKET      gSentPacket;       /* the last one sent to hwndTabletDefault, which may be another thread's */
++static LONG          gSerial;
++static __thread WTPACKET last_packet;
+ 
+ /* Reference: http://www.wacomeng.com/devsupport/ibmpc/gddevpc.html
+  *
+@@ -971,7 +976,7 @@
+     /* Set cursor to inverted if cursor is the eraser */
+     gMsgPacket.pkStatus = (cursor->TYPE  == CSR_TYPE_ERASER ? TPS_INVERT:0);
+     gMsgPacket.pkTime = EVENT_x11_time_to_win32_time(motion->time);
+-    gMsgPacket.pkSerialNumber = gSerial++;
++    gMsgPacket.pkSerialNumber = InterlockedIncrement( &gSerial ) - 1;
+     gMsgPacket.pkCursor = curnum;
+     gMsgPacket.pkX = motion->axis_data[0];
+     gMsgPacket.pkY = motion->axis_data[1];
+@@ -983,6 +988,7 @@
+     gMsgPacket.pkNormalPressure = motion->axis_data[2];
+     gMsgPacket.pkButtons = get_button_state(curnum);
+     gMsgPacket.pkChanged = get_changed_state(&gMsgPacket);
++    gSentPacket = gMsgPacket;
+     send_message( hwndTabletDefault, WT_PACKET, gMsgPacket.pkSerialNumber, (LPARAM)hwnd );
+     last_packet = gMsgPacket;
+     return TRUE;
+@@ -1004,7 +1010,7 @@
+     gMsgPacket.pkStatus = (cursor->TYPE == CSR_TYPE_ERASER ? TPS_INVERT:0);
+     set_button_state(curnum, button->deviceid);
+     gMsgPacket.pkTime = EVENT_x11_time_to_win32_time(button->time);
+-    gMsgPacket.pkSerialNumber = gSerial++;
++    gMsgPacket.pkSerialNumber = InterlockedIncrement( &gSerial ) - 1;
+     gMsgPacket.pkCursor = curnum;
+     if (button->axes_count > 0) {
+         gMsgPacket.pkX = button->axis_data[0];
+@@ -1022,6 +1028,7 @@
+     }
+     gMsgPacket.pkButtons = get_button_state(curnum);
+     gMsgPacket.pkChanged = get_changed_state(&gMsgPacket);
++    gSentPacket = gMsgPacket;
+     send_message( hwndTabletDefault, WT_PACKET, gMsgPacket.pkSerialNumber, (LPARAM)hwnd );
+     last_packet = gMsgPacket;
+     return TRUE;
+@@ -1043,6 +1050,28 @@
+ }
+ 
+ /* the context owner the cursor is over, like the X window of an XInput1 event */
++/* Where the pointer was at a pen event. The server knows only where it is now, which differs when several events are
++ * waiting. The first two axes span the whole screen under XWayland; use them as long as they agree with the pointer. */
++static BOOL get_event_position( Display *display, const double *axes, unsigned int axes_mask, POINT *pos )
++{
++    static BOOL axes_are_screen;
++    static double x = -1, y = -1;
++    RECT rect = NtUserGetVirtualScreenRect( MDT_RAW_DPI );
++    POINT now;
++
++    if (!X11DRV_GetCursorPos( &now )) return FALSE;
++    *pos = now;
++    if (axes_mask & 1) x = axes[0]; /* button events have no axes */
++    if (axes_mask & 2) y = axes[1];
++    if (x < 0 || y < 0) return TRUE;
++    pos->x = rect.left + x * (rect.right - rect.left);
++    pos->y = rect.top + y * (rect.bottom - rect.top);
++    if (abs( pos->x - now.x ) <= 2 && abs( pos->y - now.y ) <= 2) axes_are_screen = TRUE;
++    else if (!XEventsQueued( display, QueuedAlready )) axes_are_screen = FALSE;
++    if (!axes_are_screen) *pos = now;
++    return TRUE;
++}
++
+ static HWND owner_from_cursor(void)
+ {
+     POINT pt;
+@@ -1111,22 +1140,15 @@
+     static double last_axes[5];
+     static Time last_time;
+     LPWTI_CURSORS_INFO cursor;
++    HWND tablet = hwndTabletThread ? hwndTabletThread : hwndTabletDefault;
+     int i, curnum;
++    POINT pos;
+ 
+     if (!hwndTabletDefault) return FALSE;
+     if ((curnum = find_cursor( deviceid, &cursor )) < 0 &&
+         (curnum = rescan_for_device( deviceid, &cursor )) < 0) return FALSE;
+     if (!hwnd) hwnd = owner_from_cursor();
+ 
+-    /* XInput1 proximity events hardly arrive under XWayland: tell the app the pen came in
+-     * when its events start again after a pause */
+-    if (!last_time || time - last_time > 500)
+-    {
+-        TRACE( "proximity in\n" );
+-        send_message( hwndTabletDefault, WT_PROXIMITY, (WPARAM)hwnd, MAKELPARAM( 1, 1 ) );
+-    }
+-    last_time = time;
+-
+     for (i = 0; i < ARRAY_SIZE(last_axes); i++)
+         if (axes_mask & (1 << i))
+             last_axes[i] = cursor_axes[curnum][i].min + axes[i] * (cursor_axes[curnum][i].max - cursor_axes[curnum][i].min);
+@@ -1138,7 +1160,7 @@
+     /* Set cursor to inverted if cursor is the eraser */
+     gMsgPacket.pkStatus = (cursor->TYPE == CSR_TYPE_ERASER ? TPS_INVERT : 0);
+     gMsgPacket.pkTime = EVENT_x11_time_to_win32_time( time );
+-    gMsgPacket.pkSerialNumber = gSerial++;
++    gMsgPacket.pkSerialNumber = InterlockedIncrement( &gSerial ) - 1;
+     gMsgPacket.pkCursor = curnum;
+     gMsgPacket.pkX = last_axes[0];
+     gMsgPacket.pkY = last_axes[1];
+@@ -1149,7 +1171,24 @@
+     button_state[curnum] = buttons;
+     gMsgPacket.pkButtons = buttons;
+     gMsgPacket.pkChanged = get_changed_state( &gMsgPacket );
+-    send_message( hwndTabletDefault, WT_PACKET, gMsgPacket.pkSerialNumber, (LPARAM)hwnd );
++    if ((gMsgPacket.has_pos = get_event_position( x11drv_thread_data()->display, axes, axes_mask, &pos )))
++    {
++        gMsgPacket.pos_x = pos.x;
++        gMsgPacket.pos_y = pos.y;
++    }
++    /* XInput1 proximity events hardly arrive under XWayland: tell the app the pen came in
++     * when its events start again after a pause. The message brings a packet too. */
++    if (!last_time || time - last_time > 500)
++    {
++        TRACE( "proximity in\n" );
++        if (tablet == hwndTabletDefault) gSentPacket = gMsgPacket;
++        send_message( tablet, WT_PROXIMITY, (WPARAM)hwnd, MAKELPARAM( 1, 1 ) );
++        gMsgPacket.pkSerialNumber = InterlockedIncrement( &gSerial ) - 1;
++    }
++    last_time = time;
++
++    if (tablet == hwndTabletDefault) gSentPacket = gMsgPacket;
++    send_message( tablet, WT_PACKET, gMsgPacket.pkSerialNumber, (LPARAM)hwnd );
+     last_packet = gMsgPacket;
+     return TRUE;
+ }
+@@ -1181,7 +1220,7 @@
+     gMsgPacket.pkStatus = (cursor->TYPE == CSR_TYPE_ERASER ? TPS_INVERT:0);
+     gMsgPacket.pkStatus |= (event->type==proximity_out_type)?TPS_PROXIMITY:0;
+     gMsgPacket.pkTime = EVENT_x11_time_to_win32_time(proximity->time);
+-    gMsgPacket.pkSerialNumber = gSerial++;
++    gMsgPacket.pkSerialNumber = InterlockedIncrement( &gSerial ) - 1;
+     gMsgPacket.pkCursor = curnum;
+     gMsgPacket.pkX = proximity->axis_data[0];
+     gMsgPacket.pkY = proximity->axis_data[1];
+@@ -1201,6 +1240,7 @@
+      */
+     proximity_info = MAKELPARAM((event->type == proximity_in_type),
+                      (event->type == proximity_in_type) || (event->type == proximity_out_type));
++    gSentPacket = gMsgPacket;
+     send_message( hwndTabletDefault, WT_PROXIMITY, (WPARAM)hwnd, proximity_info );
+     return TRUE;
+ }
+@@ -1764,8 +1804,17 @@
+     case NtUserWintabInit:
+         return load_tablet_info( hwnd );
+     case NtUserWintabPacket:
+-        *(WTPACKET *)buffer = gMsgPacket;
++        /* wintab's own thread sends to itself */
++        *(WTPACKET *)buffer = hwndTabletThread && hwnd == hwndTabletThread ? gMsgPacket : gSentPacket;
+         return 1;
++    case NtUserWintabThread:
++    {
++        struct x11drv_thread_data *data = x11drv_init_thread_data();
++        hwndTabletThread = hwnd;
++        if (x11drv_xinput2_start_wintab_thread( data->display )) return 1;
++        hwndTabletThread = 0;
++        return 0;
++    }
+     }
+     return 0;
+ }
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -626,6 +626,7 @@
+ extern void x11drv_xinput2_enable( Display *display, Window window );
+ extern void x11drv_xinput2_disable( Display *display, Window window );
+ extern BOOL x11drv_xinput2_select_tablet( Display *display, Window window, int deviceid );
++extern BOOL x11drv_xinput2_start_wintab_thread( Display *display );
+ extern BOOL x11drv_tablet_event( HWND hwnd, int deviceid, unsigned int buttons, Time time,
+                                  const double *axes, unsigned int axes_mask );
+ 

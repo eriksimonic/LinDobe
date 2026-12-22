@@ -222,6 +222,8 @@ to WineHQ; help with that is very welcome.
 | 0263 | winex11 | With a compositor, a see-through (layered) window is cut out by its alpha channel and input shape instead of an X shape of thousands of rectangles. KWin redid that shape on every mouse move, so Illustrator lagged while Help > About was open (#165) |
 | 0264 | server | While a pen draws, its mouse moves are merged like those of a mouse. They piled up during quick strokes, and Photoshop finished the ink up to 0.9 s after the pen was lifted (#76) |
 | 0265 | win32u | When another application comes to the front over a resting pointer, Wine no longer takes the pointer to be over its own covered window. Acrobat left a tooltip on top of the other application (#145) |
+| 0266 | wintab32, winex11, win32u | Pen packets keep coming while the application is busy, and each keeps its own position and comes before its mouse click. Photoshop drew the start of fast strokes as a straight line (#76) |
+| 0267 | server | The registry is saved in the background. Every application froze for about half a second each time, at most every 30 seconds (#76) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
