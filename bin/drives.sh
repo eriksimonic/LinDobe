@@ -11,14 +11,17 @@
 # Off: `lindobe drives off` (creates $WINEPREFIX/.lindobe-drives-off), on again with `lindobe drives on`.
 
 aw_drive_mounts() {  # mount points under /media, /run/media, /mnt that can be read, one per line
-  local _dev mnt _fs _rest
-  while read -r _dev mnt _fs _rest; do
-    mnt=$(printf '%b' "${mnt//\\/\\0}")               # /proc/self/mounts writes a space as \040
+  local _id _parent _dev root mnt _rest
+  while read -r _id _parent _dev root mnt _rest; do
+    mnt=$(printf '%b' "${mnt//\\/\\0}")               # /proc/self/mountinfo writes a space as \040
     case "$mnt" in /media/?*|/run/media/?*|/mnt|/mnt/?*) ;; *) continue ;; esac
+    # Flatpak shows the host's /mnt folder as a mount of its own, whether a disk is mounted there or not. For a
+    # plain folder the mounted part of its file system is ".../mnt"; for a disk it is "/" (or a subvolume).
+    if [ "$mnt" = /mnt ] && [[ "$root" = */mnt ]] && [ -e "${AW_FLATPAK_INFO:-/.flatpak-info}" ]; then continue; fi
     case "$mnt" in /media/"$USER"|/run/media/"$USER") continue ;; esac   # the folder that holds the disks
     case "$WINEPREFIX/" in "$mnt"/*) continue ;; esac  # the prefix itself lives on this disk: C: already covers it
     [ -d "$mnt" ] && [ -r "$mnt" ] && [ -x "$mnt" ] && printf '%s\n' "$mnt"
-  done < /proc/self/mounts | sort -u
+  done < "${AW_MOUNTINFO:-/proc/self/mountinfo}" | sort -u
 }
 
 aw_map_drives() {
@@ -46,7 +49,8 @@ aw_map_drives() {
       [ -n "$l" ] || return 0
     fi
     ln -s "$mnt" "$dd/$l:" || continue
-    grep -v "^$l|" "$state" > "$state.new" 2>/dev/null; printf '%s|%s\n' "$l" "$mnt" >> "$state.new"
+    # grep finds nothing for the first letter, which is no error (setup-prefix.sh runs with set -e)
+    { grep -v "^$l|" "$state" || true; } > "$state.new" 2>/dev/null; printf '%s|%s\n' "$l" "$mnt" >> "$state.new"
     mv -f "$state.new" "$state"
     echo "Drive ${l^^}: is now $mnt"
   done < <(aw_drive_mounts)
