@@ -510,6 +510,10 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0264 (2026-12-22): server: WM_MOUSEMOVE merges past queued WM_POINTERUPDATEs of a touching pen too, not only of a
   hovering one (0198). Unmerged moves piled up during quick strokes; Photoshop finished the ink 0.7-0.9 s after the
   pen lift, now ~0.1 s, like a mouse (public #76). Pointer updates while touching all stay.
+- 0265 (2026-12-22): win32u: after the foreground goes to an application outside of Wine, a pointer that has not moved
+  since is over none of our windows for WindowFromPoint and TrackMouseEvent (WM_MOUSELEAVE is sent). Wine sees only its
+  own windows and XWayland freezes the pointer position, so Acrobat, which polls both to close its tooltip, left the
+  topmost tooltip above the other application (#145): stayed 2/2 before, gone 18/18 after.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
