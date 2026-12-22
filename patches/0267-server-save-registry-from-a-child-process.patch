@@ -1,0 +1,157 @@
+From: le-birnes
+Subject: [PATCH] server: Save the registry periodically from a child process.
+
+The server writes the changed registry branches every 30 seconds, and answers nobody until it is done. system.reg of
+a prefix with the Adobe applications is 60-80 MB: every application in the prefix stood still for more than half a
+second (608 ms measured while drawing in Photoshop, public #76).
+
+Fork, and let the child write its copy of the data as it was at that moment. The branches count as clean from then on
+and become dirty again when the child fails. A save at the end of the session waits for the child, so that an older
+copy cannot replace a newer one, and is written by the server itself as before, as are all saves when fork fails.
+Longest answer of the server during a save, 64 MB system.reg: 547 ms before, 30 ms after.
+---
+--- a/server/object.h
++++ b/server/object.h
+@@ -292,6 +292,7 @@
+ extern unsigned short native_machine;
+ extern void init_registry(void);
+ extern void flush_registry(void);
++extern int registry_child_exited( pid_t pid, int status );
+ 
+ static inline int is_machine_32bit( unsigned short machine )
+ {
+--- a/server/ptrace.c
++++ b/server/ptrace.c
+@@ -169,7 +169,10 @@
+         if (!(pid = waitpid( -1, &status, WUNTRACED | WNOHANG | __WALL ))) break;
+         if (pid != -1)
+         {
+-            struct thread *thread = get_thread_from_tid( pid );
++            struct thread *thread;
++
++            if (registry_child_exited( pid, status )) continue;
++            thread = get_thread_from_tid( pid );
+             if (!thread) thread = get_thread_from_pid( pid );
+             handle_child_status( thread, pid, status, -1 );
+         }
+--- a/server/registry.c
++++ b/server/registry.c
+@@ -29,6 +29,7 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <limits.h>
++#include <signal.h>
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <stdarg.h>
+@@ -36,6 +37,7 @@
+ #include <stdlib.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
++#include <sys/wait.h>
+ #include <unistd.h>
+ #ifdef HAVE_SYS_PERSONALITY_H
+ #include <sys/personality.h>
+@@ -2082,15 +2084,80 @@
+     return ret;
+ }
+ 
++/* The registry of a prefix with many applications is 60 MB and more, which takes over half a second to write, and
++ * no process gets an answer from the server meanwhile: every application stood still. So let a child process write
++ * its copy of the data, as it was at the time of the fork. */
++static pid_t save_pid;             /* child that saves the registry, if any */
++static unsigned int save_pid_mask; /* the branches it saves */
++
++static int save_in_child(void)
++{
++    static const int signals[] = { SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGALRM, SIGIO, SIGCHLD };
++    unsigned int mask = 0, failed = 0;
++    int i;
++
++    for (i = 0; i < save_branch_count; i++)
++        if (save_branch_info[i].key->flags & KEY_DIRTY) mask |= 1u << i;
++    if (!mask) return 1;
++
++    fflush( NULL ); /* don't write buffered output twice */
++    if ((save_pid = fork()) == -1)
++    {
++        save_pid = 0;
++        return 0;
++    }
++    if (!save_pid)
++    {
++        /* our handlers would write to the pipes we share with the server */
++        for (i = 0; i < ARRAY_SIZE(signals); i++) signal( signals[i], SIG_IGN );
++        for (i = 0; i < save_branch_count; i++)
++            if ((mask & (1u << i)) && !save_branch( save_branch_info[i].key, save_branch_info[i].filename ))
++                failed |= 1u << i;
++        _exit( failed ? 1 : 0 );
++    }
++    save_pid_mask = mask;
++    for (i = 0; i < save_branch_count; i++)
++        if (mask & (1u << i)) make_clean( save_branch_info[i].key );
++    return 1;
++}
++
++/* a child process ended; return whether it was the one saving the registry */
++int registry_child_exited( pid_t pid, int status )
++{
++    int i;
++
++    if (!save_pid || pid != save_pid) return 0;
++    if (!WIFEXITED( status ) && !WIFSIGNALED( status )) return 1;
++    save_pid = 0;
++    if (WIFEXITED( status ) && !WEXITSTATUS( status )) return 1;
++    if (WIFSIGNALED( status )) /* it had no chance to remove its temp file */
++    {
++        char tmp[32];
++        snprintf( tmp, sizeof(tmp), "reg%lx%04x.tmp", (long)pid, 0 );
++        unlinkat( config_dir_fd, tmp, 0 );
++    }
++    /* save them again next time */
++    for (i = 0; i < save_branch_count; i++)
++        if (save_pid_mask & (1u << i)) save_branch_info[i].key->flags |= KEY_DIRTY;
++    return 1;
++}
++
+ /* periodic saving of the registry */
+ static void periodic_save( void *arg )
+ {
+     int i;
+ 
+-    if (fchdir( config_dir_fd ) == -1) return;
+     save_timeout_user = NULL;
++    if (save_pid)  /* still busy with the last one */
++    {
++        set_periodic_save_timer();
++        return;
++    }
++    if (fchdir( config_dir_fd ) == -1) return;
++    if (save_in_child()) goto done;
+     for (i = 0; i < save_branch_count; i++)
+         save_branch( save_branch_info[i].key, save_branch_info[i].filename );
++done:
+     if (fchdir( server_dir_fd ) == -1) fatal_error( "chdir to server dir: %s\n", strerror( errno ));
+     set_periodic_save_timer();
+ }
+@@ -2105,8 +2172,19 @@
+ /* save the modified registry branches to disk */
+ void flush_registry(void)
+ {
+-    int i;
++    int i, status;
+ 
++    if (save_pid) /* its older copy must not replace what we save now */
++    {
++        pid_t pid = save_pid;
++        while (waitpid( pid, &status, 0 ) == -1)
++        {
++            if (errno == EINTR) continue;
++            status = 1 << 8; /* unknown, save again */
++            break;
++        }
++        registry_child_exited( pid, status );
++    }
+     if (fchdir( config_dir_fd ) == -1) return;
+     for (i = 0; i < save_branch_count; i++)
+     {

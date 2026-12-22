@@ -2,6 +2,8 @@
 
 ## 0.8.3 - 2026-12-22
 
+- **Fast pen strokes in Photoshop keep their shape (#76).** Quick strokes and circles began and ended with straight lines and flat corners. Photoshop is busy for a moment each time the pen touches down, and in that moment Wine delivered nothing and then everything at once, all at one position; 0.8.2 made this more regular. The pen now has its own channel, every pen report keeps its own position, and none is dropped if Photoshop stalls. Checked with the reporter's own strokes, through OpenTabletDriver and an emulated tablet of the same model, with WinTab. One thing is left: the very first stroke after Photoshop starts can still overshoot.
+- **No more half-second freezes while Wine saves its registry (#76).** Every 30 seconds, if anything had changed, Wine wrote its registry to disk, and until that was done every app stood still. With the Adobe apps installed that is over 60 MB and took about 0.6 seconds. It now happens in the background. This helps all apps, not only with a pen.
 - **Setup no longer stops the first time a disk gets a drive letter.** Since 0.8.0, setup ended with "Setup stopped" right after it gave out the very first letter, and only finished on "Try again". In the Flatpak this could hit every new install, because Flatpak always shows the /mnt folder as if a disk were mounted there; LinDobe now recognises that and no longer makes a D: for it.
 
 ## 0.8.2 - 2026-12-22

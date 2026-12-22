@@ -514,6 +514,13 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   since is over none of our windows for WindowFromPoint and TrackMouseEvent (WM_MOUSELEAVE is sent). Wine sees only its
   own windows and XWayland freezes the pointer position, so Acrobat, which polls both to close its tooltip, left the
   topmost tooltip above the other application (#145): stayed 2/2 before, gone 18/18 after.
+- 0266 (2026-12-22): wintab32/winex11/win32u: WinTab packets are read on a thread of their own with its own X connection
+  and carry the pointer position, which GetCursorPos returns to the thread that takes them, one per call; the queue
+  grows instead of dropping. Photoshop is busy ~50 ms after pen-down and takes the position from GetCursorPos, so the
+  start of every fast stroke was a straight line (public #76): 761-1022 of 4925 px of the reporter's strokes missing
+  before, 216-218 after (the faint ends).
+- 0267 (2026-12-22): server: the periodic registry save (every 30 s when dirty) runs in a forked child. With a 64 MB
+  system.reg it blocked the server, and so every application, for 608 ms; longest answer now 30 ms (public #76).
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
