@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Photoshop keeps up with quick pen strokes (#76).** Each report from a pen also moves the mouse pointer, and while the pen touched, Wine queued every one of those moves instead of merging them as it does for a mouse. With fast handwriting Photoshop fell behind, and a stroke finished appearing up to 0.9 s after the pen was lifted. Now it takes about 0.1 s, close to a mouse, with WinTab and with Windows Ink. Every point of the stroke is still delivered.
+
 ## 0.8.1 - 2026-12-21
 
 - **Illustrator no longer lags while Help > About is open (#165).** The About box is two see-through windows, and Wine cut them out with X shapes of about 17,000 small rectangles, one run per letter edge. KWin redoes the arithmetic over such a shape on every mouse move, so with About open it used a whole CPU core and everything felt slow. With a compositor running, Wine now hides those pixels through the window's alpha channel and keeps clicks passing through them with an input shape, which KWin handles at no cost: 0.3% CPU instead of 94% while the mouse moves. This applies to every app's see-through windows; without a compositor nothing changes (patch 0263).

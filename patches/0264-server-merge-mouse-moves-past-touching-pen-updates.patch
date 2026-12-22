@@ -1,0 +1,51 @@
+From: le-birnes
+Subject: [PATCH] server: Merge mouse moves past the pointer updates of a touching pen too.
+
+A pen report queues a WM_POINTERUPDATE (0075) and a WM_MOUSEMOVE. 0198 lets the moves merge past the updates of a
+hovering pen, but not past those of a touching one, so while the pen drew every report left one more mouse move in
+the queue (a mouse merges them). Photoshop 2027 spends more time on a move than a tablet leaves between reports:
+with quick handwriting (strokes of 100-180 ms, 60 ms apart) it fell further behind with each stroke, and the ink
+was complete only 0.7-0.9 s after the pen was lifted (public #76). Slow single strokes did not show it.
+
+Mouse moves now merge past any queued pointer update of the pen. The pointer updates of a touching pen all stay, so
+no point of a stroke is lost to an application that draws from them, and wintab packets have their own queue.
+Button and pointer down/up messages still stop the merge, so the order around a touch or a lift is unchanged.
+
+Tested by replaying the pen packets of the reporter's wintab trace (timing, position, pressure) through a virtual
+tablet, Photoshop 2027, KDE Wayland/XWayland. Last new ink after an isolated lift, median per run:
+  wintab:      before 667-884 ms, after 90-148 ms; the same path with a mouse 65-88 ms
+  Windows Ink: before 655-695 ms, after 96-143 ms
+Ink against the true pen path: no worse than before. user32 input tests: same result (6155 tests, 0 failures).
+---
+--- a/server/queue.c
++++ b/server/queue.c
+@@ -847,10 +847,16 @@
+     return id;
+ }
+ 
++/* a queued WM_POINTERUPDATE, of a pen that hovers or touches */
++static int is_pointerupdate( const struct message *msg )
++{
++    return msg->msg == WM_POINTERUPDATE && msg->type == MSG_HARDWARE && !msg->result;
++}
++
+ /* a queued WM_POINTERUPDATE of a pointer that is not touching (a hovering pen) */
+ static int is_hover_pointerupdate( const struct message *msg )
+ {
+-    return msg->msg == WM_POINTERUPDATE && msg->type == MSG_HARDWARE && !msg->result &&
++    return is_pointerupdate( msg ) &&
+            !(HIWORD(msg->wparam) & (POINTER_MESSAGE_FLAG_INCONTACT | POINTER_MESSAGE_FLAG_NEW));
+ }
+ 
+@@ -865,8 +871,9 @@
+         prev = LIST_ENTRY( ptr, struct message, entry );
+         if (prev->msg >> 31) continue; /* ignore internal messages */
+         /* a pen queues a pointer update and a mouse move for each report: let the moves merge past
+-         * hover updates, which merge with each other (see merge_pointerupdate) */
+-        if (msg->msg == WM_MOUSEMOVE && is_hover_pointerupdate( prev )) continue;
++         * the updates, as they do for a mouse. Hover updates merge with each other too (see
++         * merge_pointerupdate), updates while touching all stay. */
++        if (msg->msg == WM_MOUSEMOVE && is_pointerupdate( prev )) continue;
+         if (prev->msg != WM_INPUT) break;
+     }
+     if (!ptr) return NULL;

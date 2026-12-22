@@ -507,6 +507,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0263 (2026-12-21): winex11: with a compositor, layered ARGB windows are cut out by alpha + ShapeInput instead of a
   bounding shape; colour-keyed layered windows get the ARGB visual (key pixels put transparent from a copy). KWin
   redid region arithmetic over Illustrator's About box shape (~17000 rects) on every pointer motion (#165).
+- 0264 (2026-12-22): server: WM_MOUSEMOVE merges past queued WM_POINTERUPDATEs of a touching pen too, not only of a
+  hovering one (0198). Unmerged moves piled up during quick strokes; Photoshop finished the ink 0.7-0.9 s after the
+  pen lift, now ~0.1 s, like a mouse (public #76). Pointer updates while touching all stay.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
