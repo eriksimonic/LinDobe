@@ -90,7 +90,7 @@ measurements, pixel comparisons against the same export made on Windows, or a sc
 | 9 | Preferences | menu > Preferences | settings open | PASS: General (account, storage, launch-at-login), Services (Adobe Fonts on, download folder) |
 | 10 | Files / offline | Files tab | listing | PASS: cloud documents with thumbnails (Express projects, PDFs), Shared/Projects/Libraries sections |
 
-## Illustrator 2026 (30.8.3, installed by Creative Cloud)
+## Illustrator 2026 (30.8.2, installed by Creative Cloud)
 Scripted with an ExtendScript scenario run inside Illustrator under Wine; outputs compared with the outputs of the same scenario on Windows.
 | # | Function | How | Pass criterion | Status |
 |---|---|---|---|---|
