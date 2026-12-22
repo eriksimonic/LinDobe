@@ -518,7 +518,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   and carry the pointer position, which GetCursorPos returns to the thread that takes them, one per call; the queue
   grows instead of dropping. Photoshop is busy ~50 ms after pen-down and takes the position from GetCursorPos, so the
   start of every fast stroke was a straight line (public #76): 761-1022 of 4925 px of the reporter's strokes missing
-  before, 216-218 after (the faint ends).
+  before, 216-218 after (the faint ends). A mouse button message waits (<= 20 ms, pen in use) for the packet of the same
+  event: it overtook the press packet 6 times in 54 strokes under load, and Photoshop then draws without pressure.
 - 0267 (2026-12-22): server: the periodic registry save (every 30 s when dirty) runs in a forked child. With a 64 MB
   system.reg it blocked the server, and so every application, for 608 ms; longest answer now 30 ms (public #76).
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()

@@ -15,6 +15,10 @@ mouse moves of a touching pen (0264) made this more regular, because a busy thre
   that thread their positions, one per call (Photoshop calls it once per packet) and then the last, for at most 50 ms
   and until SetCursorPos is called. Other threads get the live position from the driver while packets are coming in,
   instead of one up to 100 ms old.
+- The packet of a pen press now arrives on another connection than the button message, which could overtake it: 6 times
+  in 54 strokes on a loaded machine. Photoshop then draws that stroke without pressure (34 of 54 with the packet held
+  back 10 ms on purpose, 0 after). So a button message waits for the packet of the same event, at most 20 ms and only
+  when the pen was in use in the last 100 ms.
 - The queue keeps up to 2048 packets when the application does not read them in time, instead of dropping what goes
   over the size it asked for, which could be the lift of the pen. A WTQueueSizeSet below the number of waiting packets
   no longer cuts the memory they are in.
@@ -482,10 +486,46 @@ Photoshop 2027, the reporter's own strokes replayed: 761-1022 of 4925 px of the 
      if (!(info = pXIQueryDevice( display, XIAllDevices, &count ))) return;
  
      for (i = 0; i < count; i++)
-@@ -507,6 +530,22 @@
+@@ -506,6 +529,57 @@
+     return TRUE;
  }
  
- /***********************************************************************
++/* An application learns from the packet of a pen press that the mouse button message after it is the pen's; Photoshop
++ * draws the stroke without pressure when the message comes first. The two arrive on different connections, so a button
++ * message waits until wintab's thread has had the same event. */
++static pthread_mutex_t wintab_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t wintab_cond = PTHREAD_COND_INITIALIZER;
++static Time wintab_button_time;    /* time of the last pen button event it handled */
++static DWORD wintab_active_ticks;  /* when it last handled any pen event */
++
++static void wintab_event_done( Time time, BOOL is_button )
++{
++    pthread_mutex_lock( &wintab_mutex );
++    wintab_active_ticks = NtGetTickCount();
++    if (is_button) wintab_button_time = time;
++    pthread_mutex_unlock( &wintab_mutex );
++    if (is_button) pthread_cond_broadcast( &wintab_cond );
++}
++
++static void wait_for_wintab_button( Display *display, Time time )
++{
++    struct timespec end;
++
++    if (!wintab_display || display == wintab_display) return;
++    clock_gettime( CLOCK_REALTIME, &end );
++    if ((end.tv_nsec += 20000000) >= 1000000000)
++    {
++        end.tv_nsec -= 1000000000;
++        end.tv_sec++;
++    }
++    pthread_mutex_lock( &wintab_mutex );
++    /* a mouse has no such event: don't wait when no pen was in use just now */
++    while (NtGetTickCount() - wintab_active_ticks < 100 && (int)(time - wintab_button_time) > 0)
++        if (pthread_cond_timedwait( &wintab_cond, &wintab_mutex, &end )) break;
++    pthread_mutex_unlock( &wintab_mutex );
++}
++
++/***********************************************************************
 + *              x11drv_xinput2_start_wintab_thread
 + *
 + * Raw events reach every connection that selects them. Wintab's thread gets its own, so packets
@@ -501,11 +541,10 @@ Photoshop 2027, the reporter's own strokes replayed: 761-1022 of 4925 px of the 
 +    return TRUE;
 +}
 +
-+/***********************************************************************
+ /***********************************************************************
   *              X11DRV_TabletRawEvent
   *
-  * Raw motion or button event of a tablet selected by x11drv_xinput2_select_tablet.
-@@ -516,13 +555,17 @@
+@@ -516,13 +590,17 @@
      struct x11drv_thread_data *data = x11drv_thread_data();
      XIRawEvent *event = xev->data;
      double axes[5] = {0};
@@ -524,7 +563,7 @@ Photoshop 2027, the reporter's own strokes replayed: 761-1022 of 4925 px of the 
  
      /* pass each axis as 0..1 of its XInput2 range, wintab maps it to the range it reports */
      for (i = 0; i < event->valuators.mask_len * 8; i++)
-@@ -534,22 +577,24 @@
+@@ -534,22 +612,25 @@
          {
              min = tablet_ranges[slot].min[i];
              max = tablet_ranges[slot].max[i];
@@ -551,10 +590,27 @@ Photoshop 2027, the reporter's own strokes replayed: 761-1022 of 4925 px of the 
 +    /* wintab's thread makes the packets, the other one the pointer messages; without it one does both */
 +    if (wintab_thread || !wintab_display)
 +        x11drv_tablet_event( 0, event->deviceid, *buttons, event->time, axes, axes_mask );
++    if (wintab_thread) wintab_event_done( event->time, event->evtype != XI_RawMotion );
 +    if (!wintab_thread) send_pen_pointer( slot, prev_buttons );
      return TRUE;
  }
  
+@@ -1786,6 +1867,7 @@
+     POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
+     struct x11drv_win_data *data;
+ 
++    wait_for_wintab_button( event->display, event->time );
+     if (button >= NB_BUTTONS) return FALSE;
+     flags = button_down_flags[button];
+ 
+@@ -1812,6 +1894,7 @@
+     UINT button = event->button - 1, flags, time = EVENT_x11_time_to_win32_time( event->time );
+     POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
+ 
++    wait_for_wintab_button( event->display, event->time );
+     if (button >= NB_BUTTONS || !(flags = button_up_flags[button])) return FALSE;
+ 
+     TRACE( "hwnd %p/%lx button %u pos %s\n", hwnd, event->window, button, wine_dbgstr_point( &pt ) );
 --- a/dlls/winex11.drv/wintab.c
 +++ b/dlls/winex11.drv/wintab.c
 @@ -255,6 +255,9 @@
