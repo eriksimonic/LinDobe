@@ -1,0 +1,264 @@
+From: le-birnes
+Subject: [PATCH] d2d1: Take the factory's lock for every use of the shared immediate context.
+
+Threads of a multithreaded factory share one Direct3D immediate context, which is not thread safe. Only the draw itself
+was inside the factory's lock: bitmap uploads, copies, maps, multisample resolves, layer clears and constant buffer
+updates of one thread ran in the middle of another thread's draw. Lightroom draws thumbnails from several threads: one of
+them crashed in d3d11 with the lock held, and all others, the window's thread too, waited for it forever.
+---
+--- a/dlls/d2d1/bitmap.c
++++ b/dlls/d2d1/bitmap.c
+@@ -34,6 +34,7 @@
+     if (!bitmap->mapped_resource.pData)
+         return D2DERR_WRONG_STATE;
+ 
++    d2d_factory_lock(bitmap->factory);
+     ID3D11Resource_GetDevice(bitmap->resource, &device);
+     ID3D11Device_GetImmediateContext(device, &context);
+     ID3D11DeviceContext_Unmap(context, bitmap->resource, 0);
+@@ -41,6 +42,7 @@
+     ID3D11Device_Release(device);
+ 
+     memset(&bitmap->mapped_resource, 0, sizeof(bitmap->mapped_resource));
++    d2d_factory_unlock(bitmap->factory);
+ 
+     return S_OK;
+ }
+@@ -163,8 +165,12 @@
+     ID3D11DeviceContext *context;
+     ID3D11Device *device;
+ 
++    d2d_factory_lock(bitmap->factory);
+     if (bitmap->msaa_state != D2D_MSAA_DIRTY)
++    {
++        d2d_factory_unlock(bitmap->factory);
+         return;
++    }
+ 
+     ID3D11RenderTargetView_GetDesc(bitmap->msaa_rtv, &rtv_desc);
+     ID3D11Resource_GetDevice(bitmap->resource, &device);
+@@ -174,6 +180,7 @@
+     ID3D11DeviceContext_Release(context);
+     ID3D11Device_Release(device);
+     bitmap->msaa_state = D2D_MSAA_SYNC;
++    d2d_factory_unlock(bitmap->factory);
+ }
+ 
+ void d2d_bitmap_msaa_invalidate(struct d2d_bitmap *bitmap)
+@@ -204,6 +211,7 @@
+         box.back = 1;
+     }
+ 
++    d2d_factory_lock(dst_bitmap->factory);
+     d2d_bitmap_msaa_resolve(src_bitmap);
+     d2d_bitmap_msaa_resolve(dst_bitmap);
+     ID3D11Resource_GetDevice(dst_bitmap->resource, &device);
+@@ -214,6 +222,7 @@
+     ID3D11DeviceContext_Release(context);
+     ID3D11Device_Release(device);
+     d2d_bitmap_msaa_invalidate(dst_bitmap);
++    d2d_factory_unlock(dst_bitmap->factory);
+ 
+     return S_OK;
+ }
+@@ -274,6 +283,7 @@
+         box.back = 1;
+     }
+ 
++    d2d_factory_lock(bitmap->factory);
+     d2d_bitmap_msaa_resolve(bitmap);
+     ID3D11Resource_GetDevice(bitmap->resource, &device);
+     ID3D11Device_GetImmediateContext(device, &context);
+@@ -281,6 +291,7 @@
+     ID3D11DeviceContext_Release(context);
+     ID3D11Device_Release(device);
+     d2d_bitmap_msaa_invalidate(bitmap);
++    d2d_factory_unlock(bitmap->factory);
+ 
+     return S_OK;
+ }
+@@ -344,6 +355,7 @@
+         return E_INVALIDARG;
+     }
+ 
++    d2d_factory_lock(bitmap->factory);
+     ID3D11Resource_GetDevice(bitmap->resource, &device);
+     ID3D11Device_GetImmediateContext(device, &context);
+     if (SUCCEEDED(hr = ID3D11DeviceContext_Map(context, bitmap->resource, 0, map_type,
+@@ -353,6 +365,7 @@
+     }
+     ID3D11DeviceContext_Release(context);
+     ID3D11Device_Release(device);
++    d2d_factory_unlock(bitmap->factory);
+ 
+     if (FAILED(hr))
+     {
+--- a/dlls/d2d1/d2d1_private.h
++++ b/dlls/d2d1/d2d1_private.h
+@@ -192,7 +192,6 @@
+     const struct d2d_device_context_ops *ops;
+ 
+     ID2D1Factory *factory;
+-    CRITICAL_SECTION *cs;
+     struct d2d_device *device;
+     ID3D11Device1 *d3d_device;
+     ID3DDeviceContextState *d3d_state;
+@@ -810,6 +809,24 @@
+     return CONTAINING_RECORD(iface, struct d2d_factory, ID2D1Factory7_iface);
+ }
+ 
++/* Threads of a multithreaded factory share the device's immediate context, which is not thread safe: every use of it
++ * goes between these two. The section is the one ID2D1Multithread::Enter() gives to the application. */
++static inline void d2d_factory_lock(ID2D1Factory *iface)
++{
++    struct d2d_factory *factory = unsafe_impl_from_ID2D1Factory(iface);
++
++    if (factory->factory_type == D2D1_FACTORY_TYPE_MULTI_THREADED)
++        EnterCriticalSection(&factory->cs);
++}
++
++static inline void d2d_factory_unlock(ID2D1Factory *iface)
++{
++    struct d2d_factory *factory = unsafe_impl_from_ID2D1Factory(iface);
++
++    if (factory->factory_type == D2D1_FACTORY_TYPE_MULTI_THREADED)
++        LeaveCriticalSection(&factory->cs);
++}
++
+ void d2d_effects_init_builtins(struct d2d_factory *factory);
+ HRESULT d2d_factory_create_device(ID2D1Factory1 *factory, IDXGIDevice *dxgi_device,
+         bool allow_get_dxgi_device, REFIID iid, void **device);
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -343,8 +343,7 @@
+     vp.MinDepth = 0.0f;
+     vp.MaxDepth = 1.0f;
+ 
+-    if (render_target->cs)
+-        EnterCriticalSection(render_target->cs);
++    d2d_factory_lock(render_target->factory);
+ 
+     ID3D11Device1_GetImmediateContext1(device, &context);
+     ID3D11DeviceContext1_SwapDeviceContextState(context, render_target->d3d_state, &prev_state);
+@@ -415,8 +414,7 @@
+     ID3D11DeviceContext1_Release(context);
+     ID3DDeviceContextState_Release(prev_state);
+ 
+-    if (render_target->cs)
+-        LeaveCriticalSection(render_target->cs);
++    d2d_factory_unlock(render_target->factory);
+ }
+ 
+ static void d2d_device_context_set_error(struct d2d_device_context *context, HRESULT code)
+@@ -1011,6 +1009,7 @@
+     struct d2d_ps_cb *cb_data;
+     HRESULT hr;
+ 
++    d2d_factory_lock(context->factory);
+     ID3D11Device1_GetImmediateContext(context->d3d_device, &d3d_context);
+ 
+     if (FAILED(hr = ID3D11DeviceContext_Map(d3d_context, (ID3D11Resource *)context->ps_cb,
+@@ -1018,6 +1017,7 @@
+     {
+         WARN("Failed to map constant buffer, hr %#lx.\n", hr);
+         ID3D11DeviceContext_Release(d3d_context);
++        d2d_factory_unlock(context->factory);
+         return hr;
+     }
+ 
+@@ -1033,6 +1033,7 @@
+ 
+     ID3D11DeviceContext_Unmap(d3d_context, (ID3D11Resource *)context->ps_cb, 0);
+     ID3D11DeviceContext_Release(d3d_context);
++    d2d_factory_unlock(context->factory);
+ 
+     return hr;
+ }
+@@ -1047,6 +1048,7 @@
+     float tmp_x, tmp_y;
+     HRESULT hr;
+ 
++    d2d_factory_lock(context->factory);
+     ID3D11Device1_GetImmediateContext(context->d3d_device, &d3d_context);
+ 
+     if (FAILED(hr = ID3D11DeviceContext_Map(d3d_context, (ID3D11Resource *)context->vs_cb,
+@@ -1054,6 +1056,7 @@
+     {
+         WARN("Failed to map constant buffer, hr %#lx.\n", hr);
+         ID3D11DeviceContext_Release(d3d_context);
++        d2d_factory_unlock(context->factory);
+         return hr;
+     }
+ 
+@@ -1083,6 +1086,7 @@
+ 
+     ID3D11DeviceContext_Unmap(d3d_context, (ID3D11Resource *)context->vs_cb, 0);
+     ID3D11DeviceContext_Release(d3d_context);
++    d2d_factory_unlock(context->factory);
+ 
+     return S_OK;
+ }
+@@ -2127,10 +2131,12 @@
+ 
+             bitmap = context->layer_cache[i];
+             context->layer_cache[i] = NULL;
++            d2d_factory_lock(context->factory);
+             ID3D11Device1_GetImmediateContext(context->d3d_device, &d3d_context);
+             ID3D11DeviceContext_ClearRenderTargetView(d3d_context, b->rtv, transparent);
+             ID3D11DeviceContext_Release(d3d_context);
+             d2d_bitmap_msaa_invalidate(b);
++            d2d_factory_unlock(context->factory);
+             break;
+         }
+     }
+@@ -2456,6 +2462,7 @@
+         return;
+     }
+ 
++    d2d_factory_lock(context->factory);
+     ID3D11Device1_GetImmediateContext(context->d3d_device, &d3d_context);
+ 
+     if (FAILED(hr = ID3D11DeviceContext_Map(d3d_context, (ID3D11Resource *)context->vs_cb,
+@@ -2463,6 +2470,7 @@
+     {
+         WARN("Failed to map vs constant buffer, hr %#lx.\n", hr);
+         ID3D11DeviceContext_Release(d3d_context);
++        d2d_factory_unlock(context->factory);
+         return;
+     }
+ 
+@@ -2491,6 +2499,7 @@
+     {
+         WARN("Failed to map ps constant buffer, hr %#lx.\n", hr);
+         ID3D11DeviceContext_Release(d3d_context);
++        d2d_factory_unlock(context->factory);
+         return;
+     }
+ 
+@@ -2510,6 +2519,7 @@
+ 
+     ID3D11DeviceContext_Unmap(d3d_context, (ID3D11Resource *)context->ps_cb, 0);
+     ID3D11DeviceContext_Release(d3d_context);
++    d2d_factory_unlock(context->factory);
+ 
+     d2d_device_context_draw(context, D2D_SHAPE_TYPE_TRIANGLE, context->ib, 6,
+             context->vb, context->vb_stride, NULL, NULL);
+@@ -5052,7 +5062,6 @@
+     IDWriteFactory *dwrite_factory;
+     D3D11_RASTERIZER_DESC rs_desc;
+     D3D11_BUFFER_DESC buffer_desc;
+-    struct d2d_factory *factory;
+     ID3D10Blob *precompiled;
+     unsigned int i;
+     HRESULT hr;
+@@ -5080,10 +5089,6 @@
+     render_target->device = device;
+     ID2D1Device6_AddRef(&render_target->device->ID2D1Device6_iface);
+ 
+-    factory = unsafe_impl_from_ID2D1Factory(render_target->factory);
+-    if (factory->factory_type == D2D1_FACTORY_TYPE_MULTI_THREADED)
+-        render_target->cs = &factory->cs;
+-
+     render_target->outer_unknown = outer_unknown ? outer_unknown : &render_target->IUnknown_iface;
+     render_target->ops = ops;
+ 

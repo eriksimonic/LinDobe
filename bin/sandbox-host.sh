@@ -47,7 +47,8 @@ sys.exit(0 if struct.unpack('i', fcntl.ioctl(fd, termios.FIONREAD, b'\0' * 4))[0
 PY
 }
 
-aw_env_names() { compgen -e | grep -E '^(WINEDEBUG|WINEDLLOVERRIDES|WINE_[A-Z0-9_]+|LINDOBE_[A-Z0-9_]+|DXVK_[A-Z0-9_]+|VKD3D_[A-Z0-9_]+|REPORTS|LANG|LC_[A-Z]+)$' | grep -vE '^(LINDOBE_SRC|LINDOBE_RUNTIME)$'; }
+aw_env_names() { compgen -e | grep -E '^(WINEDEBUG|WINEDLLOVERRIDES|WINE_[A-Z0-9_]+|LINDOBE_[A-Z0-9_]+|DXVK_[A-Z0-9_]+|VKD3D_[A-Z0-9_]+|REPORTS|LANG|LC_[A-Z]+)$' | grep -vE '^(LINDOBE_SRC|LINDOBE_RUNTIME)$'
+  local n; for n in ${LINDOBE_PIPE_ENV:-}; do [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!n+x}" ] && echo "$n"; done; }
 
 aw_forward() {  # hand "lindobe $@" to the host sandbox; exits with its exit code
   local dir="$1"; shift
@@ -59,11 +60,17 @@ aw_forward() {  # hand "lindobe $@" to the host sandbox; exits with its exit cod
   # shellcheck disable=SC2086
   [ -n "$names" ] && declare -px $names > "$req/env" 2>/dev/null
   mkfifo "$req/out"
+  local inpid="" errpid=""
+  if [ "$1" = pipe ]; then                # its input and errors travel too, apart from its output
+    mkfifo "$req/in" "$req/err"
+    cat <&0 > "$req/in" & inpid=$!
+    cat "$req/err" >&2 & errpid=$!
+  fi
   echo "$req" > "$dir/requests"
   cat "$req/out" &                        # the host writes the command's output here, then closes it
   local catpid=$! unread=0
   while kill -0 "$catpid" 2>/dev/null; do   # stop waiting if the host sandbox goes away
-    sleep 2
+    for _ in $(seq 20); do sleep 0.1; kill -0 "$catpid" 2>/dev/null || break 2; done
     aw_broker_alive "$dir" || { sleep 1; kill "$catpid" 2>/dev/null; break; }
     if aw_requests_unread "$dir"; then unread=$((unread + 2)); else unread=0; fi
     if [ $unread -ge 30 ]; then             # the FIFO is held open, but no broker reads it
@@ -73,6 +80,8 @@ aw_forward() {  # hand "lindobe $@" to the host sandbox; exits with its exit cod
     fi
   done
   wait "$catpid" 2>/dev/null
+  [ -n "$inpid" ] && kill "$inpid" 2>/dev/null
+  [ -n "$errpid" ] && { for _ in 1 2 3 4 5; do kill -0 "$errpid" 2>/dev/null || break; sleep 0.1; done; kill "$errpid" 2>/dev/null; }
   for _ in $(seq 20); do [ -f "$req/rc" ] && break; sleep 0.1; done
   [ -f "$req/rc" ] && rc=$(cat "$req/rc")
   rm -rf "$req"
@@ -93,7 +102,8 @@ aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gon
         # shellcheck disable=SC1091
         [ -f "$req/env" ] && source "$req/env"
         mapfile -d '' argv < "$req/argv"
-        LINDOBE_HOSTED=1 "$LINDOBE_SRC/bin/lindobe" "${argv[@]}" > "$req/out" 2>&1 < /dev/null
+        if [ -p "$req/in" ]; then LINDOBE_HOSTED=1 "$LINDOBE_SRC/bin/lindobe" "${argv[@]}" > "$req/out" 2> "$req/err" < "$req/in"
+        else LINDOBE_HOSTED=1 "$LINDOBE_SRC/bin/lindobe" "${argv[@]}" > "$req/out" 2>&1 < /dev/null; fi
         echo $? > "$req/rc.tmp" && mv "$req/rc.tmp" "$req/rc"
       ) &
       continue

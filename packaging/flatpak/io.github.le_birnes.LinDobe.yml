@@ -9,7 +9,7 @@ runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.mingw-w64
-  - org.freedesktop.Sdk.Extension.node24      # Node in /app/node: `lindobe mcp aftereffects` (docs/AFTER-EFFECTS-MCP.md)
+  - org.freedesktop.Sdk.Extension.node24      # Node in /app/node: `lindobe mcp` (docs/MCP.md)
 command: lindobe-hub
 # H.264/HEVC/AAC for Wine's FFmpeg and GStreamer paths come with the runtime (its codecs-extra extension).
 finish-args:
@@ -192,10 +192,11 @@ modules:
     build-commands:
       - x86_64-w64-mingw32-gcc -O2 -shared -o d3d12.dll shims/d3d12/d3d12shim.c shims/d3d12/d3d12.def -Wl,--enable-stdcall-fixup
       - x86_64-w64-mingw32-gcc -O2 -o winclose.exe tools/winclose/winclose.c
+      - x86_64-w64-mingw32-gcc -O2 -municode -o winlook.exe tools/mcp/winlook.c -lgdi32
       - x86_64-w64-mingw32-gcc -O2 -o d3d12fl.exe tools/d3d12fl/d3d12fl.c
       - mkdir -p /app/lindobe/lib
       - cp -r bin config scripts shims tools hub README.md LICENSE VERSION /app/lindobe/
-      - install -m644 d3d12.dll winclose.exe d3d12fl.exe /app/lindobe/lib/
+      - install -m644 d3d12.dll winclose.exe winlook.exe d3d12fl.exe /app/lindobe/lib/
       - ln -sf /app/lindobe/bin/lindobe /app/bin/lindobe
       - ln -sf /app/lindobe/bin/lindobe /app/bin/adobewine   # the 0.6 command name
       - ln -sfn lindobe /app/adobewine   # 0.6 setup linked the prefix's Wine DLLs to /app/adobewine/runtime
@@ -208,7 +209,7 @@ modules:
         path: ../..
         skip: [packaging/aur, build-flatpak, .flatpak-builder, .git, tests]
   - name: node                       # last, so the modules above keep their build cache.
-                                     # Node 24 LTS with npm, for `lindobe mcp aftereffects` (the runtime has no git:
+                                     # Node 24 LTS with npm, for `lindobe mcp` (the runtime has no git:
     buildsystem: simple              # its setup downloads the pinned upstream commits as archives with curl)
     build-commands:
       - /usr/lib/sdk/node24/install-sdk.sh

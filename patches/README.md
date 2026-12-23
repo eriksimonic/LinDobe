@@ -522,6 +522,16 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   event: it overtook the press packet 6 times in 54 strokes under load, and Photoshop then draws without pressure.
 - 0267 (2026-12-22): server: the periodic registry save (every 30 s when dirty) runs in a forked child. With a 64 MB
   system.reg it blocked the server, and so every application, for 608 ms; longest answer now 30 ms (public #76).
+- 0268 (2026-12-22): wscript/scrrun/wshom.ocx: WScript.StdIn/StdOut/StdErr, FileSystemObject.GetStandardStream, line and
+  end-of-stream reading on pipes, WshShell.Exec with inherited handles. For VBScript bridges of MCP servers (InDesign).
+- 0269 (2026-12-22): msado15: ADODB.Stream charsets with BOMs, LoadFromFile/SaveToFile, lines, CopyTo, SkipLine, Flush.
+- 0270 (2026-12-22): vbscript: Err from exceptions with wCode or a deferred fill-in; Err.Number stayed 0.
+- 0271 (2026-12-23): websocket: implemented for clients and servers (RFC 6455 framing, handshake headers, action queue),
+  replaces 0102's placeholders. Lightroom's external controller channel accepted a connection and dropped it.
+  tests/websocket/wstest.c: 0 failures in 64 and 32 bit.
+- 0272 (2026-12-23): d2d1: every use of the shared immediate context takes the factory lock (uploads, copies, maps, resolves,
+  layer clears, constant buffers; only the draw had it). Lightroom froze: a thumbnail thread crashed in d3d11 inside a draw
+  and kept the lock. tests/d2dthreads: 6 threads, crash or hang within 6 s before, 95616 loops without a wrong pixel after.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
