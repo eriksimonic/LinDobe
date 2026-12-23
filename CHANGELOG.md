@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.4 - 2026-12-23
+
+- **AI assistants can work in twelve Adobe apps.** `lindobe mcp setup`, then add `lindobe mcp serve` to Claude, Cursor or any other MCP client, and the assistant can open, build, edit and export in Photoshop, Illustrator, InDesign, Premiere, After Effects, Audition, Animate, Media Encoder, Bridge, Acrobat, Lightroom and Lightroom Classic. One native Linux program sits between them: it starts the app that is needed, translates file paths both ways, and shows the assistant a picture when an app waits in a dialog. Eight apps use community MCP servers (credited in docs/MCP.md); Media Encoder, Bridge, Acrobat and Lightroom had none that fitted, so LinDobe brings its own. Tested by making the material for a short film trailer from start to finish, each app doing its part.
+- **See what the assistant does.** `lindobe mcp watch` lists every call live in a terminal: the app, what it does, how long it took, and the reason when it fails. Nothing leaves your computer for this; what your assistant sends to its own provider is up to that assistant.
+- **Lightroom no longer freezes while it fills its thumbnails.** Several threads drew at once and Wine let them mix up the shared graphics context (patch 0272).
+- **More of Windows for scripts and add-ons.** Scripts have standard input and output (0268), read and write text files in any charset (0269) and get the right error numbers (0270), and the Windows WebSocket library works instead of answering "not implemented" (0271). Some of the MCP parts need these, and other scripts and plug-ins can use them too.
+- Known issue: the small preset previews in Photoshop's Adjustments panel can show wrong colours. This was already there before 0.8.4.
+
 ## 0.8.3 - 2026-12-22
 
 - **Fast pen strokes in Photoshop keep their shape (#76).** Quick strokes and circles began and ended with straight lines and flat corners. Photoshop is busy for a moment each time the pen touches down, and in that moment Wine delivered nothing and then everything at once, all at one position; 0.8.2 made this more regular. The pen now has its own channel, every pen report keeps its own position, and none is dropped if Photoshop stalls. Checked with the reporter's own strokes, through OpenTabletDriver and an emulated tablet of the same model, with WinTab. One thing is left: the very first stroke after Photoshop starts can still overshoot.
