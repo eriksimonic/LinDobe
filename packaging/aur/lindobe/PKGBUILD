@@ -30,7 +30,7 @@ optdepends=(
   'vulkan-radeon: AMD GPU'
   'p7zip: application icons for the desktop menu entries'
   'python-pillow: application icons for the desktop menu entries'
-  'nodejs: lindobe mcp aftereffects (AI assistants in After Effects)'
+  'nodejs: lindobe mcp (AI assistants in the Adobe apps)'
   'npm: lindobe mcp aftereffects'
   'git: lindobe mcp aftereffects'
 )
@@ -63,6 +63,7 @@ build() {
   x86_64-w64-mingw32-gcc -O2 -shared -o d3d12.dll shims/d3d12/d3d12shim.c shims/d3d12/d3d12.def \
       -Wl,--enable-stdcall-fixup
   x86_64-w64-mingw32-gcc -O2 -o winclose.exe tools/winclose/winclose.c
+  x86_64-w64-mingw32-gcc -O2 -municode -o winlook.exe tools/mcp/winlook.c -lgdi32
   x86_64-w64-mingw32-gcc -O2 -o d3d12fl.exe tools/d3d12fl/d3d12fl.c
 }
 
@@ -72,7 +73,7 @@ package() {
   cd "$srcdir/LinDobe-${pkgver}"
   install -d "$pkgdir/opt/lindobe/lib"
   cp -r bin config scripts shims tools patches docs README.md LICENSE VERSION "$pkgdir/opt/lindobe/"
-  install -m644 d3d12.dll winclose.exe d3d12fl.exe "$pkgdir/opt/lindobe/lib/"
+  install -m644 d3d12.dll winclose.exe winlook.exe d3d12fl.exe "$pkgdir/opt/lindobe/lib/"
   # After Effects' composition viewers: patched vkd3d-proton and CUDA bridge (patches-deps), built with
   # the Wine just installed (winegcc); setup-prefix.sh installs them from lib/adobewine-gpu.
   # makepkg's host CFLAGS/LDFLAGS would leak into the MinGW cross build.

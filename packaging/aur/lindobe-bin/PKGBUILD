@@ -24,7 +24,7 @@ optdepends=(
   'vulkan-radeon: AMD GPU'
   'p7zip: application icons for the desktop menu entries'
   'python-pillow: application icons for the desktop menu entries'
-  'nodejs: lindobe mcp aftereffects (AI assistants in After Effects)'
+  'nodejs: lindobe mcp (AI assistants in the Adobe apps)'
   'npm: lindobe mcp aftereffects'
   'git: lindobe mcp aftereffects'
 )

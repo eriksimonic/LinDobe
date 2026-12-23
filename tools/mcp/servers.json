@@ -1,0 +1,35 @@
+{
+ "photoshop": {
+  "repo": "https://github.com/alisaitteke/photoshop-mcp", "rev": "3cc63d0b7c72ee401bafbf3eb8d7d775ca986431", "licence": "MIT",
+  "build": ["node scripts/build-preview-app.mjs || true", "npx --no-install tsc"], "entry": "dist/index.js",
+  "env": { "ANALYTICS_DISABLED": "1", "POSTHOG_DISABLED": "1", "DO_NOT_TRACK": "1" }, "exeEnv": "PHOTOSHOP_PATH", "warm": "photoshop_ping", "hide": ["photoshop_submit_feedback"] },
+ "illustrator": {
+  "repo": "https://github.com/ie3jp/illustrator-mcp-server", "rev": "bed0671c156feeb468b68e14ee43066b17bfa7ae", "licence": "MIT",
+  "build": ["npx --no-install tsc", "cp -r src/jsx dist/jsx"], "entry": "dist/index.js", "com": "Illustrator.Application", "env": { "DO_NOT_TRACK": "1" } },
+ "indesign": {
+  "repo": "https://github.com/nutriandrea/adobe-indesign-mcp", "rev": "a45330d2ed0f89148b1e120c78211d8b6092aa9a", "licence": "MIT",
+  "build": ["npx --no-install tsc"], "entry": "dist/index.js", "env": { "COM_BRIDGE_ENABLED": "true", "DO_NOT_TRACK": "1" } },
+ "premiere": {
+  "repo": "https://github.com/leancoderkavy/premiere-pro-mcp", "rev": "7ebfd7f8e2b934d08ee34597ac662c6eea2f3a34", "licence": "MIT",
+  "build": ["npm run build --ignore-scripts || npx --no-install tsc"], "entry": "dist/index.js", "platform": "linux",
+  "env": { "PREMIERE_TEMP_DIR": "{data}/premiere-bridge", "PREMIERE_MCP_CAPABILITIES": "inspect,edit,export,filesystem,unsafe-script", "DO_NOT_TRACK": "1" },
+  "cep": { "cep-plugin": "MCPBridgeCEP" }, "private": { "premiere-bridge": "premiere-mcp-bridge" },
+  "edit": [{ "why": "The panel checks the bridge folder's Windows ACL with PowerShell, which Wine has not. The folder is a Linux one, mode 700, in the user's home; the server checks its owner, mode and parents before every connection.",
+    "file": "cep-plugin/bridge-directory-security.cjs", "find": "      if (typeof runtime.inspectWindowsAcl === \"function\") {",
+    "replace": "      return { ownerSid: \"linux\", currentUserSid: \"linux\", unsafeWriteAces: [], unsafeAncestorEntries: [] };\n      if (typeof runtime.inspectWindowsAcl === \"function\") {" }] },
+ "audition": {
+  "repo": "https://github.com/hiadk/audition-mcp", "rev": "eb9a72a9c0bc3535b72e533bdcf8b39daa2ad3d1", "licence": "MIT",
+  "build": [], "entry": "server/audition-mcp.mjs", "env": {}, "cep": { "cep/com.auditionmcp.bridge": "com.auditionmcp.bridge" } },
+ "lightroomclassic": {
+  "repo": "https://github.com/Automaat/lightroom-mcp", "rev": "c1cda03c967d777ee8a57e3cf9a5ab94699d9a07", "licence": "MIT", "dir": "server",
+  "build": ["npx --no-install tsc"], "entry": "dist/index.js", "platform": "linux", "env": { "LIGHTROOM_MCP_TOKEN_PATH": "{home}/.config/lightroom-mcp/token", "LIGHTROOM_MCP_TOOLSETS": "core,develop,masks" },
+  "copy": { "../plugin/LightroomMCP.lrplugin": "Adobe/Lightroom/Modules/LightroomMCP.lrplugin" } },
+ "animate": {
+  "repo": "https://github.com/CFalcon075/adobe-animate-mcp-server", "rev": "ba376c3def3933f0fa2bd60958af75ae3dc0c823", "licence": "MIT",
+  "build": ["npx --no-install tsc"], "entry": "dist/index.js", "env": {} },
+ "aftereffects": { "via": "tools/ae-mcp" },
+ "encoder": { "own": "encoder" },
+ "bridge": { "own": "bridge" },
+ "acrobat": { "own": "acrobat" },
+ "lightroom": { "own": "lightroom" }
+}

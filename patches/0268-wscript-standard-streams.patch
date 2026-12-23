@@ -1,0 +1,251 @@
+From: le-birnes
+Subject: [PATCH] wscript, scrrun, wshom.ocx: Standard streams for scripts.
+
+WScript.StdIn, StdOut and StdErr, FileSystemObject.GetStandardStream, and reading, ReadLine, ReadAll and AtEndOfStream
+on streams that cannot seek (pipes). WshShell.Exec gives its child the inherited handles, so what the child writes
+arrives. A VBScript bridge that is fed commands line by line, as the MCP server for InDesign uses, runs with this.
+---
+--- a/dlls/scrrun/filesystem.c
++++ b/dlls/scrrun/filesystem.c
+@@ -123,6 +123,7 @@ struct textstream {
+     BOOL unicode;
+     LARGE_INTEGER size;
+     HANDLE file;
++    BOOL pipe;
+ 
+     BOOL eof;
+     WCHAR *read_buf;
+@@ -489,9 +490,14 @@ static HRESULT read_more_data(struct textstream *stream)
+     if (stream->eof) return S_OK;
+ 
+     if (!ReadFile(stream->file, buf, sizeof(buf), &read, NULL))
+-        return create_error(GetLastError());
++    {
++        if (!stream->pipe || GetLastError() != ERROR_BROKEN_PIPE)
++            return create_error(GetLastError());
++        read = 0;
++    }
+ 
+-    stream->eof = read != sizeof(buf);
++    /* A pipe or a console returns what there is, it ends when there is nothing. */
++    stream->eof = stream->pipe ? !read : read != sizeof(buf);
+     return append_read_data(stream, buf, read);
+ }
+ 
+@@ -766,9 +772,27 @@ static HRESULT WINAPI pipestream_get_Column(ITextStream *iface, LONG *column)
+ 
+ static HRESULT WINAPI pipestream_get_AtEndOfStream(ITextStream *iface, VARIANT_BOOL *eos)
+ {
+-    FIXME("%p, %p.\n", iface, eos);
++    struct textstream *stream = impl_from_ITextStream(iface);
++    HRESULT hr;
+ 
+-    return E_NOTIMPL;
++    TRACE("%p, %p.\n", iface, eos);
++
++    if (!eos)
++        return E_POINTER;
++
++    *eos = VARIANT_TRUE;
++    if (textstream_check_iomode(stream, IORead))
++        return CTL_E_BADFILEMODE;
++
++    /* Only the next read tells whether the other side is done. */
++    while (!stream->eof && !stream->read_buf_size)
++    {
++        if (FAILED(hr = read_more_data(stream)))
++            return hr;
++    }
++
++    *eos = stream->read_buf_size ? VARIANT_FALSE : VARIANT_TRUE;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI pipestream_get_AtEndOfLine(ITextStream *iface, VARIANT_BOOL *eol)
+@@ -780,23 +804,17 @@ static HRESULT WINAPI pipestream_get_AtEndOfLine(ITextStream *iface, VARIANT_BOO
+ 
+ static HRESULT WINAPI pipestream_Read(ITextStream *iface, LONG len, BSTR *text)
+ {
+-    FIXME("%p, %ld, %p.\n", iface, len, text);
+-
+-    return E_NOTIMPL;
++    return textstream_Read(iface, len, text);
+ }
+ 
+ static HRESULT WINAPI pipestream_ReadLine(ITextStream *iface, BSTR *text)
+ {
+-    FIXME("%p, %p.\n", iface, text);
+-
+-    return E_NOTIMPL;
++    return textstream_ReadLine(iface, text);
+ }
+ 
+ static HRESULT WINAPI pipestream_ReadAll(ITextStream *iface, BSTR *text)
+ {
+-    FIXME("%p, %p.\n", iface, text);
+-
+-    return E_NOTIMPL;
++    return textstream_ReadAll(iface, text);
+ }
+ 
+ static HRESULT WINAPI pipestream_Write(ITextStream *iface, BSTR text)
+@@ -810,16 +828,12 @@ static HRESULT WINAPI pipestream_Write(ITextStream *iface, BSTR text)
+ 
+ static HRESULT WINAPI pipestream_WriteLine(ITextStream *iface, BSTR text)
+ {
+-    FIXME("%p, %s.\n", iface, debugstr_w(text));
+-
+-    return E_NOTIMPL;
++    return textstream_WriteLine(iface, text);
+ }
+ 
+ static HRESULT WINAPI pipestream_WriteBlankLines(ITextStream *iface, LONG lines)
+ {
+-    FIXME("%p, %ld.\n", iface, lines);
+-
+-    return E_NOTIMPL;
++    return textstream_WriteBlankLines(iface, lines);
+ }
+ 
+ static HRESULT WINAPI pipestream_Skip(ITextStream *iface, LONG count)
+@@ -983,6 +997,7 @@ HRESULT WINAPI DoOpenPipeStream(HANDLE pipe, IOMode mode, ITextStream **ret)
+     stream->ref = 1;
+     stream->mode = mode;
+     stream->file = pipe;
++    stream->pipe = TRUE;
+ 
+     init_classinfo(&CLSID_TextStream, (IUnknown *)&stream->ITextStream_iface, &stream->classinfo);
+     *ret = &stream->ITextStream_iface;
+@@ -4365,9 +4380,31 @@ static HRESULT WINAPI filesys_GetStandardStream(IFileSystem3 *iface,
+                                             VARIANT_BOOL Unicode,
+                                             ITextStream **ppts)
+ {
+-    FIXME("%p %d %d %p\n", iface, StandardStreamType, Unicode, ppts);
++    static const DWORD std_handles[] = { STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE };
++    HANDLE handle, process = GetCurrentProcess();
++    HRESULT hr;
+ 
+-    return E_NOTIMPL;
++    TRACE("%p, %d, %d, %p.\n", iface, StandardStreamType, Unicode, ppts);
++
++    if (!ppts)
++        return E_POINTER;
++
++    *ppts = NULL;
++    if (StandardStreamType < StdIn || StandardStreamType > StdErr)
++        return E_INVALIDARG;
++
++    handle = GetStdHandle(std_handles[StandardStreamType]);
++    if (!handle || handle == INVALID_HANDLE_VALUE ||
++        !DuplicateHandle(process, handle, process, &handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
++        return HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE);
++
++    if (FAILED(hr = DoOpenPipeStream(handle, StandardStreamType == StdIn ? ForReading : ForWriting, ppts)))
++    {
++        CloseHandle(handle);
++        return hr;
++    }
++    impl_from_ITextStream(*ppts)->unicode = !!Unicode;
++    return S_OK;
+ }
+ 
+ static void get_versionstring(VS_FIXEDFILEINFO *info, WCHAR *ver)
+--- a/dlls/wshom.ocx/shell.c
++++ b/dlls/wshom.ocx/shell.c
+@@ -418,7 +418,7 @@ static HRESULT WshExec_create(BSTR command, IWshExec **ret)
+ 
+     if (SUCCEEDED(hr))
+     {
+-        if (!CreateProcessW(NULL, command, NULL, NULL, FALSE, 0, NULL, NULL, &si, &object->info))
++        if (!CreateProcessW(NULL, command, NULL, NULL, TRUE, 0, NULL, NULL, &si, &object->info))
+             hr = HRESULT_FROM_WIN32(GetLastError());
+     }
+ 
+--- a/programs/cscript/Makefile.in
++++ b/programs/cscript/Makefile.in
+@@ -1,5 +1,6 @@
+ MODULE    = cscript.exe
+ IMPORTS   = uuid shell32 oleaut32 ole32 user32 advapi32
++DELAYIMPORTS = scrrun
+ EXTRADEFS = -DCSCRIPT_BUILD
+ PARENTSRC = ../wscript
+ 
+--- a/programs/wscript/Makefile.in
++++ b/programs/wscript/Makefile.in
+@@ -1,5 +1,6 @@
+ MODULE    = wscript.exe
+ IMPORTS   = uuid shell32 oleaut32 ole32 user32 advapi32
++DELAYIMPORTS = scrrun
+ 
+ EXTRADLLFLAGS = -mwindows -municode
+ 
+--- a/programs/wscript/host.c
++++ b/programs/wscript/host.c
+@@ -31,6 +31,8 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(wscript);
+ 
++extern HRESULT WINAPI DoOpenPipeStream(HANDLE pipe, DWORD mode, ITextStream **stream);
++
+ #define BUILDVERSION 16535
+ static const WCHAR wshVersionW[] = L"5.8";
+ 
+@@ -417,22 +419,52 @@ static HRESULT WINAPI Host_ConnectObject(IHost *iface, IDispatch *Object, BSTR P
+     return E_NOTIMPL;
+ }
+ 
++static HRESULT get_standard_stream(DWORD type, ITextStream **ppts)
++{
++    static ITextStream *streams[3];
++    unsigned int idx = STD_INPUT_HANDLE - type;
++    HANDLE handle, process = GetCurrentProcess();
++    HRESULT hres;
++
++    if(!ppts)
++        return E_POINTER;
++    *ppts = NULL;
++
++    /* Input that was read ahead belongs to the stream, so there is one of each. */
++    if(!streams[idx]) {
++        handle = GetStdHandle(type);
++        if(!handle || handle == INVALID_HANDLE_VALUE
++                || !DuplicateHandle(process, handle, process, &handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
++            return HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE);
++        hres = DoOpenPipeStream(handle, type == STD_INPUT_HANDLE ? 1 /* ForReading */ : 2 /* ForWriting */,
++                                &streams[idx]);
++        if(FAILED(hres)) {
++            CloseHandle(handle);
++            return hres;
++        }
++    }
++
++    ITextStream_AddRef(streams[idx]);
++    *ppts = streams[idx];
++    return S_OK;
++}
++
+ static HRESULT WINAPI Host_get_StdIn(IHost *iface, ITextStream **ppts)
+ {
+-    WINE_FIXME("(%p)\n", ppts);
+-    return E_NOTIMPL;
++    WINE_TRACE("(%p)\n", ppts);
++    return get_standard_stream(STD_INPUT_HANDLE, ppts);
+ }
+ 
+ static HRESULT WINAPI Host_get_StdOut(IHost *iface, ITextStream **ppts)
+ {
+-    WINE_FIXME("(%p)\n", ppts);
+-    return E_NOTIMPL;
++    WINE_TRACE("(%p)\n", ppts);
++    return get_standard_stream(STD_OUTPUT_HANDLE, ppts);
+ }
+ 
+ static HRESULT WINAPI Host_get_StdErr(IHost *iface, ITextStream **ppts)
+ {
+-    WINE_FIXME("(%p)\n", ppts);
+-    return E_NOTIMPL;
++    WINE_TRACE("(%p)\n", ppts);
++    return get_standard_stream(STD_ERROR_HANDLE, ppts);
+ }
+ 
+ static const IHostVtbl HostVtbl = {

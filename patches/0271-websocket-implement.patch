@@ -1,0 +1,1107 @@
+From: le-birnes
+Subject: [PATCH] websocket: Implement the library.
+
+The handshake headers, the framing of RFC 6455 and the queue of actions, for clients and servers. All functions only
+returned E_NOTIMPL. Lightroom's channel for external controllers is a WebSocket server on top of it: it accepted a
+connection and closed it at once. Replaces the placeholders of 0102. Extensions are not offered or accepted.
+---
+--- a/dlls/websocket/Makefile.in
++++ b/dlls/websocket/Makefile.in
+@@ -1,5 +1,5 @@
+ MODULE    = websocket.dll
++IMPORTS   = bcrypt
+ 
+ SOURCES = \
+-	notsup.c \
+ 	websocket.c
+--- a/dlls/websocket/notsup.c
++++ /dev/null
+@@ -1,50 +0,0 @@
+-/* Windows subsystems Wine does not have: fail as a machine without them does, not with an abort. */
+-
+-#include <stdarg.h>
+-#include "windef.h"
+-#include "winbase.h"
+-#include "winerror.h"
+-
+-HRESULT WINAPI aw_WebSocketBeginClientHandshake(void *a0, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7)
+-{
+-    return E_NOTIMPL;
+-}
+-
+-HRESULT WINAPI aw_WebSocketBeginServerHandshake(void *a0, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6)
+-{
+-    return E_NOTIMPL;
+-}
+-
+-void WINAPI aw_WebSocketCompleteAction(void *a0, void *a1, void *a2)
+-{
+-}
+-
+-HRESULT WINAPI aw_WebSocketCreateServerHandle(void *a0, void *a1, void *a2)
+-{
+-    return E_NOTIMPL;
+-}
+-
+-HRESULT WINAPI aw_WebSocketEndClientHandshake(void *a0, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6)
+-{
+-    return E_NOTIMPL;
+-}
+-
+-HRESULT WINAPI aw_WebSocketEndServerHandshake(void *a0)
+-{
+-    return E_NOTIMPL;
+-}
+-
+-HRESULT WINAPI aw_WebSocketGetAction(void *a0, void *a1, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7)
+-{
+-    return E_NOTIMPL;
+-}
+-
+-HRESULT WINAPI aw_WebSocketReceive(void *a0, void *a1, void *a2)
+-{
+-    return E_NOTIMPL;
+-}
+-
+-HRESULT WINAPI aw_WebSocketSend(void *a0, void *a1, void *a2, void *a3)
+-{
+-    return E_NOTIMPL;
+-}
+--- a/dlls/websocket/websocket.c
++++ b/dlls/websocket/websocket.c
+@@ -16,26 +16,909 @@
+  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+  */
+ 
++/* The WebSocket protocol component (RFC 6455): handshake headers, framing and the queue of actions. It does no
++ * network I/O of its own, the application moves the bytes as WebSocketGetAction() tells it to. */
++
++#include <stdarg.h>
++#include <stdlib.h>
++#include <stdio.h>
++#include <string.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "winerror.h"
++#include "winternl.h"
++#include "bcrypt.h"
++
+ #include "wine/debug.h"
++#include "wine/list.h"
+ 
+ #include "websocket.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(websocket);
+ 
+-HRESULT WINAPI WebSocketCreateClientHandle(const PWEB_SOCKET_PROPERTY properties, 
+-    ULONG count, WEB_SOCKET_HANDLE *handle)
++#define DEFAULT_BUFFER_SIZE 4096
++#define MIN_BUFFER_SIZE     256
++#define MAX_HEADER_SIZE     14
++#define MAX_CONTROL_SIZE    125
++
++enum opcode { OP_CONTINUATION = 0, OP_TEXT = 1, OP_BINARY = 2, OP_CLOSE = 8, OP_PING = 9, OP_PONG = 10 };
++enum state { STATE_CREATED, STATE_HANDSHAKE, STATE_OPEN, STATE_ABORTED };
++
++struct send_op
++{
++    struct list            entry;
++    WEB_SOCKET_BUFFER_TYPE type;
++    void                  *context;
++    BOOL                   internal;    /* an answer to a ping: not reported to the application */
++    BOOL                   outstanding; /* the application is busy with it */
++    ULONG                  size, sent;
++    BYTE                   data[1];
++};
++
++struct recv_op
++{
++    struct list       entry;
++    void             *context;
++    BOOL              has_buffer;
++    WEB_SOCKET_BUFFER buffer;
++};
++
++struct websocket
++{
++    CRITICAL_SECTION cs;
++    BOOL             server, no_masking, no_utf8_check;
++    enum state       state;
++    HRESULT          error;
++
++    /* handshake */
++    char                   key[32], accept[32];
++    char                  *strings[4];
++    WEB_SOCKET_HTTP_HEADER headers[6];
++
++    struct list sends, recvs;
++    BOOL        close_sent, close_received;
++    BOOL        send_fragmented;        /* the next data frame continues a message */
++
++    /* bytes from the network, not parsed yet */
++    BYTE       *net;
++    ULONG       net_size, net_start, net_len;
++    BOOL        net_outstanding;
++
++    /* the frame being read */
++    BOOL        in_frame, fin, masked;
++    enum opcode opcode;
++    enum opcode message;                /* text or binary, 0 between messages */
++    ULONGLONG   left;                   /* payload bytes still to come */
++    BYTE        mask[4];
++    ULONG       mask_pos;
++    BYTE        control[MAX_CONTROL_SIZE];
++    ULONG       control_len;
++    UINT        utf8_need, utf8_min, utf8_char;
++
++    /* what the application is being told about */
++    BOOL                   indicated;
++    BOOL                   ready;
++    WEB_SOCKET_BUFFER_TYPE ready_type;
++    WEB_SOCKET_BUFFER      ready_buffer;
++    BYTE                  *payload;
++    ULONG                  payload_size, payload_len;
++};
++
++static struct websocket *impl_from_handle( WEB_SOCKET_HANDLE handle )
++{
++    return (struct websocket *)handle;
++}
++
++static void base64( const BYTE *in, ULONG len, char *out )
++{
++    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    ULONG i;
++
++    for (i = 0; i < len; i += 3)
++    {
++        UINT v = in[i] << 16 | (i + 1 < len ? in[i + 1] << 8 : 0) | (i + 2 < len ? in[i + 2] : 0);
++        *out++ = digits[v >> 18];
++        *out++ = digits[(v >> 12) & 63];
++        *out++ = i + 1 < len ? digits[(v >> 6) & 63] : '=';
++        *out++ = i + 2 < len ? digits[v & 63] : '=';
++    }
++    *out = 0;
++}
++
++static HRESULT compute_accept( const char *key, ULONG len, char *accept )
++{
++    static const char guid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
++    BYTE hash[20], data[64 + sizeof(guid)];
++    NTSTATUS status;
++
++    if (len > 64) return E_INVALID_PROTOCOL_FORMAT;
++    memcpy( data, key, len );
++    memcpy( data + len, guid, sizeof(guid) - 1 );
++    if ((status = BCryptHash( BCRYPT_SHA1_ALG_HANDLE, NULL, 0, data, len + sizeof(guid) - 1, hash, sizeof(hash) )))
++        return HRESULT_FROM_NT( status );
++    base64( hash, sizeof(hash), accept );
++    return S_OK;
++}
++
++static const WEB_SOCKET_HTTP_HEADER *find_header( const WEB_SOCKET_HTTP_HEADER *headers, ULONG count, const char *name )
++{
++    ULONG i;
++
++    for (i = 0; i < count; i++)
++        if (headers[i].ulNameLength == strlen( name ) && !_strnicmp( headers[i].pcName, name, headers[i].ulNameLength ))
++            return &headers[i];
++    return NULL;
++}
++
++/* is token one of the comma separated values of a header? */
++static BOOL has_token( const WEB_SOCKET_HTTP_HEADER *header, const char *token )
++{
++    const char *p, *end, *stop;
++    ULONG len = strlen( token );
++
++    if (!header) return FALSE;
++    for (p = header->pcValue, end = p + header->ulValueLength; p < end; p = stop + 1)
++    {
++        const char *last;
++        for (stop = p; stop < end && *stop != ','; stop++) ;
++        while (p < stop && (*p == ' ' || *p == '\t')) p++;
++        for (last = stop; last > p && (last[-1] == ' ' || last[-1] == '\t'); last--) ;
++        if (last - p == len && !_strnicmp( p, token, len )) return TRUE;
++    }
++    return FALSE;
++}
++
++static void set_header( WEB_SOCKET_HTTP_HEADER *header, const char *name, const char *value )
++{
++    header->pcName = (char *)name;
++    header->ulNameLength = strlen( name );
++    header->pcValue = (char *)value;
++    header->ulValueLength = strlen( value );
++}
++
++static char *join( const PCSTR *list, ULONG count )
++{
++    ULONG i, len = 1;
++    char *ret;
++
++    for (i = 0; i < count; i++) len += strlen( list[i] ) + 2;
++    if (!(ret = malloc( len ))) return NULL;
++    ret[0] = 0;
++    for (i = 0; i < count; i++)
++    {
++        if (i) strcat( ret, ", " );
++        strcat( ret, list[i] );
++    }
++    return ret;
++}
++
++static HRESULT create_handle( BOOL server, const WEB_SOCKET_PROPERTY *properties, ULONG count, WEB_SOCKET_HANDLE *handle )
++{
++    struct websocket *ws;
++    ULONG i, size = DEFAULT_BUFFER_SIZE;
++
++    if (!handle || (count && !properties)) return E_INVALIDARG;
++    if (!(ws = calloc( 1, sizeof(*ws) ))) return E_OUTOFMEMORY;
++    ws->server = server;
++
++    for (i = 0; i < count; i++)
++    {
++        switch (properties[i].Type)
++        {
++        case WEB_SOCKET_RECEIVE_BUFFER_SIZE_PROPERTY_TYPE:
++            if (!properties[i].pvValue || properties[i].ulValueSize != sizeof(ULONG)) goto invalid;
++            size = *(ULONG *)properties[i].pvValue;
++            if (size < MIN_BUFFER_SIZE) goto invalid;
++            break;
++        case WEB_SOCKET_DISABLE_MASKING_PROPERTY_TYPE:
++            if (!properties[i].pvValue || properties[i].ulValueSize != sizeof(BOOL)) goto invalid;
++            ws->no_masking = *(BOOL *)properties[i].pvValue;
++            break;
++        case WEB_SOCKET_DISABLE_UTF8_VERIFICATION_PROPERTY_TYPE:
++            if (!properties[i].pvValue || properties[i].ulValueSize != sizeof(BOOL)) goto invalid;
++            ws->no_utf8_check = *(BOOL *)properties[i].pvValue;
++            break;
++        case WEB_SOCKET_SEND_BUFFER_SIZE_PROPERTY_TYPE:   /* frames are built in memory of their own size */
++        case WEB_SOCKET_ALLOCATED_MASKING_PROPERTY_TYPE:  /* a buffer to use: only an optimization */
++        case WEB_SOCKET_KEEPALIVE_INTERVAL_PROPERTY_TYPE: /* for the application's timer */
++            break;
++        default:
++            goto invalid;
++        }
++    }
++
++    ws->net_size = ws->payload_size = size;
++    ws->net = malloc( size );
++    ws->payload = malloc( size );
++    if (!ws->net || !ws->payload)
++    {
++        free( ws->net );
++        free( ws->payload );
++        free( ws );
++        return E_OUTOFMEMORY;
++    }
++    InitializeCriticalSection( &ws->cs );
++    list_init( &ws->sends );
++    list_init( &ws->recvs );
++    *handle = (WEB_SOCKET_HANDLE)ws;
++    return S_OK;
++
++invalid:
++    free( ws );
++    return E_INVALIDARG;
++}
++
++HRESULT WINAPI WebSocketCreateClientHandle( const PWEB_SOCKET_PROPERTY properties, ULONG count, WEB_SOCKET_HANDLE *handle )
++{
++    TRACE( "(%p, %lu, %p)\n", properties, count, handle );
++    return create_handle( FALSE, properties, count, handle );
++}
++
++HRESULT WINAPI WebSocketCreateServerHandle( const PWEB_SOCKET_PROPERTY properties, ULONG count, WEB_SOCKET_HANDLE *handle )
++{
++    TRACE( "(%p, %lu, %p)\n", properties, count, handle );
++    return create_handle( TRUE, properties, count, handle );
++}
++
++VOID WINAPI WebSocketAbortHandle( WEB_SOCKET_HANDLE handle )
++{
++    struct websocket *ws = impl_from_handle( handle );
++
++    TRACE( "(%p)\n", handle );
++    if (!ws) return;
++    EnterCriticalSection( &ws->cs );
++    ws->state = STATE_ABORTED;
++    LeaveCriticalSection( &ws->cs );
++}
++
++VOID WINAPI WebSocketDeleteHandle( WEB_SOCKET_HANDLE handle )
++{
++    struct websocket *ws = impl_from_handle( handle );
++    struct send_op *send, *send_next;
++    struct recv_op *recv, *recv_next;
++    int i;
++
++    TRACE( "(%p)\n", handle );
++    if (!ws) return;
++    LIST_FOR_EACH_ENTRY_SAFE( send, send_next, &ws->sends, struct send_op, entry ) free( send );
++    LIST_FOR_EACH_ENTRY_SAFE( recv, recv_next, &ws->recvs, struct recv_op, entry ) free( recv );
++    for (i = 0; i < ARRAY_SIZE(ws->strings); i++) free( ws->strings[i] );
++    DeleteCriticalSection( &ws->cs );
++    free( ws->net );
++    free( ws->payload );
++    free( ws );
++}
++
++HRESULT WINAPI WebSocketBeginClientHandshake( WEB_SOCKET_HANDLE handle, PCSTR *protocols, ULONG protocol_count,
++        PCSTR *extensions, ULONG extension_count, const PWEB_SOCKET_HTTP_HEADER initial, ULONG initial_count,
++        PWEB_SOCKET_HTTP_HEADER *headers, ULONG *count )
++{
++    struct websocket *ws = impl_from_handle( handle );
++    BYTE random[16];
++    ULONG n = 0;
++
++    TRACE( "(%p, %p, %lu, %p, %lu, %p, %lu, %p, %p)\n", handle, protocols, protocol_count, extensions, extension_count,
++           initial, initial_count, headers, count );
++
++    if (!ws || !headers || !count || (protocol_count && !protocols) || (extension_count && !extensions)) return E_INVALIDARG;
++    if (ws->server || ws->state != STATE_CREATED) return E_INVALID_PROTOCOL_OPERATION;
++
++    if (BCryptGenRandom( NULL, random, sizeof(random), BCRYPT_USE_SYSTEM_PREFERRED_RNG )) return E_FAIL;
++    base64( random, sizeof(random), ws->key );
++
++    set_header( &ws->headers[n++], "Connection", "Upgrade" );
++    set_header( &ws->headers[n++], "Upgrade", "websocket" );
++    set_header( &ws->headers[n++], "Sec-WebSocket-Version", "13" );
++    set_header( &ws->headers[n++], "Sec-WebSocket-Key", ws->key );
++    if (protocol_count)
++    {
++        if (!(ws->strings[0] = join( protocols, protocol_count ))) return E_OUTOFMEMORY;
++        if (!(ws->strings[2] = malloc( strlen( ws->strings[0] ) + 1 ))) return E_OUTOFMEMORY;
++        strcpy( ws->strings[2], ws->strings[0] );
++        set_header( &ws->headers[n++], "Sec-WebSocket-Protocol", ws->strings[0] );
++    }
++    if (extension_count)
++    {
++        if (!(ws->strings[1] = join( extensions, extension_count ))) return E_OUTOFMEMORY;
++        set_header( &ws->headers[n++], "Sec-WebSocket-Extensions", ws->strings[1] );
++    }
++    ws->state = STATE_HANDSHAKE;
++    *headers = ws->headers;
++    *count = n;
++    return S_OK;
++}
++
++HRESULT WINAPI WebSocketEndClientHandshake( WEB_SOCKET_HANDLE handle, const PWEB_SOCKET_HTTP_HEADER response, ULONG count,
++        ULONG *selected_extensions, ULONG *extension_count, ULONG *selected_protocol )
++{
++    struct websocket *ws = impl_from_handle( handle );
++    const WEB_SOCKET_HTTP_HEADER *header;
++    char accept[32];
++    HRESULT hr;
++
++    TRACE( "(%p, %p, %lu, %p, %p, %p)\n", handle, response, count, selected_extensions, extension_count, selected_protocol );
++
++    if (!ws || !response) return E_INVALIDARG;
++    if (ws->server || ws->state != STATE_HANDSHAKE) return E_INVALID_PROTOCOL_OPERATION;
++
++    if (!has_token( find_header( response, count, "Upgrade" ), "websocket" )) return E_INVALID_PROTOCOL_FORMAT;
++    if (!has_token( find_header( response, count, "Connection" ), "Upgrade" )) return E_INVALID_PROTOCOL_FORMAT;
++    if (FAILED(hr = compute_accept( ws->key, strlen( ws->key ), accept ))) return hr;
++    if (!(header = find_header( response, count, "Sec-WebSocket-Accept" )) || header->ulValueLength != strlen( accept ) ||
++        memcmp( header->pcValue, accept, header->ulValueLength ))
++        return E_INVALID_PROTOCOL_FORMAT;
++
++    if (selected_protocol) *selected_protocol = 0;
++    if ((header = find_header( response, count, "Sec-WebSocket-Protocol" )))
++    {
++        char *p = ws->strings[2];
++        ULONG i;
++
++        for (i = 0; p; i++)
++        {
++            char *next = strstr( p, ", " );
++            ULONG len = next ? next - p : strlen( p );
++            if (len == header->ulValueLength && !_strnicmp( p, header->pcValue, len )) break;
++            p = next ? next + 2 : NULL;
++        }
++        if (!p) return E_SUBPROTOCOL_NOT_SUPPORTED;
++        if (selected_protocol) *selected_protocol = i;
++    }
++    if (extension_count) *extension_count = 0;
++    if (find_header( response, count, "Sec-WebSocket-Extensions" ))
++    {
++        FIXME( "extensions are not supported\n" );
++        return E_PROTOCOL_EXTENSIONS_NOT_SUPPORTED;
++    }
++    ws->state = STATE_OPEN;
++    return S_OK;
++}
++
++HRESULT WINAPI WebSocketBeginServerHandshake( WEB_SOCKET_HANDLE handle, PCSTR protocol, PCSTR *extensions, ULONG extension_count,
++        const PWEB_SOCKET_HTTP_HEADER request, ULONG request_count, PWEB_SOCKET_HTTP_HEADER *headers, ULONG *count )
++{
++    struct websocket *ws = impl_from_handle( handle );
++    const WEB_SOCKET_HTTP_HEADER *key;
++    ULONG n = 0;
++    HRESULT hr;
++
++    TRACE( "(%p, %s, %p, %lu, %p, %lu, %p, %p)\n", handle, debugstr_a(protocol), extensions, extension_count,
++           request, request_count, headers, count );
++
++    if (!ws || !request || !headers || !count || (extension_count && !extensions)) return E_INVALIDARG;
++    if (!ws->server || ws->state != STATE_CREATED) return E_INVALID_PROTOCOL_OPERATION;
++
++    if (!has_token( find_header( request, request_count, "Upgrade" ), "websocket" )) return E_INVALID_PROTOCOL_FORMAT;
++    if (!has_token( find_header( request, request_count, "Connection" ), "Upgrade" )) return E_INVALID_PROTOCOL_FORMAT;
++    if (!has_token( find_header( request, request_count, "Sec-WebSocket-Version" ), "13" )) return E_PROTOCOL_VERSION_NOT_SUPPORTED;
++    if (!(key = find_header( request, request_count, "Sec-WebSocket-Key" ))) return E_INVALID_PROTOCOL_FORMAT;
++    if (protocol && !has_token( find_header( request, request_count, "Sec-WebSocket-Protocol" ), protocol ))
++        return E_SUBPROTOCOL_NOT_SUPPORTED;
++    if (extension_count)
++    {
++        FIXME( "extensions are not supported\n" );
++        return E_PROTOCOL_EXTENSIONS_NOT_SUPPORTED;
++    }
++    if (FAILED(hr = compute_accept( key->pcValue, key->ulValueLength, ws->accept ))) return hr;
++
++    set_header( &ws->headers[n++], "Upgrade", "websocket" );
++    set_header( &ws->headers[n++], "Connection", "Upgrade" );
++    set_header( &ws->headers[n++], "Sec-WebSocket-Accept", ws->accept );
++    if (protocol)
++    {
++        if (!(ws->strings[0] = join( &protocol, 1 ))) return E_OUTOFMEMORY;
++        set_header( &ws->headers[n++], "Sec-WebSocket-Protocol", ws->strings[0] );
++    }
++    ws->state = STATE_HANDSHAKE;
++    *headers = ws->headers;
++    *count = n;
++    return S_OK;
++}
++
++HRESULT WINAPI WebSocketEndServerHandshake( WEB_SOCKET_HANDLE handle )
++{
++    struct websocket *ws = impl_from_handle( handle );
++
++    TRACE( "(%p)\n", handle );
++    if (!ws) return E_INVALIDARG;
++    if (!ws->server || ws->state != STATE_HANDSHAKE) return E_INVALID_PROTOCOL_OPERATION;
++    ws->state = STATE_OPEN;
++    return S_OK;
++}
++
++static HRESULT queue_frame( struct websocket *ws, WEB_SOCKET_BUFFER_TYPE type, enum opcode opcode, BOOL fin,
++                            const BYTE *prefix, ULONG prefix_len, const BYTE *data, ULONG len, void *context, BOOL internal )
++{
++    BOOL masked = !ws->server;
++    ULONG total = prefix_len + len, i;
++    struct send_op *op, *other;
++    BYTE *p, mask[4] = {0};
++
++    if (!(op = malloc( offsetof(struct send_op, data[MAX_HEADER_SIZE + total]) ))) return E_OUTOFMEMORY;
++    op->type = type;
++    op->context = context;
++    op->internal = internal;
++    op->outstanding = FALSE;
++    op->sent = 0;
++
++    p = op->data;
++    *p++ = (fin ? 0x80 : 0) | opcode;
++    if (total < 126) *p++ = total | (masked ? 0x80 : 0);
++    else if (total < 65536)
++    {
++        *p++ = 126 | (masked ? 0x80 : 0);
++        *p++ = total >> 8;
++        *p++ = total;
++    }
++    else
++    {
++        *p++ = 127 | (masked ? 0x80 : 0);
++        for (i = 0; i < 4; i++) *p++ = 0;
++        for (i = 0; i < 4; i++) *p++ = total >> (24 - 8 * i);
++    }
++    if (masked)
++    {
++        if (!ws->no_masking) BCryptGenRandom( NULL, mask, sizeof(mask), BCRYPT_USE_SYSTEM_PREFERRED_RNG );
++        memcpy( p, mask, 4 );
++        p += 4;
++    }
++    if (prefix_len) memcpy( p, prefix, prefix_len );
++    if (len) memcpy( p + prefix_len, data, len );
++    if (masked) for (i = 0; i < total; i++) p[i] ^= mask[i & 3];
++    op->size = p + total - op->data;
++
++    if (internal)   /* control frames may go between the frames of a message: before those that did not start yet */
++    {
++        LIST_FOR_EACH_ENTRY( other, &ws->sends, struct send_op, entry )
++        {
++            if (other->internal || other->outstanding || other->sent) continue;
++            list_add_before( &other->entry, &op->entry );
++            return S_OK;
++        }
++    }
++    list_add_tail( &ws->sends, &op->entry );
++    return S_OK;
++}
++
++HRESULT WINAPI WebSocketSend( WEB_SOCKET_HANDLE handle, WEB_SOCKET_BUFFER_TYPE type, WEB_SOCKET_BUFFER *buffer, PVOID context )
++{
++    struct websocket *ws = impl_from_handle( handle );
++    const BYTE *data = buffer ? buffer->Data.pbBuffer : NULL;
++    ULONG len = buffer ? buffer->Data.ulBufferLength : 0;
++    enum opcode opcode;
++    HRESULT hr;
++
++    TRACE( "(%p, %#x, %p, %p)\n", handle, type, buffer, context );
++
++    if (!ws || (len && !data)) return E_INVALIDARG;
++    EnterCriticalSection( &ws->cs );
++    if (ws->state != STATE_OPEN || ws->close_sent) hr = E_INVALID_PROTOCOL_OPERATION;
++    else switch (type)
++    {
++    case WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE:
++    case WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE:
++    case WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE:
++    case WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE:
++    {
++        BOOL fin = type == WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE || type == WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
++
++        opcode = type == WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE || type == WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE ? OP_TEXT : OP_BINARY;
++        if (ws->send_fragmented) opcode = OP_CONTINUATION;
++        if (SUCCEEDED(hr = queue_frame( ws, type, opcode, fin, NULL, 0, data, len, context, FALSE )))
++            ws->send_fragmented = !fin;
++        break;
++    }
++    case WEB_SOCKET_CLOSE_BUFFER_TYPE:
++    {
++        BYTE status[2];
++        ULONG status_len = 0;
++
++        if (buffer && buffer->CloseStatus.usStatus != WEB_SOCKET_EMPTY_CLOSE_STATUS)
++        {
++            status[0] = buffer->CloseStatus.usStatus >> 8;
++            status[1] = buffer->CloseStatus.usStatus;
++            status_len = 2;
++        }
++        if (len > WEB_SOCKET_MAX_CLOSE_REASON_LENGTH || (len && !status_len)) hr = E_INVALIDARG;
++        else if (SUCCEEDED(hr = queue_frame( ws, type, OP_CLOSE, TRUE, status, status_len, data, len, context, FALSE )))
++            ws->close_sent = TRUE;
++        break;
++    }
++    case WEB_SOCKET_PING_PONG_BUFFER_TYPE:
++    case WEB_SOCKET_UNSOLICITED_PONG_BUFFER_TYPE:
++        if (len > MAX_CONTROL_SIZE) hr = E_INVALIDARG;
++        else hr = queue_frame( ws, type, type == WEB_SOCKET_PING_PONG_BUFFER_TYPE ? OP_PING : OP_PONG, TRUE,
++                               NULL, 0, data, len, context, FALSE );
++        break;
++    default:
++        hr = E_INVALIDARG;
++    }
++    LeaveCriticalSection( &ws->cs );
++    return hr;
++}
++
++HRESULT WINAPI WebSocketReceive( WEB_SOCKET_HANDLE handle, WEB_SOCKET_BUFFER *buffer, PVOID context )
++{
++    struct websocket *ws = impl_from_handle( handle );
++    struct recv_op *op;
++    HRESULT hr = S_OK;
++
++    TRACE( "(%p, %p, %p)\n", handle, buffer, context );
++
++    if (!ws || (buffer && (!buffer->Data.pbBuffer || !buffer->Data.ulBufferLength))) return E_INVALIDARG;
++    if (!(op = calloc( 1, sizeof(*op) ))) return E_OUTOFMEMORY;
++    op->context = context;
++    if ((op->has_buffer = !!buffer)) op->buffer = *buffer;
++
++    EnterCriticalSection( &ws->cs );
++    if (ws->state != STATE_OPEN || ws->close_received) hr = E_INVALID_PROTOCOL_OPERATION;
++    else list_add_tail( &ws->recvs, &op->entry );
++    LeaveCriticalSection( &ws->cs );
++    if (FAILED(hr)) free( op );
++    return hr;
++}
++
++/* checks the next bytes of a text message, a character may be cut between two calls */
++static BOOL check_utf8( struct websocket *ws, const BYTE *p, ULONG len )
+ {
+-    FIXME("(%p, %ld, %p): stub\n", properties, count, handle);
++    for (; len; p++, len--)
++    {
++        if (ws->utf8_need)
++        {
++            if ((*p & 0xc0) != 0x80) return FALSE;
++            ws->utf8_char = ws->utf8_char << 6 | (*p & 0x3f);
++            if (--ws->utf8_need) continue;
++            if (ws->utf8_char < ws->utf8_min || ws->utf8_char > 0x10ffff ||
++                (ws->utf8_char >= 0xd800 && ws->utf8_char < 0xe000)) return FALSE;
++        }
++        else if (*p < 0x80) continue;
++        else if ((*p & 0xe0) == 0xc0) { ws->utf8_need = 1; ws->utf8_min = 0x80; ws->utf8_char = *p & 0x1f; }
++        else if ((*p & 0xf0) == 0xe0) { ws->utf8_need = 2; ws->utf8_min = 0x800; ws->utf8_char = *p & 0x0f; }
++        else if ((*p & 0xf8) == 0xf0) { ws->utf8_need = 3; ws->utf8_min = 0x10000; ws->utf8_char = *p & 0x07; }
++        else return FALSE;
++    }
++    return TRUE;
++}
++
++static ULONG take( struct websocket *ws, BYTE *dst, ULONG max )
++{
++    ULONG i, len = min( min( (ULONGLONG)max, ws->left ), ws->net_len );
++    const BYTE *src = ws->net + ws->net_start;
++
++    if (ws->masked) for (i = 0; i < len; i++) dst[i] = src[i] ^ ws->mask[ws->mask_pos++ & 3];
++    else memcpy( dst, src, len );
++    ws->net_start += len;
++    ws->net_len -= len;
++    ws->left -= len;
++    return len;
++}
++
++/* reads a frame's header; S_FALSE: more bytes are needed */
++static HRESULT parse_header( struct websocket *ws )
++{
++    const BYTE *p = ws->net + ws->net_start;
++    ULONG size = 2, i;
++    ULONGLONG len;
++    BOOL masked;
++
++    if (ws->net_len < 2) return S_FALSE;
++    masked = p[1] >> 7;
++    len = p[1] & 0x7f;
++    if (len == 126) size += 2;
++    else if (len == 127) size += 8;
++    if (masked) size += 4;
++    if (ws->net_len < size) return S_FALSE;
++
++    if (p[0] & 0x70) return E_INVALID_PROTOCOL_FORMAT;    /* bits of extensions, none was agreed on */
++    if (masked != ws->server) return E_INVALID_PROTOCOL_FORMAT;
++    if (len == 126) len = p[2] << 8 | p[3];
++    else if (len == 127)
++    {
++        if (p[2] & 0x80) return E_INVALID_PROTOCOL_FORMAT;
++        for (len = 0, i = 0; i < 8; i++) len = len << 8 | p[2 + i];
++    }
++
++    ws->fin = p[0] >> 7;
++    ws->opcode = p[0] & 0x0f;
++    switch (ws->opcode)
++    {
++    case OP_CONTINUATION:
++        if (!ws->message) return E_INVALID_PROTOCOL_FORMAT;
++        break;
++    case OP_TEXT:
++    case OP_BINARY:
++        if (ws->message) return E_INVALID_PROTOCOL_FORMAT;
++        ws->message = ws->opcode;
++        ws->utf8_need = 0;
++        break;
++    case OP_CLOSE:
++    case OP_PING:
++    case OP_PONG:
++        if (!ws->fin || len > MAX_CONTROL_SIZE) return E_INVALID_PROTOCOL_FORMAT;
++        ws->control_len = 0;
++        break;
++    default:
++        return E_INVALID_PROTOCOL_FORMAT;
++    }
++    if ((ws->masked = masked)) memcpy( ws->mask, p + size - 4, 4 );
++    ws->mask_pos = 0;
++    ws->left = len;
++    ws->in_frame = TRUE;
++    ws->net_start += size;
++    ws->net_len -= size;
++    return S_OK;
++}
++
++/* parses what arrived until there is something to tell the application; S_FALSE: more bytes are needed */
++static HRESULT parse( struct websocket *ws, struct recv_op *op )
++{
++    BYTE *dst = op->has_buffer ? op->buffer.Data.pbBuffer : ws->payload;
++    ULONG max = op->has_buffer ? op->buffer.Data.ulBufferLength : ws->payload_size, len;
++    HRESULT hr;
++
++    for (;;)
++    {
++        if (!ws->in_frame && (hr = parse_header( ws )) != S_OK) return hr;
++
++        if (ws->opcode >= OP_CLOSE)
++        {
++            ws->control_len += take( ws, ws->control + ws->control_len, MAX_CONTROL_SIZE - ws->control_len );
++            if (ws->left) return S_FALSE;
++            ws->in_frame = FALSE;
++            if (ws->opcode == OP_PING)
++            {
++                if (!ws->close_sent && FAILED(hr = queue_frame( ws, WEB_SOCKET_PING_PONG_BUFFER_TYPE, OP_PONG, TRUE, NULL, 0,
++                                                                ws->control, ws->control_len, NULL, TRUE ))) return hr;
++                continue;
++            }
++            if (ws->opcode == OP_PONG) continue;
++
++            if (ws->control_len == 1) return E_INVALID_PROTOCOL_FORMAT;
++            ws->close_received = TRUE;
++            ws->ready_type = WEB_SOCKET_CLOSE_BUFFER_TYPE;
++            ws->ready_buffer.CloseStatus.pbReason = ws->control_len > 2 ? ws->control + 2 : NULL;
++            ws->ready_buffer.CloseStatus.ulReasonLength = ws->control_len > 2 ? ws->control_len - 2 : 0;
++            ws->ready_buffer.CloseStatus.usStatus = ws->control_len ? ws->control[0] << 8 | ws->control[1]
++                                                                    : WEB_SOCKET_EMPTY_CLOSE_STATUS;
++            ws->ready = TRUE;
++            return S_OK;
++        }
++
++        len = take( ws, dst + ws->payload_len, max - ws->payload_len );
++        if (ws->message == OP_TEXT && !ws->no_utf8_check && !check_utf8( ws, dst + ws->payload_len, len ))
++            return E_INVALID_PROTOCOL_FORMAT;
++        ws->payload_len += len;
++
++        if (ws->left && ws->payload_len < max) return S_FALSE;
++        /* the frame is complete, or the buffer is full: the rest comes as another fragment */
++        ws->ready_buffer.Data.pbBuffer = dst;
++        ws->ready_buffer.Data.ulBufferLength = ws->payload_len;
++        if (!ws->left && ws->fin)
++        {
++            if (ws->message == OP_TEXT && !ws->no_utf8_check && ws->utf8_need) return E_INVALID_PROTOCOL_FORMAT;
++            ws->ready_type = ws->message == OP_TEXT ? WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE : WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
++            ws->message = 0;
++        }
++        else ws->ready_type = ws->message == OP_TEXT ? WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE : WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE;
++        if (!ws->left) ws->in_frame = FALSE;
++        ws->ready = TRUE;
++        return S_OK;
++    }
++}
++
++/* Action contexts: a send_op for the send queue, the recv_op for a completed receive, the handle for a network read. */
++
++HRESULT WINAPI WebSocketGetAction( WEB_SOCKET_HANDLE handle, WEB_SOCKET_ACTION_QUEUE queue, WEB_SOCKET_BUFFER *buffers,
++        ULONG *count, WEB_SOCKET_ACTION *action, WEB_SOCKET_BUFFER_TYPE *type, PVOID *app_context, PVOID *action_context )
++{
++    struct websocket *ws = impl_from_handle( handle );
++    HRESULT hr = S_OK;
++
++    TRACE( "(%p, %#x, %p, %p, %p, %p, %p, %p)\n", handle, queue, buffers, count, action, type, app_context, action_context );
++
++    if (!ws || !buffers || !count || !*count || !action || !type || !action_context) return E_INVALIDARG;
++    if (!(queue & WEB_SOCKET_ALL_ACTION_QUEUE)) return E_INVALIDARG;
++
++    EnterCriticalSection( &ws->cs );
++    *action = WEB_SOCKET_NO_ACTION;
++    *action_context = NULL;
++    if (app_context) *app_context = NULL;
++
++    if (ws->state == STATE_ABORTED)    /* hand the pending operations back */
++    {
++        struct list *head;
++
++        if ((queue & WEB_SOCKET_SEND_ACTION_QUEUE) && (head = list_head( &ws->sends )))
++        {
++            struct send_op *op = LIST_ENTRY( head, struct send_op, entry );
++            if (!op->outstanding)
++            {
++                op->sent = op->size;
++                op->outstanding = TRUE;
++                *action = WEB_SOCKET_INDICATE_SEND_COMPLETE_ACTION;
++                *type = op->type;
++                *count = 0;
++                if (app_context) *app_context = op->context;
++                *action_context = op;
++                goto done;
++            }
++        }
++        if ((queue & WEB_SOCKET_RECEIVE_ACTION_QUEUE) && !ws->indicated && (head = list_head( &ws->recvs )))
++        {
++            struct recv_op *op = LIST_ENTRY( head, struct recv_op, entry );
++            ws->indicated = TRUE;
++            *action = WEB_SOCKET_INDICATE_RECEIVE_COMPLETE_ACTION;
++            *type = WEB_SOCKET_CLOSE_BUFFER_TYPE;
++            *count = 0;
++            if (app_context) *app_context = op->context;
++            *action_context = op;
++            goto done;
++        }
++        *count = 0;
++        goto done;
++    }
++    if (ws->state != STATE_OPEN)
++    {
++        hr = E_INVALID_PROTOCOL_OPERATION;
++        goto done;
++    }
+ 
+-    return E_NOTIMPL;
++    /* what arrived may ask for an answer, so it is looked at first */
++    if (!ws->ready && !ws->indicated && !ws->net_outstanding && !ws->error && !list_empty( &ws->recvs ))
++    {
++        hr = parse( ws, LIST_ENTRY( list_head( &ws->recvs ), struct recv_op, entry ) );
++        if (FAILED(hr))
++        {
++            WARN( "protocol error %#lx\n", hr );
++            ws->error = hr;
++        }
++        hr = S_OK;
++    }
++
++    if ((queue & WEB_SOCKET_SEND_ACTION_QUEUE) && !list_empty( &ws->sends ))
++    {
++        struct send_op *op = LIST_ENTRY( list_head( &ws->sends ), struct send_op, entry );
++
++        if (!op->outstanding)
++        {
++            op->outstanding = TRUE;
++            *type = op->type;
++            if (app_context) *app_context = op->internal ? NULL : op->context;
++            *action_context = op;
++            if (op->sent < op->size)
++            {
++                *action = WEB_SOCKET_SEND_TO_NETWORK_ACTION;
++                buffers[0].Data.pbBuffer = op->data + op->sent;
++                buffers[0].Data.ulBufferLength = op->size - op->sent;
++                *count = 1;
++            }
++            else
++            {
++                *action = WEB_SOCKET_INDICATE_SEND_COMPLETE_ACTION;
++                *count = 0;
++            }
++            goto done;
++        }
++    }
++
++    if ((queue & WEB_SOCKET_RECEIVE_ACTION_QUEUE) && !ws->indicated && !list_empty( &ws->recvs ))
++    {
++        struct recv_op *op = LIST_ENTRY( list_head( &ws->recvs ), struct recv_op, entry );
++
++        if (ws->ready)
++        {
++            ws->indicated = TRUE;
++            *action = WEB_SOCKET_INDICATE_RECEIVE_COMPLETE_ACTION;
++            *type = ws->ready_type;
++            buffers[0] = ws->ready_buffer;
++            *count = 1;
++            if (app_context) *app_context = op->context;
++            *action_context = op;
++            goto done;
++        }
++        if (ws->error)
++        {
++            hr = ws->error;
++            goto done;
++        }
++        if (!ws->net_outstanding)
++        {
++            if (ws->net_start)
++            {
++                memmove( ws->net, ws->net + ws->net_start, ws->net_len );
++                ws->net_start = 0;
++            }
++            ws->net_outstanding = TRUE;
++            *action = WEB_SOCKET_RECEIVE_FROM_NETWORK_ACTION;
++            *type = WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
++            buffers[0].Data.pbBuffer = ws->net + ws->net_len;
++            buffers[0].Data.ulBufferLength = ws->net_size - ws->net_len;
++            *count = 1;
++            if (app_context) *app_context = op->context;
++            *action_context = ws;
++            goto done;
++        }
++    }
++    *count = 0;
++
++done:
++    LeaveCriticalSection( &ws->cs );
++    TRACE( "returning %#lx, action %u, type %#x, count %lu\n", hr, *action, *action ? *type : 0, *count );
++    return hr;
+ }
+ 
+-VOID WINAPI WebSocketAbortHandle(WEB_SOCKET_HANDLE handle)
++VOID WINAPI WebSocketCompleteAction( WEB_SOCKET_HANDLE handle, PVOID context, ULONG transferred )
+ {
+-    FIXME("(%p): stub\n", handle);
++    struct websocket *ws = impl_from_handle( handle );
++    struct send_op *send;
++    struct recv_op *recv;
++
++    TRACE( "(%p, %p, %lu)\n", handle, context, transferred );
++
++    if (!ws || !context) return;
++    EnterCriticalSection( &ws->cs );
++    if (context == ws)
++    {
++        if (ws->net_outstanding)
++        {
++            ws->net_len += min( transferred, ws->net_size - ws->net_len );
++            ws->net_outstanding = FALSE;
++        }
++        goto done;
++    }
++    LIST_FOR_EACH_ENTRY( send, &ws->sends, struct send_op, entry )
++    {
++        if (send != context || !send->outstanding) continue;
++        send->outstanding = FALSE;
++        if (send->sent == send->size || ((send->sent += min( transferred, send->size - send->sent )) == send->size && send->internal))
++        {
++            list_remove( &send->entry );
++            free( send );
++        }
++        goto done;
++    }
++    LIST_FOR_EACH_ENTRY( recv, &ws->recvs, struct recv_op, entry )
++    {
++        if (recv != context || !ws->indicated) continue;
++        ws->indicated = ws->ready = FALSE;
++        ws->payload_len = 0;
++        list_remove( &recv->entry );
++        free( recv );
++        break;
++    }
++done:
++    LeaveCriticalSection( &ws->cs );
+ }
+ 
+-VOID WINAPI WebSocketDeleteHandle(WEB_SOCKET_HANDLE handle)
++HRESULT WINAPI WebSocketGetGlobalProperty( WEB_SOCKET_PROPERTY_TYPE type, PVOID value, ULONG *size )
+ {
+-    FIXME("(%p): stub\n", handle);
++    static const char versions[] = "13";
++
++    TRACE( "(%u, %p, %p)\n", type, value, size );
++
++    if (!size) return E_INVALIDARG;
++    switch (type)
++    {
++    case WEB_SOCKET_SUPPORTED_VERSIONS_PROPERTY_TYPE:
++        if (!value || *size < sizeof(versions))
++        {
++            *size = sizeof(versions);
++            return HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER );
++        }
++        memcpy( value, versions, sizeof(versions) );
++        *size = sizeof(versions);
++        return S_OK;
++    case WEB_SOCKET_KEEPALIVE_INTERVAL_PROPERTY_TYPE:
++        if (!value || *size < sizeof(ULONG))
++        {
++            *size = sizeof(ULONG);
++            return HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER );
++        }
++        *(ULONG *)value = 30000;
++        *size = sizeof(ULONG);
++        return S_OK;
++    default:
++        return E_INVALIDARG;
++    }
+ }
+--- a/dlls/websocket/websocket.spec
++++ b/dlls/websocket/websocket.spec
+@@ -1,13 +1,13 @@
+-@ stdcall WebSocketAbortHandle(long)
+-@ stdcall WebSocketBeginClientHandshake(ptr ptr ptr ptr ptr ptr ptr ptr) aw_WebSocketBeginClientHandshake
+-@ stdcall WebSocketBeginServerHandshake(ptr ptr ptr ptr ptr ptr ptr) aw_WebSocketBeginServerHandshake
+-@ stdcall WebSocketCompleteAction(ptr ptr ptr) aw_WebSocketCompleteAction
++@ stdcall WebSocketAbortHandle(ptr)
++@ stdcall WebSocketBeginClientHandshake(ptr ptr long ptr long ptr long ptr ptr)
++@ stdcall WebSocketBeginServerHandshake(ptr str ptr long ptr long ptr ptr)
++@ stdcall WebSocketCompleteAction(ptr ptr long)
+ @ stdcall WebSocketCreateClientHandle(ptr long ptr)
+-@ stdcall WebSocketCreateServerHandle(ptr ptr ptr) aw_WebSocketCreateServerHandle
+-@ stdcall WebSocketDeleteHandle(long)
+-@ stdcall WebSocketEndClientHandshake(ptr ptr ptr ptr ptr ptr ptr) aw_WebSocketEndClientHandshake
+-@ stdcall WebSocketEndServerHandshake(ptr) aw_WebSocketEndServerHandshake
+-@ stdcall WebSocketGetAction(ptr ptr ptr ptr ptr ptr ptr ptr) aw_WebSocketGetAction
+-@ stub WebSocketGetGlobalProperty
+-@ stdcall WebSocketReceive(ptr ptr ptr) aw_WebSocketReceive
+-@ stdcall WebSocketSend(ptr ptr ptr ptr) aw_WebSocketSend
++@ stdcall WebSocketCreateServerHandle(ptr long ptr)
++@ stdcall WebSocketDeleteHandle(ptr)
++@ stdcall WebSocketEndClientHandshake(ptr ptr long ptr ptr ptr)
++@ stdcall WebSocketEndServerHandshake(ptr)
++@ stdcall WebSocketGetAction(ptr long ptr ptr ptr ptr ptr ptr)
++@ stdcall WebSocketGetGlobalProperty(long ptr ptr)
++@ stdcall WebSocketReceive(ptr ptr ptr)
++@ stdcall WebSocketSend(ptr long ptr ptr)
+--- a/include/websocket.h
++++ b/include/websocket.h
+@@ -43,9 +43,87 @@
+     ULONG                    ulValueSize;
+ } WEB_SOCKET_PROPERTY, *PWEB_SOCKET_PROPERTY;
+ 
++typedef enum _WEB_SOCKET_ACTION_QUEUE
++{
++    WEB_SOCKET_SEND_ACTION_QUEUE    = 0x1,
++    WEB_SOCKET_RECEIVE_ACTION_QUEUE = 0x2,
++    WEB_SOCKET_ALL_ACTION_QUEUE     = WEB_SOCKET_SEND_ACTION_QUEUE | WEB_SOCKET_RECEIVE_ACTION_QUEUE,
++} WEB_SOCKET_ACTION_QUEUE;
++
++typedef enum _WEB_SOCKET_BUFFER_TYPE
++{
++    WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE     = 0x80000000,
++    WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE    = 0x80000001,
++    WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE   = 0x80000002,
++    WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE  = 0x80000003,
++    WEB_SOCKET_CLOSE_BUFFER_TYPE            = 0x80000004,
++    WEB_SOCKET_PING_PONG_BUFFER_TYPE        = 0x80000005,
++    WEB_SOCKET_UNSOLICITED_PONG_BUFFER_TYPE = 0x80000006,
++} WEB_SOCKET_BUFFER_TYPE;
++
++typedef enum _WEB_SOCKET_ACTION
++{
++    WEB_SOCKET_NO_ACTION                        = 0,
++    WEB_SOCKET_SEND_TO_NETWORK_ACTION           = 1,
++    WEB_SOCKET_INDICATE_SEND_COMPLETE_ACTION    = 2,
++    WEB_SOCKET_RECEIVE_FROM_NETWORK_ACTION      = 3,
++    WEB_SOCKET_INDICATE_RECEIVE_COMPLETE_ACTION = 4,
++} WEB_SOCKET_ACTION;
++
++typedef enum _WEB_SOCKET_CLOSE_STATUS
++{
++    WEB_SOCKET_SUCCESS_CLOSE_STATUS                = 1000,
++    WEB_SOCKET_ENDPOINT_UNAVAILABLE_CLOSE_STATUS   = 1001,
++    WEB_SOCKET_PROTOCOL_ERROR_CLOSE_STATUS         = 1002,
++    WEB_SOCKET_INVALID_DATA_TYPE_CLOSE_STATUS      = 1003,
++    WEB_SOCKET_EMPTY_CLOSE_STATUS                  = 1005,
++    WEB_SOCKET_ABORTED_CLOSE_STATUS                = 1006,
++    WEB_SOCKET_INVALID_PAYLOAD_CLOSE_STATUS        = 1007,
++    WEB_SOCKET_POLICY_VIOLATION_CLOSE_STATUS       = 1008,
++    WEB_SOCKET_MESSAGE_TOO_BIG_CLOSE_STATUS        = 1009,
++    WEB_SOCKET_UNSUPPORTED_EXTENSIONS_CLOSE_STATUS = 1010,
++    WEB_SOCKET_SERVER_ERROR_CLOSE_STATUS           = 1011,
++    WEB_SOCKET_SECURE_HANDSHAKE_ERROR_CLOSE_STATUS = 1015,
++} WEB_SOCKET_CLOSE_STATUS;
++
++#define WEB_SOCKET_MAX_CLOSE_REASON_LENGTH 123
++
++typedef struct _WEB_SOCKET_HTTP_HEADER
++{
++    PCHAR pcName;
++    ULONG ulNameLength;
++    PCHAR pcValue;
++    ULONG ulValueLength;
++} WEB_SOCKET_HTTP_HEADER, *PWEB_SOCKET_HTTP_HEADER;
++
++typedef union _WEB_SOCKET_BUFFER
++{
++    struct
++    {
++        PBYTE pbBuffer;
++        ULONG ulBufferLength;
++    } Data;
++    struct
++    {
++        PBYTE  pbReason;
++        ULONG  ulReasonLength;
++        USHORT usStatus;
++    } CloseStatus;
++} WEB_SOCKET_BUFFER, *PWEB_SOCKET_BUFFER;
++
+ VOID WINAPI WebSocketAbortHandle(WEB_SOCKET_HANDLE);
+ HRESULT WINAPI WebSocketCreateClientHandle(const PWEB_SOCKET_PROPERTY, ULONG, WEB_SOCKET_HANDLE*);
++HRESULT WINAPI WebSocketBeginClientHandshake(WEB_SOCKET_HANDLE, PCSTR*, ULONG, PCSTR*, ULONG, const PWEB_SOCKET_HTTP_HEADER, ULONG, PWEB_SOCKET_HTTP_HEADER*, ULONG*);
++HRESULT WINAPI WebSocketBeginServerHandshake(WEB_SOCKET_HANDLE, PCSTR, PCSTR*, ULONG, const PWEB_SOCKET_HTTP_HEADER, ULONG, PWEB_SOCKET_HTTP_HEADER*, ULONG*);
++VOID WINAPI WebSocketCompleteAction(WEB_SOCKET_HANDLE, PVOID, ULONG);
++HRESULT WINAPI WebSocketCreateServerHandle(const PWEB_SOCKET_PROPERTY, ULONG, WEB_SOCKET_HANDLE*);
+ VOID WINAPI WebSocketDeleteHandle(WEB_SOCKET_HANDLE);
++HRESULT WINAPI WebSocketEndClientHandshake(WEB_SOCKET_HANDLE, const PWEB_SOCKET_HTTP_HEADER, ULONG, ULONG*, ULONG*, ULONG*);
++HRESULT WINAPI WebSocketEndServerHandshake(WEB_SOCKET_HANDLE);
++HRESULT WINAPI WebSocketGetAction(WEB_SOCKET_HANDLE, WEB_SOCKET_ACTION_QUEUE, WEB_SOCKET_BUFFER*, ULONG*, WEB_SOCKET_ACTION*, WEB_SOCKET_BUFFER_TYPE*, PVOID*, PVOID*);
++HRESULT WINAPI WebSocketGetGlobalProperty(WEB_SOCKET_PROPERTY_TYPE, PVOID, ULONG*);
++HRESULT WINAPI WebSocketReceive(WEB_SOCKET_HANDLE, WEB_SOCKET_BUFFER*, PVOID);
++HRESULT WINAPI WebSocketSend(WEB_SOCKET_HANDLE, WEB_SOCKET_BUFFER_TYPE, WEB_SOCKET_BUFFER*, PVOID);
+ 
+ #ifdef __cplusplus
+ }

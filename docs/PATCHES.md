@@ -224,6 +224,10 @@ to WineHQ; help with that is very welcome.
 | 0265 | win32u | When another application comes to the front over a resting pointer, Wine no longer takes the pointer to be over its own covered window. Acrobat left a tooltip on top of the other application (#145) |
 | 0266 | wintab32, winex11, win32u | Pen packets keep coming while the application is busy, and each keeps its own position and comes before its mouse click. Photoshop drew the start of fast strokes as a straight line (#76) |
 | 0267 | server | The registry is saved in the background. Every application froze for about half a second each time, at most every 30 seconds (#76) |
+| 0268 | wscript, scrrun, wshom.ocx | Scripts have standard streams (WScript.StdIn, StdOut, StdErr) and can read pipes line by line. The InDesign MCP server feeds its commands to a VBScript this way |
+| 0269 | msado15 | ADODB.Stream handles text in any charset, files, lines and copies: how scripts read and write UTF-8 |
+| 0270 | vbscript | Err.Number is set for every kind of failed call. Some left it at 0, so a script went on as if the call had worked |
+| 0271 | websocket | The Windows WebSocket library is implemented (it only answered "not implemented"). Lightroom's channel for external controllers runs on it |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

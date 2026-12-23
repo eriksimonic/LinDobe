@@ -1,0 +1,49 @@
+From: le-birnes
+Subject: [PATCH] vbscript: Fill Err from exceptions that carry wCode or a deferred fill-in.
+
+Such an exception left Err.Number at 0: a script with "On Error Resume Next" took the failed call for a good one.
+---
+--- a/dlls/vbscript/vbdisp.c
++++ b/dlls/vbscript/vbdisp.c
+@@ -2109,6 +2109,19 @@ void map_vbs_exception(EXCEPINFO *ei)
+             ei->bstrDescription = get_vbscript_string(VBS_UNKNOWN_RUNTIME_ERROR);
+ }
+ 
++/* An object fills in either scode or wCode. Without scode the script would see no error at all. */
++static HRESULT record_exception(script_ctx_t *ctx, EXCEPINFO *ei)
++{
++    if(ei->pfnDeferredFillIn)
++        ei->pfnDeferredFillIn(ei);
++    if(!ei->scode)
++        ei->scode = ei->wCode ? MAKE_VBSERROR(ei->wCode) : DISP_E_EXCEPTION;
++
++    clear_error(ctx);
++    ctx->ei = *ei;
++    return SCRIPT_E_RECORDED;
++}
++
+ HRESULT disp_call(script_ctx_t *ctx, IDispatch *disp, DISPID id, BOOL is_call, DISPPARAMS *dp, VARIANT *retv)
+ {
+     const WORD flags = DISPATCH_METHOD|(retv ? DISPATCH_PROPERTYGET : 0);
+@@ -2142,9 +2155,7 @@ HRESULT disp_call(script_ctx_t *ctx, IDispatch *disp, DISPID id, BOOL is_call, D
+     }
+ 
+     if(hres == DISP_E_EXCEPTION) {
+-        clear_error(ctx);
+-        ctx->ei = ei;
+-        hres = SCRIPT_E_RECORDED;
++        hres = record_exception(ctx, &ei);
+     }
+     return hres;
+ }
+@@ -2180,9 +2191,7 @@ HRESULT disp_propput(script_ctx_t *ctx, IDispatch *disp, DISPID id, WORD flags,
+     }
+ 
+     if(hres == DISP_E_EXCEPTION) {
+-        clear_error(ctx);
+-        ctx->ei = ei;
+-        hres = SCRIPT_E_RECORDED;
++        hres = record_exception(ctx, &ei);
+     }
+     return hres;
+ }

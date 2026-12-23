@@ -84,8 +84,9 @@ Details for each app, and the known problems: [docs/STATUS.md](docs/STATUS.md).
   Intel, just like on Windows.
 - **After Effects can use a lot of memory** while previewing Cinema 4D scenes. Turning off *Cache Frames When
   Idle* and *Multi-Frame Rendering* keeps it in check.
-- **AI assistants can work in After Effects.** `lindobe mcp aftereffects setup` connects it to Claude, Cursor and
-  other MCP clients through two community projects; see [After Effects and AI assistants](docs/AFTER-EFFECTS-MCP.md).
+- **AI assistants can work in the Adobe apps.** `lindobe mcp setup` connects Claude, Cursor and other MCP clients to
+  Photoshop, Illustrator, InDesign, Premiere, After Effects, Audition, Animate, Media Encoder, Bridge, Acrobat,
+  Lightroom and Lightroom Classic, mostly through community projects; see [AI assistants](docs/MCP.md).
 - **Not affiliated with Adobe.** "Adobe", "Photoshop", "Illustrator", "Premiere Pro", "Audition" and "Creative
   Cloud" are trademarks of Adobe Inc., used here only to say which programs LinDobe runs.
 
