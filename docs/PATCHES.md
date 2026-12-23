@@ -230,6 +230,7 @@ to WineHQ; help with that is very welcome.
 | 0271 | websocket | The Windows WebSocket library is implemented (it only answered "not implemented"). Lightroom's channel for external controllers runs on it |
 | 0272 | d2d1 | Drawing from several threads at once no longer corrupts the shared graphics context. Lightroom could freeze for good while it filled its thumbnail grid |
 | 0273 | winex11 | A menu that takes the keyboard focus itself stays open under GNOME. More than one in three right-clicks on Illustrator's tools opened a menu that closed again before it could be seen (#181) |
+| 0274 | msvcrt, windowscodecs | Two threads never get the same temporary file, and JPEGs are decoded in memory. Photoshop's Adjustments panel showed preset previews in wrong colours, or none, because pictures decoded at the same time overwrote each other |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

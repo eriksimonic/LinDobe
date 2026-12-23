@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.8.5 - 2026-12-23
 
 - **Right-click menus open every time under GNOME (#181).** On GNOME, the default desktop of Ubuntu and Fedora, more than one in three right-clicks on Illustrator's tools seemed to do nothing. The menu did open, but GNOME reports "no active window" when such a menu takes the keyboard, Wine took that for a switch to another program, and Illustrator closed the menu within milliseconds. In a test, 14 of 36 right-clicks on tools opened nothing before, and none of 36 now. KDE and Cinnamon were not affected (patch 0273).
+- **Photoshop's Adjustments panel shows the right previews.** Some of the small preset pictures had wrong colours, were half grey or stayed empty, different ones at each start. Photoshop loads them all at once, and Wine could give two of them the same temporary file, so they overwrote each other. Any app that loads several large progressive JPEGs at once could be hit (patch 0274).
 
 ## 0.8.4 - 2026-12-23
 
