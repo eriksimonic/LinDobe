@@ -191,7 +191,7 @@ async function callApp(a, tool, args = {}, own) {
   const run = async () => {
     a.pending = tool; const end = note(a.id, tool, args);
     try {
-      const r = await work(); end(!r?.isError, r?.content?.find((c) => c.type === "text")?.text); return r;
+      const r = await work(), t = r?.content?.find((c) => c.type === "text")?.text; end(!r?.isError && !/^\s*\{\s*"(success|ok)"\s*:\s*false\b/.test(t), t); return r;
     } catch (e) { end(false, e.message); return text(`${a.title}: ${e.message}`, true); } finally { a.pending = null; }
   };
   const work = async () => {
@@ -258,9 +258,12 @@ const LOCAL = [
 const FACADE = [
   { name: "adobe_tools", description: "Find an app's tools. Without a query: their names. With a query (words, or an exact name): the matching tools with their arguments. The apps have 20 to 450 tools each.", inputSchema: obj({ app: appArg, query: { type: "string" } }, ["app"]) },
   { name: "adobe_call", description: "Call one of an app's tools (see adobe_tools). Give Linux paths. The app is started when needed.", inputSchema: obj({ app: appArg, tool: { type: "string" }, arguments: { type: "object", additionalProperties: true } }, ["app", "tool"]) },
-  { name: "adobe_script", description: "Run a script in an app, in its own language: ExtendScript (Photoshop, Illustrator, InDesign, After Effects, Premiere, Audition, Media Encoder, Bridge), JSFL (Animate), Acrobat JavaScript. Linux paths in string literals work. Returns the script's result.", inputSchema: obj({ app: appArg, code: { type: "string" } }, ["app", "code"]) },
+  { name: "adobe_script", description: "Run a script in an app, in its own language (start it with a // comment in a few words: the person at the computer sees it): ExtendScript (Photoshop, Illustrator, InDesign, After Effects, Premiere, Audition, Media Encoder, Bridge), JSFL (Animate), Acrobat JavaScript. Linux paths in string literals work. Returns the script's result.", inputSchema: obj({ app: appArg, code: { type: "string" } }, ["app", "code"]) },
 ];
+// "Media Encoder", "mediaencoder", "Adobe Premiere Pro" and "premiere" all name an app
+const appId = (n) => { const k = (t) => String(t).toLowerCase().replace(/[^a-z]/g, "").replace(/^adobe/, ""); return !n || apps[n] ? n : Object.values(apps).find((a) => k(a.title) === k(n) || k(a.id) === k(n))?.id ?? n; };
 async function local(name, x) {
+  x = { ...x, app: appId(x.app) };
   const a = apps[x.app];
   if (a?.file && /_(start|quit|screenshot|dialog)$/.test(name)) { const end = note(a.id, name, { ...x, app: undefined, window: undefined }); try { const r = await localCall(name, x, a); end(!r?.isError); return r; } catch (e) { end(false, e.message); throw e; } }
   return localCall(name, x, a);

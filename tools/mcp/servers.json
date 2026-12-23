@@ -28,7 +28,9 @@
   "copy": { "../plugin/LightroomMCP.lrplugin": "Adobe/Lightroom/Modules/LightroomMCP.lrplugin" } },
  "animate": {
   "repo": "https://github.com/CFalcon075/adobe-animate-mcp-server", "rev": "ba376c3def3933f0fa2bd60958af75ae3dc0c823", "licence": "MIT",
-  "build": ["npx --no-install tsc"], "entry": "dist/index.js", "env": {} },
+  "build": ["npx --no-install tsc"], "entry": "dist/index.js", "env": {},
+  "edit": [{ "why": "Animate keeps a script's variables: a script without a result was answered with the result of an earlier one.",
+    "file": "src/tools.ts", "find": "var __mcpResult;\nvar __mcpEvalResult;", "replace": "var __mcpResult = undefined;\nvar __mcpEvalResult = undefined;" }] },
  "aftereffects": { "via": "tools/ae-mcp" },
  "encoder": { "own": "encoder" },
  "bridge": { "own": "bridge" },

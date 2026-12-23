@@ -13,6 +13,7 @@ export function gist(args) {
     if (typeof v === "object") return Object.entries(v).forEach(([a, b]) => visit(a, b));
     if (typeof v === "string" && /^(\/|[A-Za-z]:\\)/.test(v) && v.length < 1000 && !v.includes("\n")) return void out.push(path.basename(v.replaceAll("\\", "/")));
     if (/^(code|script|jsx)$/.test(k)) {   // a script: the comment it opens with says best what it does, else its first real line
+      const w = /^return \w*\(eval\(("[\s\S]*")\)\);?\s*$/.exec(v); if (w) try { v = JSON.parse(w[1]); } catch { /* as it is */ }   // the hub's own wrapping
       const l = String(v).split("\n").map((x) => x.trim()).filter(Boolean), c = /^(?:\/\/|\/\*+)\s*(.+?)\s*(?:\*\/)?$/.exec(l[0] || "");
       v = c ? c[1] : l.find((x) => !/^(\/\/|\/\*|\*|try\b|\(function|var \w+;?$)/.test(x)) || v;
     }

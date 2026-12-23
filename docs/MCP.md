@@ -107,6 +107,7 @@ The work itself is done either way.
 - Everything stays on your computer except what your assistant sends to its own service, which includes the pictures
   it looks at.
 - Media Encoder has to be started by the assistant, which brings its agent along. If it is open already, close it.
+- Media Encoder takes a Premiere sequence or an After Effects comp by its name. It reads the saved file, so save the project first.
 - Starting Media Encoder's queue runs everything in it, also what you left there.
 - Adobe has its own connector for assistants, but it works on Adobe's servers, not in your installed apps.
 

@@ -47,11 +47,11 @@ setup_app() {
   stamp="$rev $(node -p 'require("crypto").createHash("sha256").update(JSON.stringify(require(process.argv[1])[process.argv[2]])).digest("hex").slice(0, 12)' "$HERE/servers.json" "$app")"
   if [ "$(cat "$dir/.lindobe-rev" 2>/dev/null)" != "$stamp" ]; then
     fetch "$url" "$rev" "$dir" || return 1
+    node -e 'const fs=require("fs"),[f,a,w]=process.argv.slice(1);for(const e of require(f)[a].edit||[]){const p=w+"/"+e.file,s=fs.readFileSync(p,"utf8");if(!s.includes(e.find))throw Error("edit does not fit: "+p);fs.writeFileSync(p,s.replace(e.find,()=>e.replace))}' \
+      "$HERE/servers.json" "$app" "$work" > "$log" 2>&1 || { echo "$app: could not adapt it, see $log" >&2; return 1; }
     # install scripts stay off: nothing from npm runs before the server itself does
     ( cd "$work" && { [ -z "$(field "$app" build)" ] || npm ci --ignore-scripts --no-audit --no-fund --loglevel=error; } &&
-      while IFS= read -r line; do [ -z "$line" ] || bash -c "$line" || exit 1; done <<< "$(field "$app" build)" ) > "$log" 2>&1
-    node -e 'const fs=require("fs"),[f,a,w]=process.argv.slice(1);for(const e of require(f)[a].edit||[]){const p=w+"/"+e.file,s=fs.readFileSync(p,"utf8");if(!s.includes(e.find))throw Error("edit does not fit: "+p);fs.writeFileSync(p,s.replace(e.find,()=>e.replace))}' \
-      "$HERE/servers.json" "$app" "$work" >> "$log" 2>&1 || { echo "$app: could not adapt it, see $log" >&2; return 1; }
+      while IFS= read -r line; do [ -z "$line" ] || bash -c "$line" || exit 1; done <<< "$(field "$app" build)" ) >> "$log" 2>&1
     [ -f "$work/$(field "$app" entry)" ] || { echo "$app: build failed, see $log" >&2; tail -3 "$log" >&2; return 1; }
     echo "$stamp" > "$dir/.lindobe-rev"
   fi
