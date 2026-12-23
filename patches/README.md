@@ -532,6 +532,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0272 (2026-12-23): d2d1: every use of the shared immediate context takes the factory lock (uploads, copies, maps, resolves,
   layer clears, constant buffers; only the draw had it). Lightroom froze: a thumbnail thread crashed in d3d11 inside a draw
   and kept the lock. tests/d2dthreads: 6 threads, crash or hang within 6 s before, 95616 loops without a wrong pixel after.
+- 0273 (2026-12-23): winex11: an unmanaged window of ours that has the X focus keeps the foreground. Mutter activates a window of
+  its own when an override-redirect window takes the focus; Wine made the desktop foreground and Illustrator closed its tool
+  flyout. Also corrects 0087, which let explorer.exe do the same. Right-clicks on tools without a menu, Mutter 51: 14 of 36 -> 0 of 36.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
