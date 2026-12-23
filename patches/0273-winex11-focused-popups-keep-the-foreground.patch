@@ -1,0 +1,89 @@
+From: le-birnes
+Subject: [PATCH] winex11: An unmanaged window of ours that has the X focus keeps the foreground.
+
+Illustrator's tool flyouts are popups that Wine maps override-redirect and gives the X focus itself. Mutter (GNOME) does not
+track such windows: when one takes the focus, it makes a window of its own the _NET_ACTIVE_WINDOW. Wine took that for
+another application coming to the front and made the desktop window foreground, so Illustrator closed the flyout a few
+milliseconds after it opened: 14 of 36 right-clicks on tools showed no menu (public #181). KWin and
+Muffin (Cinnamon) do not lose any.
+
+Two places did it, and which came first was a race:
+- GetWindowStateUpdates in the thread of the foreground window. It now keeps an unmanaged foreground window as long as a
+  window of the process has the X focus. FocusOut of such a window checks the foreground again, because the window
+  manager may have no change left to report by then.
+- 0087: the thread of the desktop window (explorer.exe) took the foreground because every window that is not ours maps to
+  the desktop window. That path is for windows of ours only.
+---
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -825,6 +825,10 @@
+     if (event->mode == NotifyGrab || event->mode == NotifyUngrab) return FALSE;
+ 
+     focus_out( event->display, hwnd );
++
++    /* the window manager may not report a change when an unmanaged window loses the focus, check the foreground again */
++    if (hwnd == NtUserGetForegroundWindow() && window_is_unmanaged( hwnd ))
++        NtUserPostMessage( hwnd, WM_WINE_WINDOW_STATE_CHANGED, 0, 0 );
+     return TRUE;
+ }
+ 
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -2100,6 +2100,19 @@
+     window_set_config( data, data->desired_state.rect, FALSE );
+ }
+ 
++/* whether a window is mapped without the window manager knowing it (override-redirect) */
++BOOL window_is_unmanaged( HWND hwnd )
++{
++    struct x11drv_win_data *data;
++    BOOL ret;
++
++    if (!(data = get_win_data( hwnd ))) return FALSE;
++    ret = data->whole_window && !data->managed && !data->embedded;
++    release_win_data( data );
++
++    return ret;
++}
++
+ /***********************************************************************
+  *      GetWindowStateUpdates   (X11DRV.@)
+  */
+@@ -2130,9 +2143,18 @@
+     {
+         *foreground = hwnd_from_window( thread_data->display, thread_data->current_state.net_active_window );
+         if (*foreground == old_foreground) *foreground = 0;
++        /* Mutter does not track the focus of override-redirect windows: when one of ours takes it, Mutter
++         * activates a window of its own. The application is still in the foreground then. */
++        else if (*foreground == NtUserGetDesktopWindow() && *foreground != old_foreground &&
++                 window_is_unmanaged( old_foreground ) && is_current_process_focused())
++        {
++            TRACE( "keeping unmanaged foreground window %p, it has the X focus\n", old_foreground );
++            *foreground = 0;
++        }
+     }
+     else if (!is_virtual_desktop() && !thread_data->net_active_window_serial &&
+              NtUserGetWindowThread( hwnd, NULL ) == GetCurrentThreadId() && hwnd != old_foreground &&
++             hwnd != NtUserGetDesktopWindow() &&  /* stands for any window that is not ours */
+              hwnd == hwnd_from_window( thread_data->display, thread_data->current_state.net_active_window ) &&
+              !window_has_pending_wm_state( hwnd, NormalState ) && !window_is_reparenting( hwnd ))
+         *foreground = hwnd;     /* the host activated this window while another process's window is foreground */
+@@ -2316,7 +2338,7 @@
+     NtUserPostMessage( NtUserGetForegroundWindow(), WM_WINE_WINDOW_STATE_CHANGED, 0, 0 );
+     /* the window manager activated one of our windows while another process holds the foreground: that
+      * process cannot map our X window, so let the window's own thread take the foreground */
+-    if (current_hwnd && current_hwnd != NtUserGetForegroundWindow())
++    if (current_hwnd && current_hwnd != NtUserGetDesktopWindow() && current_hwnd != NtUserGetForegroundWindow())
+         NtUserPostMessage( current_hwnd, WM_WINE_WINDOW_STATE_CHANGED, 0, 0 );
+ }
+ 
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -744,6 +744,7 @@
+ extern Window get_net_active_window( Display *display );
+ extern void net_active_window_notify( unsigned long serial, Window window, Time time );
+ extern void net_active_window_init( struct x11drv_thread_data *data );
++extern BOOL window_is_unmanaged( HWND hwnd );
+ extern void net_supported_init( struct x11drv_thread_data *data );
+ extern BOOL is_net_supported( Atom atom );
+ 

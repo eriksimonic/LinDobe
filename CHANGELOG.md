@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Right-click menus open every time under GNOME (#181).** On GNOME, the default desktop of Ubuntu and Fedora, more than one in three right-clicks on Illustrator's tools seemed to do nothing. The menu did open, but GNOME reports "no active window" when such a menu takes the keyboard, Wine took that for a switch to another program, and Illustrator closed the menu within milliseconds. In a test, 14 of 36 right-clicks on tools opened nothing before, and none of 36 now. KDE and Cinnamon were not affected (patch 0273).
+
 ## 0.8.4 - 2026-12-23
 
 - **AI assistants can work in twelve Adobe apps.** `lindobe mcp setup`, then add `lindobe mcp serve` to Claude, Cursor or any other MCP client, and the assistant can open, build, edit and export in Photoshop, Illustrator, InDesign, Premiere, After Effects, Audition, Animate, Media Encoder, Bridge, Acrobat, Lightroom and Lightroom Classic. One native Linux program sits between them: it starts the app that is needed, translates file paths both ways, and shows the assistant a picture when an app waits in a dialog. Eight apps use community MCP servers (credited in docs/MCP.md); Media Encoder, Bridge, Acrobat and Lightroom had none that fitted, so LinDobe brings its own. Tested by making the material for a short film trailer from start to finish, each app doing its part.
