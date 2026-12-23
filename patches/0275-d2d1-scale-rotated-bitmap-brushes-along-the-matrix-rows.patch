@@ -1,0 +1,33 @@
+From: ZachFB-Studios
+Subject: [PATCH] d2d1: Scale rotated bitmap brushes along the matrix rows.
+
+A bitmap brush maps the unit square to the bitmap's size first and then applies the brush transform, so the width
+belongs on the first row of the matrix (_11, _12) and the height on the second (_21, _22). They were applied to the
+columns. That is the same for a transform without rotation or skew, but with a 90 degree rotation the width and
+height are swapped, and a bitmap that isn't square is sampled at the wrong place.
+
+Lightroom Classic draws portrait photos through a layer with a rotated transform, and the layer is composited with
+such a brush: in the Library grid and the filmstrip, portrait thumbnails were cut off or missing, more so the
+further they were from the top left. Landscape photos were fine. Stock Wine 11.20 has the same code.
+---
+diff --git a/dlls/d2d1/brush.c b/dlls/d2d1/brush.c
+--- a/dlls/d2d1/brush.c
++++ b/dlls/d2d1/brush.c
+@@ -1468,13 +1468,14 @@
+                 cb->type = D2D_BRUSH_TYPE_BITMAP;
+             }
+ 
+-            /* Scale for bitmap size and dpi. */
++            /* Scale for bitmap size and dpi. The scale comes before the brush
++             * transform, so it applies to the rows of the matrix. */
+             b = brush->transform;
+             dpi_scale = bitmap->pixel_size.width * (96.0f / bitmap->dpi_x);
+             b._11 *= dpi_scale;
+-            b._21 *= dpi_scale;
+-            dpi_scale = bitmap->pixel_size.height * (96.0f / bitmap->dpi_y);
+             b._12 *= dpi_scale;
++            dpi_scale = bitmap->pixel_size.height * (96.0f / bitmap->dpi_y);
++            b._21 *= dpi_scale;
+             b._22 *= dpi_scale;
+ 
+             /* Invert the matrix. (Because the matrix is applied to the
