@@ -17,8 +17,9 @@ export default function bridge(ctx) {
     ],
     async call(name, x) {
       if (name === "bridge_run_script") return text(await box.run(x.code));
+      // not app.bringToFront(): Bridge ends up in its menu bar, and no script runs until somebody clicks
       if (name === "bridge_show") return text(await box.run(`(function () { var d = app.document || app.browseTo(${fsPath(x.folder)}); app.document.thumbnail = new Thumbnail(new Folder(${fsPath(x.folder)}));
-        var s = ${J(x.select || [])}, i, t, n = 0; if (s.length) { app.document.deselectAll(); for (i = 0; i < s.length; i++) { t = new Thumbnail(new File(s[i])); if (app.document.select(t)) n++; } } app.bringToFront && app.bringToFront(); return { folder: ${J(x.folder)}, selected: n }; })();`));
+        var s = ${J(x.select || [])}, i, t, n = 0; if (s.length) { app.document.deselectAll(); for (i = 0; i < s.length; i++) { t = new Thumbnail(new File(s[i])); if (app.document.select(t)) n++; } } return { folder: ${J(x.folder)}, selected: n }; })();`));
       if (name === "bridge_list") return text(await box.run(`(function () { var l = new Folder(${fsPath(x.folder)}).getFiles(), o = [], i, f, t, k; if (!l) throw new Error("no such folder");
         for (i = 0; i < l.length && o.length < 500; i++) { f = l[i]; if (f instanceof Folder) { o.push({ name: decodeURI(f.name), folder: true }); continue; }
           t = null; k = "";

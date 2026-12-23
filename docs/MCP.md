@@ -84,6 +84,19 @@ Linux and hands them the Windows pieces they ask for. Usage statistics that some
 is changed: Premiere's panel checks a folder's Windows permissions with PowerShell, which Wine does not have. That
 folder is a Linux folder only you can open, and the project's own server still checks this before it connects.
 
+## Watch it work
+
+```
+lindobe mcp watch
+```
+
+shows in a terminal, live, every call your assistant makes: which app, what it does, how long it took, what failed.
+Keep it open next to the apps. The list is a file on your computer (`~/.local/share/lindobe/mcp/activity.jsonl`,
+at most 2 MB, readable only by you); `--all` shows the past calls too.
+
+InDesign draws a document that a script opened while another window was in front only once you bring InDesign forward.
+The work itself is done either way.
+
 ## Good to know
 
 - An assistant with these tools can do in the apps what you can: change and overwrite files, and run scripts. Give it

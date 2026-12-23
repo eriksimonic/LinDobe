@@ -228,6 +228,7 @@ to WineHQ; help with that is very welcome.
 | 0269 | msado15 | ADODB.Stream handles text in any charset, files, lines and copies: how scripts read and write UTF-8 |
 | 0270 | vbscript | Err.Number is set for every kind of failed call. Some left it at 0, so a script went on as if the call had worked |
 | 0271 | websocket | The Windows WebSocket library is implemented (it only answered "not implemented"). Lightroom's channel for external controllers runs on it |
+| 0272 | d2d1 | Drawing from several threads at once no longer corrupts the shared graphics context. Lightroom could freeze for good while it filled its thumbnail grid |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

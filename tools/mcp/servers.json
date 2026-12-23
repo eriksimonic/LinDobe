@@ -8,7 +8,9 @@
   "build": ["npx --no-install tsc", "cp -r src/jsx dist/jsx"], "entry": "dist/index.js", "com": "Illustrator.Application", "env": { "DO_NOT_TRACK": "1" } },
  "indesign": {
   "repo": "https://github.com/nutriandrea/adobe-indesign-mcp", "rev": "a45330d2ed0f89148b1e120c78211d8b6092aa9a", "licence": "MIT",
-  "build": ["npx --no-install tsc"], "entry": "dist/index.js", "env": { "COM_BRIDGE_ENABLED": "true", "DO_NOT_TRACK": "1" } },
+  "build": ["npx --no-install tsc"], "entry": "dist/index.js", "env": { "COM_BRIDGE_ENABLED": "true", "DO_NOT_TRACK": "1" },
+  "edit": [{ "why": "A script without a result was answered with an empty line, which the server skips: the call waited until its timeout.",
+    "file": "assets/windows/run_jsx_persistent.vbs", "find": "WScript.StdOut.WriteLine \"\"", "replace": "WScript.StdOut.WriteLine \"null\"" }] },
  "premiere": {
   "repo": "https://github.com/leancoderkavy/premiere-pro-mcp", "rev": "7ebfd7f8e2b934d08ee34597ac662c6eea2f3a34", "licence": "MIT",
   "build": ["npm run build --ignore-scripts || npx --no-install tsc"], "entry": "dist/index.js", "platform": "linux",

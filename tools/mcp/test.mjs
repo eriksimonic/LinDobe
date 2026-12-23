@@ -31,3 +31,13 @@ test("PowerShell", () => {
   assert.match(s, /CreateObject\("Illustrator\.Application"\)/); assert.match(s, /r = a\.DoJavaScript\("\$\.evalFile\(new File\('C:\/t\.jsx'\)\)"\)/);
   assert.equal(translatePowerShell(["-Command", "Get-Process"]), null);
 });
+test("watch", async () => {
+  const { recorder, watch, gist } = await import("./watch.mjs"), fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  assert.equal(gist({ path: "/home/a/b.psd", text: "SALT", opts: { x: 1.234, on: true }, list: [1, 2, 3, 4] }), "b.psd  SALT  x 1.23  list ×4");
+  assert.equal(gist({ code: "\n// Draw the porthole\nvar x = 1;" }), "Draw the porthole"); assert.equal(gist({ code: "var a;\ndoc.save();" }), "doc.save();");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lindobe-watch-")), note = recorder(dir); let s = "";
+  note("photoshop", "photoshop_create_layer", { name: "Whale" })(true); note("premiere", "add_clip", {})(false, '{\n "ok": false,\n "message": "no sequence"\n}'); note("bridge", "bridge_list", {});
+  clearInterval(watch(dir, { all: true, out: { write: (x) => { s += x; } } })); fs.rmSync(dir, { recursive: true });
+  s = s.replace(/\x1b\[[0-9;]*m/g, "").split("\n");
+  assert.match(s[0], /✓ Ps +create layer +Whale +0\.0 s/); assert.match(s[1], /✗ Pr +add clip +no sequence +0\.0 s/); assert.equal(s.length, 3);
+});

@@ -16,6 +16,7 @@ import readline from "node:readline";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { DRIVE, drivesOf, toLinuxPath, toWindowsPath, argToWindows, codeToWindows, resultToLinux } from "./winlib.mjs";
+import { recorder, watch } from "./watch.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, "../..");
@@ -133,8 +134,14 @@ class Child {
     if (s.platform) env.LINDOBE_MCP_PLATFORM = s.platform;
     return [["--import", path.join(HERE, "windows.mjs"), entryOf(a)], env];
   }
+  async stop() {
+    const p = this.proc; if (!p || p.exitCode !== null || p.signalCode) return;
+    const ended = new Promise((ok) => p.once("exit", ok)); p.kill();
+    if (await Promise.race([ended, sleep(4000).then(() => "late")]) === "late") { p.kill("SIGKILL"); await ended; }
+  }
   start() {
     return this.ready ??= (async () => {
+      this.tools = [];
       if (!isSetUp(this.a)) throw new Error(`${this.a.title}: not set up yet; run: lindobe mcp setup ${this.a.id}`);
       const [argv, env] = this.command();
       this.proc = spawn(process.execPath, argv, { cwd: os.homedir(), env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
@@ -169,8 +176,10 @@ async function serverOf(a) {
 }
 
 // ---------- one call
+const note = recorder(DATA);   // lindobe mcp watch shows it
 const text = (t, isError = false) => ({ content: [{ type: "text", text: typeof t === "string" ? t : JSON.stringify(t, null, 1) }], ...(isError && { isError }) });
 const NO_START = /(_status|_version|_info|_reference|_guide|_help|list_commands|_capabilities)$/;
+const APP_GONE = /The remote server machine does not exist or is unavailable|RPC server is unavailable/i;
 async function callApp(a, tool, args = {}, own) {
   if (!a?.file) return text(`${a ? a.title + " is not installed" : "no such app"}. Installed: ${installed().map((x) => x.id).join(", ")}`, true);
   const server = await serverOf(a);
@@ -180,12 +189,19 @@ async function callApp(a, tool, args = {}, own) {
   }
   if (a.pending) return text(`${a.title} is still working on "${a.pending}"; adobe_wait gives its result.${describeOpen(await dialogsOf(a))}`, true);
   const run = async () => {
-    a.pending = tool;
+    a.pending = tool; const end = note(a.id, tool, args);
     try {
+      const r = await work(); end(!r?.isError, r?.content?.find((c) => c.type === "text")?.text); return r;
+    } catch (e) { end(false, e.message); return text(`${a.title}: ${e.message}`, true); } finally { a.pending = null; }
+  };
+  const work = async () => {
       if (!NO_START.test(tool) && !a.own?.noStart?.(tool)) { const s = await startApp(a); if (s.includes("dialog is open")) return text(`${a.title}: ${s}`, true); }
       if (a.spec.warm && !server.warm && tool !== a.spec.warm) { server.warm = true; await server.call(a.spec.warm, {}).catch(() => {}); }
-      return own ? await own() : await server.call(tool, argToWindows(args, drives));
-    } catch (e) { return text(`${a.title}: ${e.message}`, true); } finally { a.pending = null; }
+      if (own) return await own();
+      const r = await server.call(tool, argToWindows(args, drives));
+      if (!r?.isError || !APP_GONE.test(r.content?.find((c) => c.type === "text")?.text)) return r;
+      // the server still holds the app that was open before this one: nothing ran. A fresh server finds the new one.
+      await server.stop?.(); await server.start(); return await server.call(tool, argToWindows(args, drives));
   };
   a.job = (a.chain = a.chain.then(run, run)); a.jobName = tool;
   return waitFor(a);
@@ -246,6 +262,10 @@ const FACADE = [
 ];
 async function local(name, x) {
   const a = apps[x.app];
+  if (a?.file && /_(start|quit|screenshot|dialog)$/.test(name)) { const end = note(a.id, name, { ...x, app: undefined, window: undefined }); try { const r = await localCall(name, x, a); end(!r?.isError); return r; } catch (e) { end(false, e.message); throw e; } }
+  return localCall(name, x, a);
+}
+async function localCall(name, x, a) {
   if (name !== "adobe_status" && !a?.file) return text("no such app here. Installed: " + installed().map((i) => i.id).join(", "), true);
   switch (name) {
     case "adobe_status": return text(await Promise.all(installed().map(async (i) => { const up = await running(i), d = up ? await dialogsOf(i) : [];
@@ -306,6 +326,7 @@ process.on("SIGTERM", () => stop()); process.on("SIGINT", () => stop());
 
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "serve") serve(rest);
+else if (cmd === "watch") watch(DATA, { all: rest.includes("--all") });
 else if (cmd === "status") {
   const s = JSON.parse((await local("adobe_status", {})).content[0].text);
   console.log(rest[0] === "--json" ? JSON.stringify(s) : s.map((i) => `${i.version.padEnd(26)} ${i.ready === true ? "ready" : i.ready}${i.running ? ", running" : ""}${i.dialogs ? "\n  " + i.dialogs : ""}`).join("\n") || "no Adobe app found in " + PREFIX);

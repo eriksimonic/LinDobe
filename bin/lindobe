@@ -10,7 +10,7 @@
 #   lindobe winecfg|regedit|shell           Wine tools for this prefix
 #   lindobe drives [on|off]                 drive letters for your other disks (D:, E:, ...)
 #   lindobe update [--yes|--check]          install LinDobe's newest release
-#   lindobe mcp [setup|status|serve|call|run|uninstall] [APP...]  let AI assistants work in the Adobe apps (docs/MCP.md)
+#   lindobe mcp [setup|status|serve|watch|call|run|uninstall] [APP...]  let AI assistants work in the Adobe apps (docs/MCP.md)
 #   lindobe pipe PROGRAM [ARGS]   run a Windows program with stdin and stdout connected (for scripts)
 #   lindobe mcp aftereffects [setup|status|serve|uninstall]  connect AI assistants to After Effects (docs/AFTER-EFFECTS-MCP.md)
 source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
