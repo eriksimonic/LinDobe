@@ -232,6 +232,8 @@ to WineHQ; help with that is very welcome.
 | 0273 | winex11 | A menu that takes the keyboard focus itself stays open under GNOME. More than one in three right-clicks on Illustrator's tools opened a menu that closed again before it could be seen (#181) |
 | 0274 | msvcrt, windowscodecs | Two threads never get the same temporary file, and JPEGs are decoded in memory. Photoshop's Adjustments panel showed preset previews in wrong colours, or none, because pictures decoded at the same time overwrote each other |
 | 0275 | d2d1 | Rotated bitmap brushes are scaled along the right axes. In Lightroom Classic, portrait thumbnails in the Library grid and filmstrip were cut off or missing |
+| 0276 | comdlg32 | In a file dialog, selecting a folder and pressing Open opens the folder. Before, the button did nothing (#181) |
+| 0277 | winex11 | A colour-keyed window inside another window no longer gets an X window of its own. Lightroom had an invisible one over the whole desktop, and clicks in other programs were lost while it ran (#198, since 0.8.1, from 0263) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

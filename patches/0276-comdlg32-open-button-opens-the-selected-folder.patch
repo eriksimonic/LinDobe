@@ -1,0 +1,67 @@
+Subject: [PATCH] comdlg32: Open the selected folder when the file name box is empty.
+
+Selecting a folder in an item dialog (IFileOpenDialog) leaves the file name box empty, and the Open button only read
+that box, so it did nothing. The older GetOpenFileName dialog already opens the folder (BrowseSelectedFolder).
+Found from public #181. Illustrator 2027 under GNOME: select a folder, press Open: 0 of 10 before, 8 of 8 with this.
+---
+--- a/dlls/comdlg32/itemdlg.c
++++ b/dlls/comdlg32/itemdlg.c
+@@ -661,6 +661,45 @@
+     return result;
+ }
+ 
++/* The Open button with nothing in the file name box: open the selected folder. */
++static BOOL browse_selected_folder(FileDialogImpl *This)
++{
++    IShellItemArray *selection = NULL;
++    IDataObject *data_object;
++    IShellView *view;
++    IShellItem *item;
++    SFGAOF attributes;
++    DWORD count;
++    BOOL ret = FALSE;
++
++    if(This->options & FOS_PICKFOLDERS)
++        return FALSE;
++
++    if(FAILED(IExplorerBrowser_GetCurrentView(This->peb, &IID_IShellView, (void**)&view)))
++        return FALSE;
++
++    if(SUCCEEDED(IShellView_GetItemObject(view, SVGIO_SELECTION, &IID_IDataObject, (void**)&data_object)))
++    {
++        if(FAILED(SHCreateShellItemArrayFromDataObject(data_object, &IID_IShellItemArray, (void**)&selection)))
++            selection = NULL;
++        IDataObject_Release(data_object);
++    }
++    IShellView_Release(view);
++    if(!selection)
++        return FALSE;
++
++    if(SUCCEEDED(IShellItemArray_GetCount(selection, &count)) && count == 1 &&
++       SUCCEEDED(IShellItemArray_GetItemAt(selection, 0, &item)))
++    {
++        if(SUCCEEDED(IShellItem_GetAttributes(item, SFGAO_FOLDER, &attributes)) && (attributes & SFGAO_FOLDER))
++            ret = SUCCEEDED(IExplorerBrowser_BrowseToObject(This->peb, (IUnknown*)item, SBSP_DEFBROWSER));
++        IShellItem_Release(item);
++    }
++
++    IShellItemArray_Release(selection);
++    return ret;
++}
++
+ static HRESULT on_default_action(FileDialogImpl *This)
+ {
+     IShellFolder *psf_parent, *psf_desktop;
+@@ -678,7 +717,11 @@
+         file_count = COMDLG32_SplitFileNames(tmp_files, len, &files, &size_used);
+         CoTaskMemFree(tmp_files);
+     }
+-    if(!file_count) return E_FAIL;
++    if(!file_count)
++    {
++        browse_selected_folder(This);
++        return E_FAIL;
++    }
+ 
+     hr = SHGetIDListFromObject((IUnknown*)This->psi_folder, &current_folder);
+     if(FAILED(hr))

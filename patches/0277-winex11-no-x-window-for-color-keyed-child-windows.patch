@@ -1,0 +1,25 @@
+Subject: [PATCH] winex11: Don't create an X window for a layered child window with a colour key.
+
+0263 gives a window with LWA_COLORKEY the ARGB visual when a compositor runs. set_window_visual recreates the X
+window for that, also when there was none: a child window got an unmanaged top-level X window of its own, even while
+hidden. Lightroom's drop highlight (2502x1980) then covered the desktop and took every click meant for other
+programs (public #198, since 0.8.1).
+
+Lightroom 10.0, KWin 6.8.4: three such windows and 0 of 10 clicks reached a window on top before; none and 10 of 10
+now. Illustrator's About window (what 0263 is for) is unchanged: bounding 1, input 2479 and 14879 rectangles.
+---
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -3848,8 +3848,10 @@
+ #ifdef HAVE_LIBXSHAPE
+         /* A colour key cuts the window out pixel by pixel. With a compositor, an ARGB window carries the cut-out in
+          * its alpha channel and input shape instead of a bounding shape of thousands of rectangles (bitblt.c,
+-         * input_cut; public #165). The constant alpha stays the opacity property, as without a colour key. */
+-        if ((flags & LWA_COLORKEY) && !data->embedded && argb_visual.visualid && compositor_running())
++         * input_cut; public #165). The constant alpha stays the opacity property, as without a colour key.
++         * A child window has no X window, and set_window_visual would create one: an unmanaged top-level window
++         * that is over every other program and takes its clicks (public #198). */
++        if (data->whole_window && (flags & LWA_COLORKEY) && !data->embedded && argb_visual.visualid && compositor_running())
+             set_window_visual( data, &argb_visual, TRUE );
+         else
+ #endif
