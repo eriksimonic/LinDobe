@@ -535,6 +535,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0273 (2026-12-23): winex11: an unmanaged window of ours that has the X focus keeps the foreground. Mutter activates a window of
   its own when an override-redirect window takes the focus; Wine made the desktop foreground and Illustrator closed its tool
   flyout. Also corrects 0087, which let explorer.exe do the same. Right-clicks on tools without a menu, Mutter 51: 14 of 36 -> 0 of 36.
+- 0274 (2026-12-23): msvcrt: tmpfile() opens the file GetTempFileNameW created instead of deleting and recreating it (two
+  threads could share one file); windowscodecs: progressive JPEGs stay in memory up to 256 MB, libjpeg's default is 1 MB.
+  Photoshop's Adjustments previews. tests/misc/wicmt.c, 8 threads: up to 168 of 544 decodes wrong before, 0 after.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

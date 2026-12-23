@@ -1,0 +1,64 @@
+From: le-birnes
+Subject: [PATCH] msvcrt: Never give two tmpfile() callers the same file; windowscodecs: Keep progressive JPEGs in memory.
+
+tmpfile() let GetTempFileNameW create a unique file, deleted it and opened a new one with that name. In between, another
+thread could get the same name: both then wrote into one file, or the second open failed. libjpeg keeps everything above
+1 MB of a progressive image in such files, so pictures decoded at the same time got each other's data. The preset previews
+in Photoshop's Adjustments panel had wrong colours or stayed empty, others at each start.
+
+Open the file that GetTempFileNameW created. Also let the JPEG decoder use up to 256 MB before it goes to disk.
+Test: tests/misc/tmpfilemt.c, tests/misc/wicmt.c (8 threads, 544 decodes: up to 168 wrong and 4 failed before, none after).
+---
+--- a/dlls/msvcrt/file.c
++++ b/dlls/msvcrt/file.c
+@@ -5158,13 +5158,22 @@
+  */
+ FILE* CDECL tmpfile(void)
+ {
+-  char *filename = _tempnam(",", "t");
++  wchar_t dir[MAX_PATH], filename[MAX_PATH];
+   int fd;
+   FILE* file = NULL;
+ 
++  /* GetTempFileNameW creates the file, so its name is ours alone. Don't delete and recreate it
++   * like _tempnam does: another thread could get the same name in between. */
++  if (!GetTempPathW(ARRAY_SIZE(dir), dir) || !GetTempFileNameW(dir, L"t", 0, filename))
++  {
++    msvcrt_set_errno(GetLastError());
++    return NULL;
++  }
++
+   LOCK_FILES();
+-  fd = _open(filename, _O_CREAT | _O_BINARY | _O_RDWR | _O_TEMPORARY,
++  fd = _wopen(filename, _O_CREAT | _O_BINARY | _O_RDWR | _O_TEMPORARY,
+           _S_IREAD | _S_IWRITE);
++  if (fd == -1) DeleteFileW(filename);
+   if (fd != -1 && (file = msvcrt_alloc_fp()))
+   {
+     if (msvcrt_init_fp(file, fd, _IORW) == -1)
+@@ -5172,12 +5181,11 @@
+         file->_flag = 0;
+         file = NULL;
+     }
+-    else file->_tmpfname = _strdup(filename);
++    else file->_tmpfname = astrdupw_utf8(filename);
+   }
+ 
+   if(fd != -1 && !file)
+       _close(fd);
+-  free(filename);
+   UNLOCK_FILES();
+   return file;
+ }
+--- a/dlls/windowscodecs/libjpeg.c
++++ b/dlls/windowscodecs/libjpeg.c
+@@ -177,6 +177,9 @@
+ 
+     This->cinfo_initialized = TRUE;
+ 
++    /* libjpeg keeps at most 1 MB of a progressive image in memory by default and puts the rest in temporary files */
++    This->cinfo.mem->max_memory_to_use = max(This->cinfo.mem->max_memory_to_use, 256 * 1024 * 1024);
++
+     This->stream = stream;
+ 
+     stream_seek(This->stream, 0, STREAM_SEEK_SET, NULL);
