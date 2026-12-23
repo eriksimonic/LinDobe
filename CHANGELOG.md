@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.6 - 2026-12-23
+
+- **Clicks in other programs work while Lightroom is open (#198).** On desktops with window effects, such as KDE Plasma, Lightroom put an invisible window over the whole screen, and mouse clicks in every other program were lost until it was closed. This was a mistake in LinDobe 0.8.1 to 0.8.5: a hidden part inside Lightroom's window got a desktop window of its own. In a test, 0 of 10 clicks reached another program before and 10 of 10 now (patch 0277, corrects 0263).
+- **The Open button opens folders (#181).** In file dialogs such as Illustrator's, selecting a folder and pressing Open did nothing; only a double-click worked (patch 0276).
+- **Lightroom Classic shows photos taken upright.** In the Library grid and the filmstrip, photos turned by 90 or 270 degrees were cut off or empty, more so the further they were from the top left. Contributed (#196, patch 0275).
+
 ## 0.8.5 - 2026-12-23
 
 - **Right-click menus open every time under GNOME (#181).** On GNOME, the default desktop of Ubuntu and Fedora, more than one in three right-clicks on Illustrator's tools seemed to do nothing. The menu did open, but GNOME reports "no active window" when such a menu takes the keyboard, Wine took that for a switch to another program, and Illustrator closed the menu within milliseconds. In a test, 14 of 36 right-clicks on tools opened nothing before, and none of 36 now. KDE and Cinnamon were not affected (patch 0273).
