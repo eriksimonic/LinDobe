@@ -93,7 +93,7 @@ async function picture(handle) {   // PNG of one window
 
 // ---------- starting and closing an app
 function launch(a, args) {
-  const [cmd, argv] = FLATPAK ? ["flatpak-spawn", ["--host", "flatpak", "run", process.env.FLATPAK_ID || "io.github.le_birnes.LinDobe", a.id, ...args]] : [LINDOBE, [a.id, ...args]];
+  const [cmd, argv] = FLATPAK ? ["flatpak-spawn", ["--host", "flatpak", "run", "--command=lindobe", process.env.FLATPAK_ID || "io.github.le_birnes.LinDobe", a.id, ...args]] : [LINDOBE, [a.id, ...args]];
   spawn(cmd, argv, { detached: true, stdio: "ignore", env: process.env }).unref();
 }
 async function startApp(a, args = []) {
