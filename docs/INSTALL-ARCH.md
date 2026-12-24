@@ -104,9 +104,9 @@ Mount your Windows partition (or copy its `Windows/Fonts` folder somewhere), the
 lindobe setup --windows-fonts /mnt/windows/Windows/Fonts
 ```
 
-Without Windows fonts the apps still start, but Adobe's interface falls back to other
-fonts and Photoshop's menu bar can crash. You can add the fonts later by running the same
-command again.
+Without Windows fonts, run plain `lindobe setup`: it makes Segoe UI, which Adobe's interface
+needs, from the open font Selawik that LinDobe includes. You can add the Windows fonts later
+by running the command above.
 
 The setup downloads DXVK 3.1.1, vkd3d-proton 3.0.1 and, on NVIDIA, nvidia-libs 1.0.2
 (checksums verified), then installs wine-gecko, wine-mono, `d3dcompiler_47`,

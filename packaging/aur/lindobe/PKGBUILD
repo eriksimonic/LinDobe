@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="LinDobe: Wine ${_winever} with patches for Adobe Creative Cloud apps (Photoshop, Illustrator, Premiere Pro, Audition, Media Encoder)"
 arch=(x86_64)
 url="https://github.com/le-birnes/LinDobe"
-license=(LGPL-2.1-or-later)
+license=(LGPL-2.1-or-later OFL-1.1)
 provides=(adobewine)
 conflicts=(adobewine adobewine-bin)
 replaces=(adobewine)
@@ -14,7 +14,7 @@ options=(!lto !debug staticlibs)
 depends=(
   desktop-file-utils shared-mime-info fontconfig freetype2 libgcc gettext glib2 glibc libpcap libunwind
   libx11 libxcursor libxext libxkbcommon libxi libxrandr systemd-libs wayland
-  vulkan-icd-loader gnutls alsa-lib libpulse gst-plugins-base-libs winetricks curl
+  vulkan-icd-loader gnutls alsa-lib libpulse gst-plugins-base-libs winetricks curl python
 )
 makedepends=(
   git ffmpeg libcups libgphoto2 libxcomposite libxinerama libxxf86vm mesa mingw-w64-gcc
@@ -86,4 +86,8 @@ package() {
   ln -s lindobe "$pkgdir/opt/adobewine"                  # menu entries made by 0.6 run /opt/adobewine/bin/adobewine
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  if [ -d fonts ]; then   # Selawik, the stand-in for Segoe UI: in the sources after 0.8.6
+    cp -r fonts "$pkgdir/opt/lindobe/"
+    install -Dm644 fonts/selawik/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE.selawik"
+  fi
 }

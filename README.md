@@ -140,3 +140,4 @@ first patches, and to NickPittas, switch87, nvb-uy, Cikappa2904 and everyone who
 
 The patches and scripts are licensed under the GNU LGPL 2.1 or later, the same as Wine (see [LICENSE](LICENSE)).
 DXVK, vkd3d-proton, nvidia-libs, wine-gecko and wine-mono come from their own projects and keep their own licenses.
+The included Selawik font is Microsoft's, under the SIL Open Font License ([fonts/](fonts/README.md)).

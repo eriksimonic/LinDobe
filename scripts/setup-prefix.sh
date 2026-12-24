@@ -3,7 +3,7 @@
 # Usage: scripts/setup-prefix.sh [--windows-fonts DIR] [--dpi N]
 #   --windows-fonts DIR   copy fonts from your own Windows installation (its C:\Windows\Fonts
 #                         folder, e.g. a mounted Windows partition). Strongly recommended:
-#                         Adobe's UI asks for Segoe UI, and Photoshop's menu bar crashes without it.
+#                         without them, setup makes Segoe UI, which Adobe's UI needs, from Selawik.
 #   --dpi N               UI scaling for the Adobe apps in DPI (96 = 100%, 144 = 150%, 192 = 200%), kept
 #                         as chosen. Default (or --dpi auto): your desktop's scale (Xft.dpi), followed at
 #                         every app start when you change it; 96 when it cannot be read.
@@ -11,6 +11,7 @@ set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 source "$LINDOBE_SRC/bin/drives.sh"
+source "$LINDOBE_SRC/bin/fonts.sh"
 # One setup at a time: two at once (a double start in the hub) download into the same files and break each other.
 # flock -o keeps the lock out of the programs setup starts, so a wineserver left running does not hold it.
 if [ -z "${LINDOBE_SETUP_LOCKED:-}" ] && command -v flock >/dev/null; then
@@ -210,18 +211,14 @@ fi
 # Fonts from your own Windows installation (Segoe UI and friends).
 if [ -n "$WINFONTS" ]; then
   [ -d "$WINFONTS" ] || { echo "not a folder: $WINFONTS" >&2; exit 1; }
-  cp -n "$WINFONTS"/*.[tToO][tT][fFcC] "$WINEPREFIX/drive_c/windows/Fonts/" 2>/dev/null || true
-elif ! ls "$WINEPREFIX/drive_c/windows/Fonts/"segoeui.ttf >/dev/null 2>&1; then
-  # No Windows fonts: Segoe UI made from Selawik, Microsoft's open metric-compatible
-  # fallback, if the system has it. It must really be named "Segoe UI": DirectWrite ignores
-  # FontSubstitutes, and Photoshop's menu bar hangs the UI without that family.
-  mapfile -t selawik < <(fc-list -f '%{file}\n' :family=Selawik 2>/dev/null)
-  if [ "${#selawik[@]}" -gt 0 ] &&
-     python3 "$LINDOBE_SRC/scripts/selawik-as-segoe.py" "$WINEPREFIX/drive_c/windows/Fonts" "${selawik[@]}" >/dev/null; then
-    echo "note: no Windows fonts given; Segoe UI was made from Selawik." >&2
+  aw_copy_windows_fonts "$WINFONTS"
+fi
+if [ -z "$(aw_font_file "$WINEPREFIX/drive_c/windows/Fonts" segoeui.ttf)" ]; then
+  if aw_make_segoe_ui; then
+    echo "note: no Segoe UI from Windows; it was made from Selawik, which LinDobe brings along." >&2
   else
-    echo "note: Segoe UI is missing. Run again with --windows-fonts <your Windows Fonts folder>," >&2
-    echo "      or install the Selawik fonts and run setup again." >&2
+    echo "WARNING: the font Segoe UI is missing, and Photoshop freezes without it. Install python3 and run setup" >&2
+    echo "         again, or run: lindobe setup --windows-fonts <your Windows Fonts folder>" >&2
   fi
 fi
 "$LINDOBE_SRC/scripts/register-fonts.sh"
