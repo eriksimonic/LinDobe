@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Photoshop no longer freezes at a blank home screen when Windows fonts are missing (#197).** Its menu bar needs the font Segoe UI, and only the Flatpak brought a stand-in (Selawik, Microsoft's open font). Now every package does. If you installed LinDobe without Windows fonts, run `lindobe setup` once after updating; Photoshop's start warns you if the font is still missing. `lindobe setup --windows-fonts` now also replaces the stand-in with the real fonts.
 - **Copy and paste works better in native Wayland mode.** This only concerns you if you switched Wine to its Wayland driver yourself. Pictures copied in Photoshop now arrive in Linux programs (patch 0279), and LinDobe uses the newer clipboard protocol, the only one KDE offers, so copied text gets through even when no app window has the focus (patch 0278). After copying in a Linux program, Photoshop now pastes that instead of its own earlier copy, because apps are told when you switch away (patch 0280).
 - **Typing works better in native Wayland mode.** Accents typed with dead keys (á, ã, ô) work (patch 0283), Ctrl+Enter ends text editing in Photoshop (patch 0282), and switching to a Linux program no longer empties a field whose text was selected (patch 0281).
 - **Open and Save dialogs accept paths with forward slashes.** Typing `C:/Pictures/photo.png` or `folder/photo.png` was refused as an invalid name (patch 0284).

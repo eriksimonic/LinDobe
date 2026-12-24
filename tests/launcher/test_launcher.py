@@ -85,7 +85,7 @@ class LauncherTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.source = self.root / 'source'
-        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/desktop-dpi.sh', 'bin/lindobe',
+        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/desktop-dpi.sh', 'bin/fonts.sh', 'bin/lindobe',
                          'config/apps.txt', 'config/lindobe.xml', 'scripts/install-launchers.sh'):
             target = self.source / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -151,6 +151,24 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('Adobe After Effects is not installed', result.stderr)
         self.assertEqual(self.launches(), [])
+
+    def test_photoshop_warns_when_segoe_ui_is_missing(self):   # it freezes without the font (#197)
+        result = self.run_script('bin/lindobe', 'photoshop')
+        self.assertIn('Segoe UI is missing', result.stderr)
+        self.assertEqual(len(self.launches()), 1)   # a warning, not a refusal
+
+    def test_font_file_must_also_be_registered(self):
+        fonts = self.prefix / 'drive_c/windows/Fonts'
+        fonts.mkdir(parents=True)
+        (fonts / 'SEGOEUI.TTF').touch()
+        registry = self.prefix / 'system.reg'
+        registry.write_text('"Meiryo"=str(7):"SEGOEUI.TTF,Segoe UI\\0"\n')   # a font link, not the font
+        self.assertIn('Segoe UI is missing', self.run_script('bin/lindobe', 'photoshop').stderr)
+        registry.write_text('"Segoe UI (TrueType)"="segoeui.ttf"\n')
+        self.assertNotIn('Segoe UI', self.run_script('bin/lindobe', 'photoshop').stderr)
+
+    def test_other_apps_do_not_warn_about_the_font(self):
+        self.assertNotIn('Segoe UI', self.run_script('bin/lindobe', 'audition').stderr)
 
     def test_newest_year_that_holds_the_program_is_started(self):
         (self.prefix / 'drive_c/Program Files/Adobe/Adobe Photoshop 2027').mkdir()   # left by an uninstall

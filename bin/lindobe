@@ -17,6 +17,7 @@ source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/app-catalog.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 source "$LINDOBE_SRC/bin/drives.sh"
+source "$LINDOBE_SRC/bin/fonts.sh"
 use_ie_licensing() {  # Adobe's Chromium licensing window draws nothing under Wine; without it Adobe uses the IE one
   local f r=1
   for f in "$WINEPREFIX/drive_c/Program Files"*"/Common Files/Adobe/Adobe Desktop Common/NGL/adobe_licensing_wf.exe"; do
@@ -169,7 +170,14 @@ PY
         [ -t 2 ] || aw_notify "LinDobe: $title is not installed" "$msg"
         exit 1
       fi
-      [ "$cmd" = photoshop ] && photoshop_wintab "$folder"
+      if [ "$cmd" = photoshop ]; then
+        photoshop_wintab "$folder"
+        if ! aw_has_segoe_ui; then   # it starts anyway, but blank and frozen (#197)
+          msg="The font Segoe UI is missing from this LinDobe prefix, and Photoshop will most likely freeze. Close the Adobe apps, run this once and start Photoshop again: lindobe setup"
+          echo "WARNING: $msg" >&2
+          [ -t 2 ] || aw_notify "LinDobe: Photoshop needs a font" "$msg"
+        fi
+      fi
       exe="C:\\Program Files\\Adobe\\${path//\//\\}"
       break
     done < "$ADOBE_APP_CATALOG"

@@ -39,9 +39,9 @@ You need:
 - about **25 GB** of free disk space (Wine build ~8 GB, each Adobe app 3-10 GB);
 - for the best results, **fonts from your own Windows installation** (a Windows
   partition, or a copy of `C:\Windows\Fonts`). Adobe's interface uses Segoe UI, and
-  Photoshop's menu bar crashes without it. Fonts are not included because they are
-  Microsoft's and cannot be redistributed. Without them, setup makes Segoe UI from
-  Microsoft's open fallback font Selawik if your distribution has it installed.
+  Photoshop freezes without it. That font is Microsoft's and cannot be redistributed, so
+  without your own copy setup makes a stand-in from Selawik, Microsoft's open font with the
+  same measurements, which LinDobe includes.
 
 Nothing is installed system-wide. The Wine build, the downloads and the Windows prefix all
 live in `~/.local/share/lindobe` (change it with the `LINDOBE_HOME` variable).
@@ -148,8 +148,8 @@ lindobe setup --windows-fonts /mnt/windows/Windows/Fonts
 This downloads DXVK, vkd3d-proton and (on NVIDIA) nvidia-libs, checks their checksums,
 installs wine-gecko, wine-mono, Microsoft's shader compiler and the core fonts through
 winetricks, and applies the settings the Adobe apps need. Leave out `--windows-fonts` if
-you have no Windows fonts at hand; setup then makes Segoe UI from Selawik when that font is
-installed, and you can run the command again later with your Windows fonts.
+you have no Windows fonts at hand; setup then makes Segoe UI from Selawik, which
+LinDobe includes, and you can run the command again later with your Windows fonts.
 
 ## 4. Install Creative Cloud and sign in
 

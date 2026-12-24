@@ -29,7 +29,7 @@ First steps for any problem:
 | Symptom | What to do |
 |---|---|
 | Black or empty windows, nothing renders | Check `vulkaninfo --summary` lists your GPU; on hybrid laptops try `LINDOBE_NVIDIA_OFFLOAD=1` |
-| Photoshop menu bar missing or white, UI frozen after start (100 % CPU) | Segoe UI is missing: `lindobe setup --windows-fonts <your Windows Fonts folder>`, or install the Selawik fonts and run `lindobe setup` again |
+| Photoshop's home screen stays blank and frozen, or its menu bar is missing or white | Segoe UI is missing from the prefix: close the Adobe apps and run `lindobe setup` once (LinDobe after 0.8.6 includes a stand-in font). With 0.8.6 or older, install the Selawik fonts first, or use `lindobe setup --windows-fonts <your Windows Fonts folder>` |
 | Text in some dialogs is blank | Same as above: add your Windows fonts |
 | A panel draws only after resizing | Please report it with `lindobe report`; resizing the window is the workaround |
 | Wrong scaling on HiDPI screens | The apps follow your desktop's scale (Xft.dpi): after you change it in the system settings, close the apps (`lindobe off`) and start them again. To choose another scale and keep it: `lindobe setup --dpi 144` (96 = 100 %, 144 = 150 %, 192 = 200 %); to follow the desktop again: `lindobe setup --dpi auto` |
