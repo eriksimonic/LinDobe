@@ -1,0 +1,74 @@
+Subject: [PATCH] winewayland: Support ext_data_control_v1.
+
+The clipboard manager protocol under its standardized name. KWin 6.8 offers only this one, so Wine fell back to the
+core protocol, where a program can set the clipboard only while one of its windows has the keyboard focus. Version 1
+has the same requests, events and arguments in the same order as version 2 of zwlr_data_control_v1, so the existing
+code drives it after binding by the new name. New is the primary_selection event, whose offers are destroyed.
+
+KWin 6.8.4, no Wine window focused: text set in Wine reached Linux programs 0 of 5 times before, 5 of 5 now.
+---
+--- a/dlls/winewayland.drv/wayland.c
++++ b/dlls/winewayland.drv/wayland.c
+@@ -183,8 +183,26 @@
+     }
+     else if (strcmp(interface, "zwlr_data_control_manager_v1") == 0)
+     {
+-        process_wayland.zwlr_data_control_manager_v1 =
+-            wl_registry_bind(registry, id, &zwlr_data_control_manager_v1_interface, 1);
++        if (!process_wayland.zwlr_data_control_manager_v1)
++            process_wayland.zwlr_data_control_manager_v1 =
++                wl_registry_bind(registry, id, &zwlr_data_control_manager_v1_interface, 1);
++    }
++    else if (strcmp(interface, "ext_data_control_manager_v1") == 0)
++    {
++        /* The standardized version of zwlr_data_control_manager_v1, and the only one KWin offers. Version 1 has
++         * the same requests, events and arguments in the same order as version 2 of the wlr protocol. Only the
++         * interface names differ, and the one sent when binding is the only one the compositor sees, so the wlr
++         * code drives it as is. */
++        if (!process_wayland.zwlr_data_control_manager_v1)
++        {
++            static struct wl_interface ext_data_control_manager_v1_interface;
++
++            ext_data_control_manager_v1_interface = zwlr_data_control_manager_v1_interface;
++            ext_data_control_manager_v1_interface.name = "ext_data_control_manager_v1";
++            ext_data_control_manager_v1_interface.version = 1;
++            process_wayland.zwlr_data_control_manager_v1 =
++                wl_registry_bind(registry, id, &ext_data_control_manager_v1_interface, 1);
++        }
+     }
+     else if (strcmp(interface, "wl_data_device_manager") == 0)
+     {
+@@ -379,7 +397,7 @@
+         if (!process_wayland.wl_data_device_manager)
+             ERR("Wayland compositor doesn't support optional wl_data_device_manager (clipboard won't work)\n");
+         else
+-            ERR("Wayland compositor doesn't support optional zwlr_data_control_manager_v1 (clipboard functionality will be limited)\n");
++            ERR("Wayland compositor doesn't support optional ext_data_control_manager_v1 or zwlr_data_control_manager_v1 (clipboard functionality will be limited)\n");
+     }
+ 
+     if (!process_wayland.xdg_toplevel_icon_manager_v1)
+--- a/dlls/winewayland.drv/wayland_data_device.c
++++ b/dlls/winewayland.drv/wayland_data_device.c
+@@ -598,11 +598,22 @@
+ {
+ }
+ 
++static void data_control_device_primary_selection(
++    void *data,
++    struct zwlr_data_control_device_v1 *zwlr_data_control_device_v1,
++    struct zwlr_data_control_offer_v1 *zwlr_data_control_offer_v1)
++{
++    /* Windows has no primary selection (sent by ext_data_control_device_v1 only, we bind version 1 of the wlr one). */
++    if (zwlr_data_control_offer_v1)
++        wayland_data_offer_destroy(zwlr_data_control_offer_v1_get_user_data(zwlr_data_control_offer_v1));
++}
++
+ static const struct zwlr_data_control_device_v1_listener data_control_device_listener =
+ {
+     data_control_device_data_offer,
+     data_control_device_selection,
+     data_control_device_finished,
++    data_control_device_primary_selection,
+ };
+ 
+ /**********************************************************************

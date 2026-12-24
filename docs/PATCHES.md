@@ -234,6 +234,8 @@ to WineHQ; help with that is very welcome.
 | 0275 | d2d1 | Rotated bitmap brushes are scaled along the right axes. In Lightroom Classic, portrait thumbnails in the Library grid and filmstrip were cut off or missing |
 | 0276 | comdlg32 | In a file dialog, selecting a folder and pressing Open opens the folder. Before, the button did nothing (#181) |
 | 0277 | winex11 | A colour-keyed window inside another window no longer gets an X window of its own. Lightroom had an invisible one over the whole desktop, and clicks in other programs were lost while it ran (#198, since 0.8.1, from 0263) |
+| 0278 | winewayland | Native Wayland mode: the newer clipboard protocol (`ext_data_control_v1`), the only one KDE offers. Text copied in an app reaches Linux programs also when no app window has the focus |
+| 0279 | winewayland | Native Wayland mode: pictures copied as Windows bitmaps, as Photoshop does, reach Linux programs, and the other way round (image/bmp) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
