@@ -1,0 +1,23 @@
+Subject: [PATCH] comdlg32: Accept forward slashes in the file name box.
+
+Windows takes "/" as a path separator there. Wine answered "A filename cannot contain any of the following characters"
+for C:/dir/file as well as dir/file, in GetOpenFileName, GetSaveFileName and the IFileDialog dialogs. The names are now
+converted when the edit box is read, which both kinds of dialogs share. Text with "://" is left alone.
+---
+--- a/dlls/comdlg32/filedlg.c
++++ b/dlls/comdlg32/filedlg.c
+@@ -778,6 +778,14 @@
+ 	  nFileCount = 1;
+ 	}
+ 
++        /* Windows accepts "/" as a path separator too, in both kinds of dialogs. Leave URLs alone. */
++        if (!wcsstr(lpstrEdit, L"://"))
++        {
++            UINT i;
++            for (i = 0; i < nFileIndex; i++)
++                if ((*lpstrFileList)[i] == '/') (*lpstrFileList)[i] = '\\';
++        }
++
+         /* trailing \0 */
+         (*lpstrFileList)[nFileIndex++] = '\0';
+ 
