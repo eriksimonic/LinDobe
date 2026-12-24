@@ -1,0 +1,418 @@
+Subject: [PATCH] win32u, winewayland: Support dead keys.
+
+Accents typed with dead keys were lost on Wayland: xkbcommon has no character for a dead key, so the layout tables had
+none either, and win32u did not know WCH_DEAD. The tables now carry dead keys as Windows layouts do (WCH_DEAD, the
+character in a 0xff entry, combinations in pDeadKey, taken from the user's compose rules), and ToUnicodeEx returns -1 for
+a dead key and combines it with the next character, or returns both. MapVirtualKey(MAPVK_VK_TO_CHAR) sets the top bit.
+winex11 translates its keys itself and does not change.
+
+br layout, dead acute, grave, tilde and circumflex: "aeaao" before, "áéàãô" now, the same as with winex11. The accent
+followed by a space gives the accent, as on Windows.
+---
+--- a/dlls/win32u/input.c
++++ b/dlls/win32u/input.c
+@@ -449,19 +449,47 @@
+ 
+ #define NEXT_ENTRY(t, e) ((void *)&(e)->wch[(t)->nModifications])
+ 
+-static void kbd_tables_init_vk2char( const KBDTABLES *tables, BYTE vk2char[0x100] )
++/* 0283: Where a key is a dead key, its entry has WCH_DEAD and the next one, with VirtualKey 0xff, the character. */
++#define DEAD_CHAR_VKEY 0xff
++
++static WCHAR kbd_tables_get_wchar( const VK_TO_WCHAR_TABLE *table, const VK_TO_WCHARS1 *entry, UINT mod, BOOL *dead )
++{
++    WCHAR wch = entry->wch[mod];
++
++    if ((*dead = wch == WCH_DEAD))
++    {
++        entry = NEXT_ENTRY(table, entry);
++        wch = entry->VirtualKey == DEAD_CHAR_VKEY ? entry->wch[mod] : WCH_NONE;
++        if (wch == WCH_NONE) *dead = FALSE;
++    }
++    return wch;
++}
++
++/* the character a dead key and the next character make together, 0 if they do not combine */
++static WCHAR kbd_tables_compose( const KBDTABLES *tables, WCHAR dead, WCHAR wch )
++{
++    const DEADKEY *entry;
++
++    for (entry = tables->pDeadKey; entry && entry->dwBoth; entry++)
++        if (entry->dwBoth == MAKELONG( wch, dead )) return entry->wchComposed;
++
++    return 0;
++}
++
++static void kbd_tables_init_vk2char( const KBDTABLES *tables, BYTE vk2char[0x100], BOOL dead[0x100] )
+ {
+     const VK_TO_WCHAR_TABLE *table;
+     const VK_TO_WCHARS1 *entry;
+ 
+     memset( vk2char, 0, 0x100 );
++    memset( dead, 0, 0x100 * sizeof(*dead) );
+ 
+     for (table = tables->pVkToWcharTable; table->pVkToWchars; table++)
+     {
+         for (entry = table->pVkToWchars; entry->VirtualKey; entry = NEXT_ENTRY(table, entry))
+         {
+-            if (entry->VirtualKey & ~0xff) continue;
+-            vk2char[entry->VirtualKey] = entry->wch[0];
++            if (entry->VirtualKey & ~0xff || entry->VirtualKey == DEAD_CHAR_VKEY) continue;
++            vk2char[entry->VirtualKey] = kbd_tables_get_wchar( table, entry, 0, &dead[entry->VirtualKey] );
+         }
+     }
+ }
+@@ -504,6 +532,7 @@
+     {
+         for (entry = table->pVkToWchars; entry->VirtualKey; entry = NEXT_ENTRY(table, entry))
+         {
++            if (entry->VirtualKey == DEAD_CHAR_VKEY) continue;
+             for (mod = 0; mod < table->nModifications; ++mod)
+             {
+                 if (entry->wch[mod] == WCH_NONE || entry->wch[mod] != wch) continue;
+@@ -517,12 +546,13 @@
+     return wch >= 0x0080 ? -1 : 0;
+ }
+ 
+-static WCHAR kbd_tables_vkey_to_wchar( const KBDTABLES *tables, UINT vkey, const BYTE *state )
++static WCHAR kbd_tables_vkey_to_wchar( const KBDTABLES *tables, UINT vkey, const BYTE *state, BOOL *dead )
+ {
+     UINT mod, caps_mod, alt, ctrl, caps;
+     const VK_TO_WCHAR_TABLE *table;
+     const VK_TO_WCHARS1 *entry;
+ 
++    *dead = FALSE;
+     alt = state[VK_MENU] & 0x80;
+     ctrl = state[VK_CONTROL] & 0x80;
+     caps = state[VK_CAPITAL] & 1;
+@@ -544,14 +574,15 @@
+         if (table->nModifications <= mod) continue;
+         for (entry = table->pVkToWchars; entry->VirtualKey; entry = NEXT_ENTRY(table, entry))
+         {
+-            if (entry->VirtualKey != vkey) continue;
++            if (entry->VirtualKey != vkey || vkey == DEAD_CHAR_VKEY) continue;
+             /* SGCAPS attribute may be set on entries where VK_CAPITAL and VK_SHIFT behave differently.
+              * The entry corresponds to the mapping when Caps Lock is on, and a second entry follows it
+              * with the mapping when Caps Lock is off.
+              */
+             if ((entry->Attributes & SGCAPS) && !caps) entry = NEXT_ENTRY(table, entry);
+-            if ((entry->Attributes & CAPLOK) && table->nModifications > caps_mod) return entry->wch[caps_mod];
+-            return entry->wch[mod];
++            if ((entry->Attributes & CAPLOK) && table->nModifications > caps_mod)
++                return kbd_tables_get_wchar( table, entry, caps_mod, dead );
++            return kbd_tables_get_wchar( table, entry, mod, dead );
+         }
+     }
+ 
+@@ -1354,6 +1385,7 @@
+ UINT WINAPI NtUserMapVirtualKeyEx( UINT code, UINT type, HKL layout )
+ {
+     USHORT vsc2vk[0x300];
++    BOOL dead[0x100];
+     BYTE vk2char[0x100];
+     const KBDTABLES *kbd_tables;
+     UINT ret = 0;
+@@ -1416,10 +1448,10 @@
+         }
+         break;
+     case MAPVK_VK_TO_CHAR:
+-        kbd_tables_init_vk2char( kbd_tables, vk2char );
++        kbd_tables_init_vk2char( kbd_tables, vk2char, dead );
+         if (code >= ARRAY_SIZE(vk2char)) ret = 0;
+         else if (code >= 'A' && code <= 'Z') ret = code;
+-        else ret = vk2char[code];
++        else ret = vk2char[code] | (dead[code] ? 0x80000000 : 0);
+         break;
+     default:
+         FIXME_(keyboard)( "unknown type %d\n", type );
+@@ -1528,7 +1560,10 @@
+ INT WINAPI NtUserToUnicodeEx( UINT virt, UINT scan, const BYTE *state,
+                               WCHAR *str, int size, UINT flags, HKL layout )
+ {
++    struct user_thread_info *info = get_user_thread_info();
+     const KBDTABLES *kbd_tables;
++    WCHAR dead_char, composed;
++    BOOL dead = FALSE;
+     INT len;
+ 
+     TRACE_(keyboard)( "virt %#x, scan %#x, state %p, str %p, size %d, flags %#x, layout %p.\n",
+@@ -1539,15 +1574,42 @@
+ 
+     if (!(kbd_tables = user_driver->pKbdLayerDescriptor( layout ))) kbd_tables = &kbdus_tables;
+     if (scan & 0x8000) str[0] = 0; /* key up */
+-    else str[0] = kbd_tables_vkey_to_wchar( kbd_tables, virt, state );
++    else str[0] = kbd_tables_vkey_to_wchar( kbd_tables, virt, state, &dead );
+     if (size > 1) str[1] = 0;
+ 
+     if (str[0] != WCH_NONE) len = 1;
+     else str[0] = len = 0;
+ 
++    /* 0283: a dead key waits for the next character, both come out when they do not combine */
++    if (len && !(scan & 0x8000) && (dead || info->dead_char))
++    {
++        if (!(dead_char = info->dead_char))
++        {
++            dead_char = str[0];
++            len = -1;
++        }
++        else if ((composed = kbd_tables_compose( kbd_tables, dead_char, str[0] )))
++        {
++            str[0] = composed;
++            dead_char = 0;
++        }
++        else
++        {
++            if (size > 1)
++            {
++                str[1] = str[0];
++                str[0] = dead_char;
++                if (size > 2) str[2] = 0;
++                len = 2;
++            }
++            dead_char = 0;
++        }
++        if (!(flags & 4)) info->dead_char = dead_char; /* 4: do not change the keyboard state */
++    }
++
+     if (kbd_tables != &kbdus_tables) user_driver->pReleaseKbdTables( kbd_tables );
+ 
+-    TRACE_(keyboard)( "ret %d, str %s.\n", len, debugstr_wn(str, len) );
++    TRACE_(keyboard)( "ret %d, str %s.\n", len, debugstr_wn(str, abs( len )) );
+     return len;
+ }
+ 
+--- a/dlls/win32u/ntuser_private.h
++++ b/dlls/win32u/ntuser_private.h
+@@ -125,6 +125,7 @@
+     HIMC                          default_imc;            /* default input context */
+     HKL                           kbd_layout;             /* Current keyboard layout */
+     UINT                          kbd_layout_id;          /* Current keyboard layout ID */
++    WCHAR                         dead_char;              /* 0283: dead key waiting for the next character */
+     struct raw_mouse              raw_mouse;              /* accumulated hardware raw mouse frames */
+     INPUT                         mouse_motion;           /* accumulated hardware mouse motion */
+     HWND                          mouse_hwnd;             /* hardware mouse motion target window */
+--- a/dlls/winewayland.drv/wayland_keyboard.c
++++ b/dlls/winewayland.drv/wayland_keyboard.c
+@@ -94,7 +94,8 @@
+     VSC_VK vsc2vk_e1[0x100];
+ 
+     VK_TO_WCHAR_TABLE vk_to_wchar_table[2];
+-    VK_TO_WCHARS8 vk_to_wchars8[0x100 * 2 /* SGCAPS */];
++    VK_TO_WCHARS8 vk_to_wchars8[0x100 * 3 /* SGCAPS, dead characters */];
++    DEADKEY *dead_keys;
+     VK_TO_BIT vk2bit[4];
+     union
+     {
+@@ -125,7 +126,10 @@
+ static void xkb_layout_release(struct layout *layout)
+ {
+     if (!InterlockedDecrement(&layout->ref))
++    {
++        free(layout->dead_keys);
+         free(layout);
++    }
+ }
+ 
+ #define EXTRA_SCAN2VK \
+@@ -393,6 +397,123 @@
+     else return LongToHandle(MAKELONG(locale, 0xf000 | layout->layout_id));
+ }
+ 
++/* 0283: dead keys. The character of the accent alone, as on Windows, and the combinations of the user's compose rules */
++static WCHAR dead_keysym_to_wchar(xkb_keysym_t keysym)
++{
++    switch (keysym)
++    {
++    case XKB_KEY_dead_grave: return '`';
++    case XKB_KEY_dead_acute: return 0x00b4;
++    case XKB_KEY_dead_circumflex: return '^';
++    case XKB_KEY_dead_tilde: return '~';
++    case XKB_KEY_dead_macron: return 0x00af;
++    case XKB_KEY_dead_breve: return 0x02d8;
++    case XKB_KEY_dead_abovedot: return 0x02d9;
++    case XKB_KEY_dead_diaeresis: return 0x00a8;
++    case XKB_KEY_dead_abovering: return 0x00b0;
++    case XKB_KEY_dead_doubleacute: return 0x02dd;
++    case XKB_KEY_dead_caron: return 0x02c7;
++    case XKB_KEY_dead_cedilla: return 0x00b8;
++    case XKB_KEY_dead_ogonek: return 0x02db;
++    case XKB_KEY_dead_iota: return 0x037a;
++    case XKB_KEY_dead_belowdot: return 0x0323;
++    case XKB_KEY_dead_hook: return 0x0309;
++    case XKB_KEY_dead_horn: return 0x031b;
++    case XKB_KEY_dead_stroke: return '/';
++    case XKB_KEY_dead_currency: return 0x00a4;
++    case XKB_KEY_dead_greek: return 0x00b5;
++    default: return 0;
++    }
++}
++
++static struct xkb_compose_state *get_compose_state(void)
++{
++    static struct xkb_compose_state *state;
++    static BOOL initialized;
++    struct xkb_compose_table *table;
++    const char *locale;
++
++    if (initialized) return state;
++    initialized = TRUE;
++
++    /* not from setlocale: that gives "C", without any combination, when the locale is not installed */
++    if (!(locale = getenv("LC_ALL")) || !*locale)
++        if (!(locale = getenv("LC_CTYPE")) || !*locale)
++            locale = getenv("LANG");
++    if (!locale || !*locale || !strcmp(locale, "C") || !strcmp(locale, "POSIX") || !strncmp(locale, "C.", 2))
++        locale = "en_US.UTF-8";
++
++    table = xkb_compose_table_new_from_locale(process_wayland.keyboard.xkb_context, locale,
++                                              XKB_COMPOSE_COMPILE_NO_FLAGS);
++    if (!table) table = xkb_compose_table_new_from_locale(process_wayland.keyboard.xkb_context, "en_US.UTF-8",
++                                                          XKB_COMPOSE_COMPILE_NO_FLAGS);
++    if (!table) WARN("No compose rules for %s, dead keys do not combine\n", debugstr_a(locale));
++    else
++    {
++        state = xkb_compose_state_new(table, XKB_COMPOSE_STATE_NO_FLAGS);
++        xkb_compose_table_unref(table);
++    }
++    return state;
++}
++
++static WCHAR compose_dead_key(struct xkb_compose_state *state, xkb_keysym_t dead, WCHAR wch)
++{
++    char utf8[16];
++    WCHAR ret[4];
++    DWORD len;
++
++    if (wch == ' ') return dead_keysym_to_wchar(dead);
++
++    xkb_compose_state_reset(state);
++    xkb_compose_state_feed(state, dead);
++    if (xkb_compose_state_get_status(state) != XKB_COMPOSE_COMPOSING) return 0;
++    xkb_compose_state_feed(state, xkb_utf32_to_keysym(wch));
++    if (xkb_compose_state_get_status(state) != XKB_COMPOSE_COMPOSED) return 0;
++    if (xkb_compose_state_get_utf8(state, utf8, sizeof(utf8)) <= 0) return 0;
++    if (RtlUTF8ToUnicodeN(ret, sizeof(ret), &len, utf8, strlen(utf8)) || len != sizeof(WCHAR)) return 0;
++    return ret[0];
++}
++
++static void add_dead_keys(struct layout *layout, const xkb_keysym_t *deads, UINT dead_count)
++{
++    struct xkb_compose_state *state;
++    const VK_TO_WCHARS8 *entry;
++    UINT i, j, mod, char_count = 0, count = 0;
++    WCHAR *chars, composed;
++
++    if (!dead_count || !(state = get_compose_state())) return;
++
++    /* every character of the layout may follow a dead key */
++    if (!(chars = malloc(ARRAY_SIZE(layout->vk_to_wchars8) * 8 * sizeof(*chars)))) return;
++    for (entry = layout->vk_to_wchars8; entry->VirtualKey; entry++)
++    {
++        if (entry->VirtualKey == 0xff) continue;
++        for (mod = 0; mod < 8; mod++)
++        {
++            if (entry->wch[mod] < ' ' || entry->wch[mod] == WCH_NONE || entry->wch[mod] == WCH_DEAD) continue;
++            for (i = 0; i < char_count; i++) if (chars[i] == entry->wch[mod]) break;
++            if (i == char_count) chars[char_count++] = entry->wch[mod];
++        }
++    }
++
++    if ((layout->dead_keys = calloc(char_count * dead_count + 1, sizeof(*layout->dead_keys))))
++    {
++        for (i = 0; i < dead_count; i++)
++        {
++            for (j = 0; j < char_count; j++)
++            {
++                if (!(composed = compose_dead_key(state, deads[i], chars[j]))) continue;
++                layout->dead_keys[count].dwBoth = MAKELONG(chars[j], dead_keysym_to_wchar(deads[i]));
++                layout->dead_keys[count++].wchComposed = composed;
++            }
++        }
++        layout->tables.pDeadKey = layout->dead_keys;
++    }
++    free(chars);
++
++    TRACE("%u dead keys, %u combinations\n", dead_count, count);
++}
++
+ static void add_xkb_layout(const char *xkb_layout, struct xkb_keymap *xkb_keymap,
+                             xkb_layout_index_t xkb_group, LANGID lang)
+ {
+@@ -406,6 +527,8 @@
+     VK_TO_WCHARS8 *vk2wchars_entry;
+     struct layout *layout;
+     const USHORT *scan2vk;
++    xkb_keysym_t deads[32];
++    UINT dead_count = 0;
+     WCHAR *names_str;
+     WORD index = 0;
+     char *ptr;
+@@ -546,7 +669,8 @@
+     {
+         WORD scan = key2scan(keyc - 8), vkey = scan2vk[scan];
+         VK_TO_WCHARS8 vkey2wch = {.VirtualKey = vkey}, caps_vkey2wch = vkey2wch;
+-        BOOL found = FALSE, caps_found = FALSE;
++        VK_TO_WCHARS8 dead_vkey2wch = {.VirtualKey = 0xff};
++        BOOL found = FALSE, caps_found = FALSE, dead_found = FALSE;
+         uint32_t caps_ret, shift_ret;
+         unsigned int mod;
+ 
+@@ -579,6 +703,27 @@
+             else if (!(ret = xkb_state_key_get_utf32(xkb_state, keyc))) vkey2wch.wch[mod] = WCH_NONE;
+             else vkey2wch.wch[mod] = ret;
+ 
++            dead_vkey2wch.wch[mod] = WCH_NONE;
++            if (vkey2wch.wch[mod] == WCH_NONE && !(mod_mask & control_mask))
++            {
++                xkb_keysym_t keysym = xkb_state_key_get_one_sym(xkb_state, keyc);
++                WCHAR dead = dead_keysym_to_wchar(keysym);
++                UINT i;
++
++                for (i = 0; dead && i < dead_count; i++) if (deads[i] == keysym) break;
++                if (dead && i == dead_count)
++                {
++                    if (dead_count < ARRAY_SIZE(deads)) deads[dead_count++] = keysym;
++                    else dead = 0;
++                }
++                if (dead)
++                {
++                    vkey2wch.wch[mod] = WCH_DEAD;
++                    dead_vkey2wch.wch[mod] = dead;
++                    dead_found = TRUE;
++                }
++            }
++
+             if (vkey2wch.wch[mod] != WCH_NONE) found = TRUE;
+ 
+             xkb_state_update_mask(xkb_state, 0, 0, mod_mask | capslock_mask, 0, 0, xkb_group);
+@@ -593,7 +738,7 @@
+ 
+         if (!found) continue;
+ 
+-        if (caps_found)
++        if (caps_found && !dead_found)
+         {
+             TRACE("vkey %#06x + CAPS -> %s\n", caps_vkey2wch.VirtualKey, debugstr_wn(caps_vkey2wch.wch, 8));
+             caps_vkey2wch.Attributes = SGCAPS;
+@@ -610,9 +755,11 @@
+ 
+         TRACE("vkey %#06x -> %s\n", vkey2wch.VirtualKey, debugstr_wn(vkey2wch.wch, 8));
+         *vk2wchars_entry++ = vkey2wch;
++        if (dead_found) *vk2wchars_entry++ = dead_vkey2wch;
+     }
+ 
+     xkb_state_unref(xkb_state);
++    add_dead_keys(layout, deads, dead_count);
+ 
+     TRACE("Created layout entry=%p index=%04x lang=%04x id=%04x\n", layout, layout->index, layout->lang, layout->layout_id);
+     list_add_tail(&xkb_layouts, &layout->entry);
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -28,6 +28,7 @@
+ #include <pthread.h>
+ #include <wayland-client.h>
+ #include <xkbcommon/xkbcommon.h>
++#include <xkbcommon/xkbcommon-compose.h>
+ #include <xkbcommon/xkbregistry.h>
+ #include "cursor-shape-v1-client-protocol.h"
+ #include "pointer-constraints-unstable-v1-client-protocol.h"

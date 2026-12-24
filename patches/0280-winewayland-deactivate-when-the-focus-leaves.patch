@@ -1,0 +1,193 @@
+Subject: [PATCH] winewayland: Deactivate the foreground window when another application takes the focus.
+
+The keyboard leave event did not change the foreground window (a FIXME), so an app was never told that the user had
+switched to a Linux program. Photoshop rereads the clipboard only when it is activated: after copying a picture in a
+Linux program it pasted its own older copy. Open menus also stayed open.
+
+A leave is often followed by an enter for another Wine window, in this or another process, so the loss counts only when
+none came within 100 ms. The event thread then waits with a timeout; otherwise it blocks as before. WM_CANCELMODE and
+the switch to the desktop window are what winex11 does on FocusOut.
+
+Photoshop 2027 offline on KWin 6.8.4, copy in Photoshop, copy a 640x400 picture in a Linux program, paste in Photoshop:
+its own 300x200 before, the 640x400 one now. Switches between Wine windows, dialogs and processes send the same messages
+as before.
+---
+--- a/dlls/winewayland.drv/wayland_keyboard.c
++++ b/dlls/winewayland.drv/wayland_keyboard.c
+@@ -701,6 +701,13 @@
+  *          Keyboard handling
+  */
+ 
++/* 0280: The compositor reports a focus change as a leave, then an enter, possibly to another Wine process and, when a
++ * window closes, a little later. Only when no Wine window got the focus after this many ms has another application taken
++ * it. Used by the event thread only. */
++#define FOCUS_LOSS_DELAY 100
++static BOOL focus_loss_pending;
++static UINT focus_loss_time;
++
+ static HWND wayland_keyboard_get_focused_hwnd(void)
+ {
+     struct wayland_keyboard *keyboard = &process_wayland.keyboard;
+@@ -788,6 +795,35 @@
+     xkb_keymap_unref(xkb_keymap);
+ }
+ 
++BOOL wayland_keyboard_has_focus(void)
++{
++    return !!wayland_keyboard_get_focused_hwnd();
++}
++
++/* time in ms until wayland_keyboard_focus_loss_expired is due, -1 when nothing is pending */
++int wayland_keyboard_focus_loss_timeout(void)
++{
++    UINT elapsed;
++
++    if (!focus_loss_pending) return -1;
++    elapsed = NtGetTickCount() - focus_loss_time;
++    return elapsed < FOCUS_LOSS_DELAY ? FOCUS_LOSS_DELAY - elapsed : 0;
++}
++
++void wayland_keyboard_focus_loss_expired(void)
++{
++    HWND foreground = NtUserGetForegroundWindow();
++    DWORD pid = 0;
++
++    focus_loss_pending = FALSE;
++    if (!foreground || wayland_keyboard_has_focus()) return;
++    /* the window of another Wine process has the focus, or that process handles the loss */
++    if (!NtUserGetWindowThread(foreground, &pid) || pid != GetCurrentProcessId()) return;
++
++    TRACE("foreground=%p\n", foreground);
++    NtUserPostMessage(foreground, WM_WAYLAND_LOST_FOREGROUND, 0, 0);
++}
++
+ static void keyboard_handle_enter(void *private, struct wl_keyboard *wl_keyboard,
+                                   uint32_t serial, struct wl_surface *wl_surface,
+                                   struct wl_array *keys)
+@@ -806,6 +842,8 @@
+     hwnd = wl_surface_get_user_data(wl_surface);
+     TRACE("serial=%u hwnd=%p\n", serial, hwnd);
+ 
++    focus_loss_pending = FALSE;
++
+     pthread_mutex_lock(&keyboard->mutex);
+     keyboard->focused_hwnd = hwnd;
+     pthread_mutex_unlock(&keyboard->mutex);
+@@ -836,6 +874,10 @@
+ 
+     InterlockedExchange(&process_wayland.input_serial, serial);
+ 
++    /* also when the surface is already gone: its window was closed */
++    focus_loss_pending = TRUE;
++    focus_loss_time = NtGetTickCount();
++
+     if (!wl_surface) return;
+ 
+     /* The wl_surface user data remains valid and immutable for the whole
+@@ -851,8 +893,6 @@
+     /* The spec for the leave event tells us to treat all keys as released,
+      * and for any key repetition to stop. */
+     release_all_keys(hwnd);
+-
+-    /* FIXME: update foreground window as well */
+ }
+ 
+ static void send_right_control(HWND hwnd, uint32_t state)
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -71,6 +71,7 @@
+     WM_WAYLAND_INIT_DISPLAY_DEVICES = WM_WINE_FIRST_DRIVER_MSG,
+     WM_WAYLAND_CONFIGURE,
+     WM_WAYLAND_SET_FOREGROUND,
++    WM_WAYLAND_LOST_FOREGROUND,
+     WM_WAYLAND_DND,
+ };
+ 
+@@ -457,6 +458,9 @@
+  *          Wayland Keyboard
+  */
+ 
++BOOL wayland_keyboard_has_focus(void);
++int wayland_keyboard_focus_loss_timeout(void);
++void wayland_keyboard_focus_loss_expired(void);
+ void wayland_keyboard_init(struct wl_keyboard *wl_keyboard);
+ void wayland_keyboard_deinit(void);
+ const KBDTABLES *WAYLAND_KbdLayerDescriptor(HKL hkl);
+--- a/dlls/winewayland.drv/waylanddrv_main.c
++++ b/dlls/winewayland.drv/waylanddrv_main.c
+@@ -24,6 +24,8 @@
+ 
+ #include "config.h"
+ 
++#include <errno.h>
++#include <poll.h>
+ #include <stdlib.h>
+ 
+ #include "ntstatus.h"
+@@ -104,11 +106,43 @@
+     return STATUS_UNSUCCESSFUL;
+ }
+ 
++/* wl_display_dispatch_queue with a timeout (libwayland has one since 1.23 only): 0 when it elapsed */
++static int dispatch_queue_timeout(int timeout)
++{
++    struct wl_display *display = process_wayland.wl_display;
++    struct wl_event_queue *queue = process_wayland.wl_event_queue;
++    struct pollfd pfd = {.fd = wl_display_get_fd(display), .events = POLLIN};
++    int ret;
++
++    if (wl_display_prepare_read_queue(display, queue) == -1)
++        return (ret = wl_display_dispatch_queue_pending(display, queue)) ? ret : 1;
++
++    if (wl_display_flush(display) == -1 && errno == EAGAIN) pfd.events |= POLLOUT;
++
++    ret = poll(&pfd, 1, timeout);
++    if (ret <= 0 || !(pfd.revents & ~POLLOUT))
++    {
++        wl_display_cancel_read(display);
++        if (ret == -1 && errno != EINTR) return -1;
++        return ret ? 1 : 0;
++    }
++    if (wl_display_read_events(display) == -1) return -1;
++    return wl_display_dispatch_queue_pending(display, queue) == -1 ? -1 : 1;
++}
++
+ static NTSTATUS waylanddrv_unix_read_events(void *arg)
+ {
+-    while (wl_display_dispatch_queue(process_wayland.wl_display,
+-                                     process_wayland.wl_event_queue) != -1)
+-        continue;
++    int timeout, ret;
++
++    do
++    {
++        /* 0280: wait with a timeout only while a focus loss is pending */
++        if ((timeout = wayland_keyboard_focus_loss_timeout()) == -1)
++            ret = wl_display_dispatch_queue(process_wayland.wl_display,
++                                            process_wayland.wl_event_queue);
++        else if (!(ret = dispatch_queue_timeout(timeout)))
++            wayland_keyboard_focus_loss_expired();
++    } while (ret != -1);
+     /* This function only returns on a fatal error, e.g., if our connection
+      * to the Wayland server is lost. */
+     return STATUS_UNSUCCESSFUL;
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -908,7 +908,16 @@
+         wayland_configure_window(hwnd);
+         return 0;
+     case WM_WAYLAND_SET_FOREGROUND:
+-        NtUserSetForegroundWindowInternal(hwnd);
++        /* 0280: not when the focus is gone again by the time a busy app gets here */
++        if (wayland_keyboard_has_focus()) NtUserSetForegroundWindowInternal(hwnd);
++        return 0;
++    case WM_WAYLAND_LOST_FOREGROUND:
++        /* 0280: another application took the focus, tell the app as winex11 does on FocusOut */
++        if (wayland_keyboard_has_focus() || hwnd != NtUserGetForegroundWindow()) return 0;
++        if (!(NtUserGetWindowLongW(hwnd, GWL_STYLE) & WS_MINIMIZE))
++            send_message(hwnd, WM_CANCELMODE, 0, 0);
++        if (!wayland_keyboard_has_focus() && hwnd == NtUserGetForegroundWindow())
++            NtUserSetForegroundWindowInternal(NtUserGetDesktopWindow());
+         return 0;
+     case WM_WAYLAND_DND:
+         wayland_dnd_message(hwnd, wp, lp);

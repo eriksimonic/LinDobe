@@ -236,6 +236,10 @@ to WineHQ; help with that is very welcome.
 | 0277 | winex11 | A colour-keyed window inside another window no longer gets an X window of its own. Lightroom had an invisible one over the whole desktop, and clicks in other programs were lost while it ran (#198, since 0.8.1, from 0263) |
 | 0278 | winewayland | Native Wayland mode: the newer clipboard protocol (`ext_data_control_v1`), the only one KDE offers. Text copied in an app reaches Linux programs also when no app window has the focus |
 | 0279 | winewayland | Native Wayland mode: pictures copied as Windows bitmaps, as Photoshop does, reach Linux programs, and the other way round (image/bmp) |
+| 0280 | winewayland | Native Wayland mode: apps are told when a Linux program takes the focus (they were not), so Photoshop pastes what was copied there instead of its own older copy, and open menus close |
+| 0281 | winewayland | Native Wayland mode: switching to a Linux program no longer deletes the selected text of a field |
+| 0282 | imm32, win32u | With an input method active (always so in native Wayland mode) each key reached the app twice, first as VK_PROCESSKEY; Photoshop ignored Ctrl+Enter |
+| 0283 | win32u, winewayland | Native Wayland mode: accents typed with dead keys (á, ã, ô) work, as on Windows and in the default X11 mode |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

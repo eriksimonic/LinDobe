@@ -1,0 +1,74 @@
+Subject: [PATCH] imm32: Claim keys only when the driver's input method takes them from ImeToAsciiEx.
+
+With an input method active, Wine's IME claimed every key, so each one reached the app twice: as VK_PROCESSKEY, then as
+itself. Only winemac handles keys that way. On Wayland and X11 the host's input method sees a key before Wine does, and
+those that arrive are not for it. winewayland always counts as having an input method, and there Photoshop ignored
+Ctrl+Enter, which ends text editing.
+---
+--- a/dlls/imm32/ime.c
++++ b/dlls/imm32/ime.c
+@@ -552,6 +552,7 @@
+ 
+ BOOL WINAPI ImeProcessKey( HIMC himc, UINT vkey, LPARAM lparam, BYTE *state )
+ {
++    struct ime_driver_call_params params = {.himc = himc};
+     INPUTCONTEXT *ctx;
+     LRESULT ret;
+ 
+@@ -559,6 +560,10 @@
+ 
+     if (!is_ime_hkl( GetKeyboardLayout( 0 ) )) return FALSE;
+ 
++    /* 0282: On Wayland and X11 the host's input method sees every key before Wine does, and those that arrive are not
++     * for it. Claiming them here sent each one twice, first as VK_PROCESSKEY; Photoshop then ignored Ctrl+Enter. */
++    if (!NtUserMessageCall( 0, WINE_IME_HANDLES_KEYS, 0, 0, &params, NtUserImeDriverCall, FALSE )) return FALSE;
++
+     if (!(ctx = ImmLockIMC( himc ))) return FALSE;
+     ret = TRUE; /* TODO: should be ctx->fOpen */
+     switch (LOWORD(vkey))
+--- a/dlls/win32u/driver.c
++++ b/dlls/win32u/driver.c
+@@ -674,6 +674,12 @@
+     return STATUS_NOT_IMPLEMENTED;
+ }
+ 
++/* 0282: whether the driver's input method gets its keys through ImeToAsciiEx */
++BOOL driver_ime_handles_keys(void)
++{
++    return user_driver->pImeToAsciiEx != nulldrv_ImeToAsciiEx;
++}
++
+ static void nulldrv_NotifyIMEStatus( HWND hwnd, UINT status )
+ {
+ }
+--- a/dlls/win32u/imm.c
++++ b/dlls/win32u/imm.c
+@@ -725,6 +725,8 @@
+     case WINE_IME_POST_UPDATE:
+         post_ime_update( hwnd, wparam, (WCHAR **)lparam, (struct ime_update **)params );
+         return 0;
++    case WINE_IME_HANDLES_KEYS:
++        return driver_ime_handles_keys();
+     default:
+         ERR( "Unknown IME driver call %#x\n", call );
+         return 0;
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -404,6 +404,7 @@
+ 
+ /* driver.c */
+ extern const struct user_driver_funcs *user_driver;
++extern BOOL driver_ime_handles_keys(void);
+ 
+ extern ULONG_PTR zero_bits;
+ 
+--- a/include/ntuser.h
++++ b/include/ntuser.h
+@@ -679,6 +679,7 @@
+ {
+     WINE_IME_TO_ASCII_EX,
+     WINE_IME_POST_UPDATE,  /* for the user drivers */
++    WINE_IME_HANDLES_KEYS,
+ };
+ 
+ /* NtUserImeDriverCall params */
