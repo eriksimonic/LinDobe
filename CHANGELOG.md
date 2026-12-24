@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Copy and paste works better in native Wayland mode.** This only concerns you if you switched Wine to its Wayland driver yourself. Pictures copied in Photoshop now arrive in Linux programs (patch 0279), and LinDobe uses the newer clipboard protocol, the only one KDE offers, so copied text gets through even when no app window has the focus (patch 0278). Known issue: after copying in a Linux program, Photoshop may still paste its own earlier copy.
+
 ## 0.8.6 - 2026-12-23
 
 - **Clicks in other programs work while Lightroom is open (#198).** On desktops with window effects, such as KDE Plasma, Lightroom put an invisible window over the whole screen, and mouse clicks in every other program were lost until it was closed. This was a mistake in LinDobe 0.8.1 to 0.8.5: a hidden part inside Lightroom's window got a desktop window of its own. In a test, 0 of 10 clicks reached another program before and 10 of 10 now (patch 0277, corrects 0263).

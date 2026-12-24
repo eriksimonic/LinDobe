@@ -1,0 +1,81 @@
+Subject: [PATCH] winewayland: Translate bitmaps (CF_DIB) on the clipboard.
+
+Photoshop copies pictures as Windows bitmaps, and the driver had no Wayland type for them: nothing arrived in Linux
+programs. CF_DIB is now image/bmp in both directions, as in winex11. Files with an impossible header are refused.
+
+Photoshop 2027: a copied 300x200 selection arrives with all 60000 pixels right; before, nothing was offered.
+---
+--- a/dlls/winewayland.drv/wayland_data_device.c
++++ b/dlls/winewayland.drv/wayland_data_device.c
+@@ -212,6 +212,63 @@
+     return data;
+ }
+ 
++/* Offset of the pixels in a packed DIB: header, bit field masks and color table. 0 if it isn't one. */
++static size_t packed_dib_bits_offset(const BITMAPINFOHEADER *header, size_t size)
++{
++    ULONGLONG offset, colors;
++
++    if (size < sizeof(*header) || header->biSize < sizeof(*header)) return 0;
++    if (header->biCompression == BI_JPEG || header->biCompression == BI_PNG) return 0;
++
++    colors = header->biClrUsed;
++    if (!colors && header->biBitCount <= 8) colors = 1 << header->biBitCount;
++    offset = header->biSize;
++    if (header->biCompression == BI_BITFIELDS)
++        offset = max(offset, sizeof(*header) + 3 * sizeof(DWORD));
++    offset += colors * sizeof(RGBQUAD);
++
++    return offset < size ? offset : 0;
++}
++
++/* A BMP file is a packed DIB (CF_DIB) after a file header. */
++static void *export_image_bmp(void *data, size_t size, size_t *ret_size)
++{
++    size_t offset = packed_dib_bits_offset(data, size);
++    BITMAPFILEHEADER *bfh;
++
++    if (!offset || !(bfh = malloc(sizeof(*bfh) + size))) return NULL;
++
++    bfh->bfType = 0x4d42; /* "BM" */
++    bfh->bfSize = sizeof(*bfh) + size;
++    bfh->bfReserved1 = 0;
++    bfh->bfReserved2 = 0;
++    bfh->bfOffBits = sizeof(*bfh) + offset;
++    memcpy(bfh + 1, data, size);
++
++    *ret_size = sizeof(*bfh) + size;
++    return bfh;
++}
++
++static void *import_image_bmp(void *data, size_t size, size_t *ret_size)
++{
++    const BITMAPFILEHEADER *bfh = data;
++    size_t offset, bits_size;
++    char *ret;
++
++    if (size < sizeof(*bfh) || bfh->bfType != 0x4d42 /* "BM" */) return NULL;
++    if (!(offset = packed_dib_bits_offset((const BITMAPINFOHEADER *)(bfh + 1), size - sizeof(*bfh)))) return NULL;
++    /* The file may have a gap before the pixels, a packed DIB can't. */
++    if (bfh->bfOffBits < sizeof(*bfh) + offset || bfh->bfOffBits >= size) return NULL;
++
++    bits_size = size - bfh->bfOffBits;
++    if (!(ret = malloc(offset + bits_size))) return NULL;
++    memcpy(ret, bfh + 1, offset);
++    memcpy(ret + offset, (const char *)data + bfh->bfOffBits, bits_size);
++
++    *ret_size = offset + bits_size;
++    return ret;
++}
++
+ /* Order is important. When selecting a mime-type for a clipboard format we
+  * will choose the first entry that matches the specified clipboard format. */
+ static struct data_device_format supported_formats[] =
+@@ -223,6 +280,7 @@
+     {"image/jpeg", 0, jfifW, export_data, import_data},
+     {"image/gif", 0, gifW, export_data, import_data},
+     {"image/svg+xml", 0, image_svg_xmlW, export_data, import_data},
++    {"image/bmp", CF_DIB, NULL, export_image_bmp, import_image_bmp},
+     {"application/x-riff", CF_RIFF, NULL, export_data, import_data},
+     {"audio/wav", CF_WAVE, NULL, export_data, import_data},
+     {"audio/x-wav", CF_WAVE, NULL, export_data, import_data},
