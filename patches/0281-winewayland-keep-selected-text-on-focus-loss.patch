@@ -1,0 +1,21 @@
+Subject: [PATCH] winewayland: Do not cancel a composition that does not exist.
+
+When the text input lost the focus, an empty composition update was posted every time. Edit controls take it as a
+composition that ended without text and replace the selected text with nothing: switching to a Linux program and back
+emptied the selected field (edit control: 3 of 3 times before, 0 of 3 now; Photoshop's Image Size then complained about
+an invalid number).
+---
+--- a/dlls/winewayland.drv/wayland_text_input.c
++++ b/dlls/winewayland.drv/wayland_text_input.c
+@@ -115,7 +115,10 @@
+     zwp_text_input_v3_commit(text_input->zwp_text_input_v3);
+     if (text_input->focused_hwnd)
+     {
+-        post_ime_update(text_input->focused_hwnd, 0, NULL, NULL);
++        /* 0281: Cancel a composition only when there is one: apps handle the empty update as a composition that
++         * ended without text, and that deletes the selected text of an edit control. */
++        if (text_input->current_preedit.string)
++            post_ime_update(text_input->focused_hwnd, 0, NULL, NULL);
+         text_input->focused_hwnd = NULL;
+     }
+     wayland_text_input_reset_all_state(text_input);
