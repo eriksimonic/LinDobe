@@ -4,6 +4,7 @@
 
 - **Copy and paste works better in native Wayland mode.** This only concerns you if you switched Wine to its Wayland driver yourself. Pictures copied in Photoshop now arrive in Linux programs (patch 0279), and LinDobe uses the newer clipboard protocol, the only one KDE offers, so copied text gets through even when no app window has the focus (patch 0278). After copying in a Linux program, Photoshop now pastes that instead of its own earlier copy, because apps are told when you switch away (patch 0280).
 - **Typing works better in native Wayland mode.** Accents typed with dead keys (á, ã, ô) work (patch 0283), Ctrl+Enter ends text editing in Photoshop (patch 0282), and switching to a Linux program no longer empties a field whose text was selected (patch 0281).
+- **Open and Save dialogs accept paths with forward slashes.** Typing `C:/Pictures/photo.png` or `folder/photo.png` was refused as an invalid name (patch 0284).
 
 ## 0.8.6 - 2026-12-23
 
