@@ -1,0 +1,148 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winex11: keep click-through layered overlays unmanaged and hide them on owner focus loss.
+
+Patch 0030 manages plain popups owned by WS_EX_LAYERED windows (and calls
+make_owner_managed() on their owner) while intending to leave menus and
+tooltips unmanaged via !(ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST)).
+
+However, MFC's EnableToolTips() creates a hidden tooltips_class32 window
+owned by each popup with ex_style == 0 (no WS_EX_TOOLWINDOW or WS_EX_TOPMOST
+yet) and class style CS_SAVEBITS. In Lightroom Classic, that tooltip owned by
+the WS_EX_LAYERED | WS_EX_TRANSPARENT Loupe Info overlay ("DSC_...") matched
+0030, which triggered make_owner_managed() on the overlay itself
+(override-redirect 1 -> 0). Once managed as a _NET_WM_WINDOW_TYPE_DIALOG,
+Wayland compositors (COSMIC) ignored Lightroom's (x, y) placement and
+centered the info label in the middle of the window.
+
+1. Exclude menus (#32768), save-bits / drop-shadow popups (CS_SAVEBITS |
+   CS_DROPSHADOW, the same check patch 0255 already uses), and click-through
+   WS_EX_TRANSPARENT layered owners from 0030's rule so the overlay stays
+   unmanaged and positioned at Lightroom's exact (x, y).
+2. Because XWayland stacks unmanaged (override-redirect) windows above other
+   applications, track unmanaged click-through layered popups and unmap them
+   when their owner loses focus (FocusOut) and remap them when their owner
+   regains focus (FocusIn), so they never float over other apps like Chrome.
+---
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -725,6 +725,7 @@
+     if (event->mode == NotifyGrab || event->mode == NotifyUngrab) return FALSE;
+ 
+     xim_set_focus( hwnd, TRUE );
++    sync_owned_overlays( event->display, hwnd, TRUE );
+ 
+     if (use_take_focus) return TRUE;
+ 
+@@ -749,6 +750,7 @@
+ 
+     x11drv_thread_data()->last_focus = hwnd;
+     xim_set_focus( hwnd, FALSE );
++    sync_owned_overlays( display, hwnd, FALSE );
+ 
+     if (is_virtual_desktop()) return;
+     if (hwnd != NtUserGetForegroundWindow()) return;
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -422,6 +422,63 @@
+     return ret;
+ }
+ 
++/* Unmanaged click-through layered popups (WS_EX_LAYERED | WS_EX_TRANSPARENT, e.g. Lightroom's Loupe Info
++ * overlay) stay override-redirect so Wayland compositors do not recenter them, but XWayland keeps
++ * override-redirect windows above other applications. Unmap them while their owner lacks focus and remap
++ * them when the owner regains focus. */
++static pthread_mutex_t overlay_list_mutex = PTHREAD_MUTEX_INITIALIZER;
++static HWND *overlay_list;
++static UINT overlay_count, overlay_alloc;
++
++static void overlay_list_update( HWND hwnd, BOOL add )
++{
++    UINT i;
++
++    pthread_mutex_lock( &overlay_list_mutex );
++    for (i = 0; i < overlay_count; i++) if (overlay_list[i] == hwnd) break;
++    if (add && i == overlay_count)
++    {
++        if (overlay_count == overlay_alloc)
++        {
++            UINT alloc = overlay_alloc ? overlay_alloc * 2 : 16;
++            HWND *list = realloc( overlay_list, alloc * sizeof(*list) );
++            if (list) { overlay_list = list; overlay_alloc = alloc; }
++        }
++        if (overlay_count < overlay_alloc) overlay_list[overlay_count++] = hwnd;
++    }
++    else if (!add && i < overlay_count) overlay_list[i] = overlay_list[--overlay_count];
++    pthread_mutex_unlock( &overlay_list_mutex );
++}
++
++void sync_owned_overlays( Display *display, HWND owner, BOOL show )
++{
++    HWND local[32], *list = local;
++    UINT i, count;
++    BOOL changed = FALSE;
++
++    pthread_mutex_lock( &overlay_list_mutex );
++    count = overlay_count;
++    if (count > ARRAY_SIZE(local) && !(list = malloc( count * sizeof(*list) ))) count = 0;
++    if (count) memcpy( list, overlay_list, count * sizeof(*list) );
++    pthread_mutex_unlock( &overlay_list_mutex );
++
++    for (i = 0; i < count; i++)
++    {
++        struct x11drv_win_data *data;
++        if (NtUserGetWindowRelative( list[i], GW_OWNER ) != owner) continue;
++        if (!(data = get_win_data( list[i] ))) continue;
++        if (!data->managed && data->whole_window && data->desired_state.wm_state == NormalState && data->layered)
++        {
++            if (show) XMapWindow( display, data->whole_window );
++            else XUnmapWindow( display, data->whole_window );
++            changed = TRUE;
++        }
++        release_win_data( data );
++    }
++    if (changed) XFlush( display );
++    if (list != local) free( list );
++}
++
+ static BOOL has_owned_popups( HWND hwnd )
+ {
+     HWND *list;
+@@ -542,7 +599,10 @@
+     if ((style & WS_POPUP) && !(ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST)))
+     {
+         HWND owner = NtUserGetWindowRelative( hwnd, GW_OWNER );
+-        if (owner && (NtUserGetWindowLongW( owner, GWL_EXSTYLE ) & WS_EX_LAYERED)) return TRUE;
++        if (owner && (NtUserGetWindowLongW( owner, GWL_EXSTYLE ) & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) == WS_EX_LAYERED &&
++            NtUserGetClassLongW( hwnd, GCW_ATOM ) != 32768 /* menu */ &&
++            !(NtUserGetClassLongW( hwnd, GCL_STYLE ) & (CS_SAVEBITS | CS_DROPSHADOW)))
++            return TRUE;
+         /* a dialog-framed popup with an owner is a palette: it follows the owner in the window
+          * manager's stacking. Unmanaged it stays above every other application (Photoshop's
+          * contextual task bar). */
+@@ -2890,6 +2950,7 @@
+     data->whole_colormap = 0;
+     data->managed = FALSE;
+     managed_list_update( data->hwnd, FALSE );
++    overlay_list_update( data->hwnd, FALSE );
+ 
+     memset( &data->desired_state, 0, sizeof(data->desired_state) );
+     memset( &data->pending_state, 0, sizeof(data->pending_state) );
+@@ -3662,6 +3723,8 @@
+         !(ex_style & WS_EX_APPWINDOW) && NtUserGetWindowRelative( hwnd, GW_OWNER ) && !fullscreen)
+         is_managed = FALSE;
+     if (is_managed) window_set_managed( data, TRUE );
++    overlay_list_update( hwnd, !data->managed && (new_style & WS_POPUP) &&
++                         (ex_style & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) == (WS_EX_LAYERED | WS_EX_TRANSPARENT) );
+ 
+     old_rects = data->rects;
+     was_fullscreen = data->is_fullscreen;
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -745,6 +745,7 @@
+ extern void net_active_window_notify( unsigned long serial, Window window, Time time );
+ extern void net_active_window_init( struct x11drv_thread_data *data );
+ extern BOOL window_is_unmanaged( HWND hwnd );
++extern void sync_owned_overlays( Display *display, HWND owner, BOOL show );
+ extern void net_supported_init( struct x11drv_thread_data *data );
+ extern BOOL is_net_supported( Atom atom );
+ 
