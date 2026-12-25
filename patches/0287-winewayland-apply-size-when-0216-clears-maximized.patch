@@ -1,0 +1,44 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: keep compositor size when 0216 clears MAXIMIZED on floating desktops.
+
+Patch 0216 clears WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED when the compositor's
+maximized size does not match the monitor's full Win32 work area (e.g. because
+of a top bar or dock). On tiling compositors (Hyprland), TILED remains set in
+state, so `if (state)` still applies the configured width/height.
+
+On floating Wayland compositors (COSMIC, KDE, GNOME), a maximized configure
+has only MAXIMIZED set (no TILED). Clearing MAXIMIZED makes `state == 0`, so
+`if (state)` falls into `else { width = height = 0; }` and discards the
+compositor's maximized size completely — clicking Maximize or pressing Super+M
+leaves the window stuck at its previous size.
+
+Remember when 0216 stripped MAXIMIZED and still apply the configured width and
+height while keeping MAXIMIZED cleared in `state`.
+---
+diff --git a/dlls/winewayland.drv/window.c b/dlls/winewayland.drv/window.c
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -684,6 +684,7 @@ static void wayland_configure_window(HWND hwnd)
+     BOOL needs_exit_size_move = FALSE;
+     BOOL restoring_from_minimize = FALSE;
+     BOOL keep_on_monitor = FALSE;
++    BOOL use_configured_size = FALSE;
+     struct wayland_win_data *data;
+     RECT rect, surface_rect;
+ 
+@@ -736,13 +737,14 @@ static void wayland_configure_window(HWND hwnd)
+             TRACE("hwnd=%p maximized %dx%d != monitor work area %s: treated as a normal window\n", hwnd,
+                   (int)(conf.right - conf.left), (int)(conf.bottom - conf.top), wine_dbgstr_rect(&mi.rcWork));
+             surface->processing.state &= ~WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED;
++            use_configured_size = TRUE;
+         }
+     }
+ 
+     state = surface->processing.state;
+     /* Ignore size hints if we don't have a state that requires strict
+      * size adherence, in order to avoid spurious resizes. */
+-    if (state)
++    if (state || use_configured_size)
+     {
+         width = surface->processing.rect.right - surface->processing.rect.left;
+         height = surface->processing.rect.bottom - surface->processing.rect.top;

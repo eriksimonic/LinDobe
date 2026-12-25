@@ -241,6 +241,20 @@ to WineHQ; help with that is very welcome.
 | 0282 | imm32, win32u | With an input method active (always so in native Wayland mode) each key reached the app twice, first as VK_PROCESSKEY; Photoshop ignored Ctrl+Enter |
 | 0283 | win32u, winewayland | Native Wayland mode: accents typed with dead keys (á, ã, ô) work, as on Windows and in the default X11 mode |
 | 0284 | comdlg32 | Open and Save dialogs accept paths typed with `/` (`C:/dir/file`, `dir/file`), as on Windows |
+| 0285 | gdiplus | `get_bitmap_sample_size()` uses `floorf`/`ceilf` for `InterpolationModeNearestNeighbor` instead of `gdip_round()`, fixing a 1px magenta (`0xffcd0084`) out-of-range sentinel line across Lightroom Classic's 9-slice buttons at 150% DPI |
+| 0286 | kernelbase | Reading a file's version info no longer maps and relocates the whole file as an image. Lightroom Classic asks for the version of `Photoshop.exe` 72 times per star rating and froze for about 7 s each time |
+| 0287 | winewayland | Native Wayland mode: the size of a maximized window is kept when 0216 treats it as a normal one; without a tiled state it was thrown away and the window stayed at its old size (seen on COSMIC) |
+| 0288 | winewayland | Native Wayland mode: an app no longer hangs for good when the compositor holds all three window buffers, as COSMIC does while a window is resized by its edge |
+| 0289 | winewayland | Native Wayland mode: popups of the same window are stacked as in Win32. Lightroom's Create New Mask menu opened behind the Masks panel |
+| 0290 | winewayland | Native Wayland mode: a window update skipped for want of a buffer (0288) is repeated at the next frame, not at the app's next message. Parts of Lightroom's masking tools stayed missing until the mouse moved |
+| 0291 | winewayland | Native Wayland mode: a window larger than the screen no longer loses what it has drawn when a child window presents |
+| 0292 | winewayland | Native Wayland mode: the work area is taken from the size the compositor gives a maximized window. With a panel or dock, maximizing Lightroom needed two clicks |
+| 0293 | winewayland | Native Wayland mode: after a resize the old picture stays until the app has painted the new layout, 0.7 s at most, and areas not painted yet are black instead of white. Made for Lightroom on COSMIC, also checked on GNOME |
+| 0294 | comctl32 | A list view with nothing to scroll passes the mouse wheel to its parent. In Lightroom Classic the wheel did nothing over Presets, Folders and the other lists in the left panel |
+| 0295 | winex11 | Do not manage tooltips/menus (`CS_SAVEBITS`/`CS_DROPSHADOW`, `#32768`) or popups owned by click-through (`WS_EX_TRANSPARENT`) layered windows in `0030`, fixing Lightroom Classic's Loupe Info overlay (`DSC_...`) being forced managed and centered in the middle of the window |
+| 0296 | dxcore | Answers the memory budget query and accepts memory reservations. Windows ML (DxO PureRAW 6) took "not implemented" as a broken GPU and used the CPU (#212) |
+| 0297 | dxcore | Leaves Mesa's software renderer out of the GPU list when there is a real GPU; Windows ML picked it and fell back to the CPU (#212) |
+| 0298 | ntdll | Environment variables for a single program: `HKCU\Software\Wine\AppDefaults\<exe>\Environment` (#212) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

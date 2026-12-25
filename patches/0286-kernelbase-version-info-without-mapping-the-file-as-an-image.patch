@@ -1,0 +1,57 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] kernelbase: read version info without mapping the file as an image.
+
+GetFileVersionInfoSizeExW and GetFileVersionInfoExW loaded the file with
+LOAD_LIBRARY_AS_IMAGE_RESOURCE. A module that cannot get its preferred base
+(any 64-bit exe, while the application's own exe is at 0x140000000) is then
+relocated as a whole on every call.
+
+Lightroom Classic asks for the version of Photoshop.exe (266 MB) 72 times,
+with two mappings each, whenever a photo gets a star rating: the UI froze for
+about 7 s per key press. Map the file as plain data instead, which reads only
+the pages used. A rating now takes about 35 ms.
+---
+--- a/dlls/kernelbase/version.c
++++ b/dlls/kernelbase/version.c
+@@ -772,7 +772,9 @@
+     if (flags & ~FILE_VER_GET_LOCALISED)
+         FIXME("flags 0x%lx ignored\n", flags & ~FILE_VER_GET_LOCALISED);
+ 
+-    if ((hModule = LoadLibraryExW( filename, 0, LOAD_LIBRARY_AS_IMAGE_RESOURCE )))
++    /* A plain file mapping: as an image, a module that cannot get its preferred base is relocated as a whole, on every
++     * call. Lightroom Classic asks for the version of Photoshop.exe (260 MB) 144 times per rating, which took 7 s. */
++    if ((hModule = LoadLibraryExW( filename, 0, LOAD_LIBRARY_AS_DATAFILE )))
+     {
+         HRSRC hRsrc = NULL;
+         if (!(flags & FILE_VER_GET_LOCALISED))
+@@ -791,8 +793,8 @@
+         }
+         FreeLibrary( hModule );
+     }
+-    /* Mapping a system32 dll as an image resource maps Wine's builtin in its place (load order), which may carry no
+-     * version resource. Windows reads the file on disk, so read it directly when the mapped image had none. */
++    /* A module that is already loaded is used as it is, and Wine's builtin may carry no version resource. Windows
++     * reads the file on disk, so read it directly when the module had none. */
+     if (magic == 1)
+     {
+         HANDLE handle = CreateFileW( filename, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+@@ -879,7 +881,7 @@
+     if (flags & ~FILE_VER_GET_LOCALISED)
+         FIXME("flags 0x%lx ignored\n", flags & ~FILE_VER_GET_LOCALISED);
+ 
+-    if ((hModule = LoadLibraryExW( filename, 0, LOAD_LIBRARY_AS_IMAGE_RESOURCE )))
++    if ((hModule = LoadLibraryExW( filename, 0, LOAD_LIBRARY_AS_DATAFILE )))
+     {
+         HRSRC hRsrc = NULL;
+         if (!(flags & FILE_VER_GET_LOCALISED))
+@@ -901,8 +903,8 @@
+         }
+         FreeLibrary( hModule );
+     }
+-    /* Mapping a system32 dll as an image resource maps Wine's builtin in its place (load order), which may carry no
+-     * version resource. Windows reads the file on disk, so read it directly when the mapped image had none. */
++    /* A module that is already loaded is used as it is, and Wine's builtin may carry no version resource. Windows
++     * reads the file on disk, so read it directly when the module had none. */
+     if (magic == 1)
+     {
+         HANDLE handle = CreateFileW( filename, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,

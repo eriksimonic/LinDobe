@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.8.7 - 2026-12-24
+## 0.8.8 - 2026-12-25
+
+This is the first download since 0.8.6: 0.8.7 was tagged but never published, and everything listed under it is in here.
+
+- **Lightroom Classic no longer freezes at every star rating.** With Photoshop installed, Lightroom reads Photoshop's version 72 times per rating, and Wine loaded the whole 260 MB program each time. On our laptop the window froze for up to 5 seconds per rating before, and under 0.1 seconds now. Contributed (#209, patch 0286).
+- **The mouse wheel scrolls Lightroom Classic's left panel** when the pointer is over a list such as Folders or Presets. Contributed (#211, patch 0294).
+- **No more magenta line across Lightroom Classic's buttons** at 150% scaling. Contributed (#207, patch 0285).
+- **Lightroom Classic's photo info stays at the photo's corner.** On some Wayland desktops, such as COSMIC, it sat in the middle of the window. It also hides while another program is in front. Contributed (#208, patch 0295).
+- **Lightroom Classic works better in native Wayland mode.** This only concerns you if you switched Wine to its Wayland driver yourself. The Masks panel is drawn completely, the Create New Mask menu opens in front of it, and maximizing takes one click on desktops with a panel. Contributed (#210, patches 0287 to 0293).
+- **First steps towards DxO PureRAW 6 (#212).** Windows' machine learning library can use the graphics card for it instead of the processor: Wine answers its question about graphics memory (contributed, patch 0296) and no longer offers it Mesa's software renderer as a graphics card (patch 0297). A single program can now have its own environment settings (patch 0298). PureRAW does not work out of the box yet.
+
+## 0.8.7 - 2026-12-24 (not published, included in 0.8.8)
 
 - **Photoshop no longer freezes at a blank home screen when Windows fonts are missing (#197).** Its menu bar needs the font Segoe UI, and only the Flatpak brought a stand-in (Selawik, Microsoft's open font). Now every package does. If you installed LinDobe without Windows fonts, run `lindobe setup` once after updating; Photoshop's start warns you if the font is still missing. `lindobe setup --windows-fonts` now also replaces the stand-in with the real fonts.
 - **Copy and paste works better in native Wayland mode.** This only concerns you if you switched Wine to its Wayland driver yourself. Pictures copied in Photoshop now arrive in Linux programs (patch 0279), and LinDobe uses the newer clipboard protocol, the only one KDE offers, so copied text gets through even when no app window has the focus (patch 0278). After copying in a Linux program, Photoshop now pastes that instead of its own earlier copy, because apps are told when you switch away (patch 0280).

@@ -538,6 +538,17 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0274 (2026-12-23): msvcrt: tmpfile() opens the file GetTempFileNameW created instead of deleting and recreating it (two
   threads could share one file); windowscodecs: progressive JPEGs stay in memory up to 256 MB, libjpeg's default is 1 MB.
   Photoshop's Adjustments previews. tests/misc/wicmt.c, 8 threads: up to 168 of 544 decodes wrong before, 0 after.
+- 0285 (2026-12-25): gdiplus: get_bitmap_sample_size() uses floorf/ceilf for InterpolationModeNearestNeighbor (and
+  default) instead of gdip_round(). With PixelOffsetModeHalf/HighQuality (pixel_offset=0.0) and a fractional source
+  origin >= 0.5 (Lightroom Classic's 9-slice buttons at 150% DPI: srcy=9.67), gdip_round(9.67)=10 set src_rect->Y=10
+  while floorf(9.67)=9 sampled row 9, returning 0xffcd0084 (magenta) and logging 30,722 "out of range pixel requested"
+  errors. Test: tests/gdiplus/nearestfrac.c.
+- 0295 (2026-12-25): winex11: exclude menus (#32768), CS_SAVEBITS/CS_DROPSHADOW tooltips and click-through
+  WS_EX_TRANSPARENT layered owners from 0030's layered-owner managed rule. MFC's EnableToolTips() creates a hidden
+  tooltips_class32 (ex_style=0, CS_SAVEBITS) owned by Lightroom Classic's WS_EX_LAYERED|WS_EX_TRANSPARENT Loupe Info
+  overlay ("DSC_..."); 0030 matched the tooltip and called make_owner_managed() on the overlay (override-redirect
+  1 -> 0), so Wayland compositors (COSMIC) centered the info label in the middle of Lightroom instead of the top-left
+  of the photo canvas.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
@@ -548,3 +559,27 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
+- 0286 (2026-12-25): new; kernelbase version info maps the file with LOAD_LIBRARY_AS_DATAFILE instead of
+  LOAD_LIBRARY_AS_IMAGE_RESOURCE, which relocated all of Photoshop.exe (266 MB) 144 times per star rating in Lightroom
+  Classic. tests/misc/verinfo.c.
+- 0287 (2026-12-25): new; winewayland keeps the configured size when 0216 clears MAXIMIZED and no TILED state is set.
+- 0288 (2026-12-25): new; winewayland waits 16 ms at most for a free SHM buffer. COSMIC can hold all three until the
+  UI thread handles the next configure, which it never did while blocked.
+- 0289 (2026-12-25): new; winewayland stacks owned popups in their Win32 z-order.
+- 0290 (2026-12-25): new, needs 0288; winewayland repeats a skipped flush on the next frame callback.
+- 0291 (2026-12-25): new; winewayland no longer puts a transparent dummy buffer over the contents of a window that is
+  larger than the screen.
+- 0292 (2026-12-25): new; winewayland takes the work area from the size of a maximized window (3/4 of the monitor or
+  more; smaller ones are tiles and stay with 0216).
+- 0293 (2026-12-25): new, needs 0287 and 0290; winewayland holds the flushes of a resized toplevel until nothing is left
+  to paint for three frames (700 ms at most), and fills new window surfaces with black.
+- 0287 to 0293 only affect native Wayland mode. Made for Lightroom Classic on COSMIC, also checked on GNOME Shell.
+  Not tested on KDE, on tiling desktops or with other Adobe apps.
+- 0294 (2026-12-25): new; comctl32 list views with no scroll range forward WM_MOUSEWHEEL with DefWindowProc and return 0,
+  once per message. Lightroom Classic's left-panel lists did not scroll the panel around them. tests/misc/lvwheel.c.
+- 0296 (2026-12-25): new; dxcore: AdapterMemoryBudget in QueryState and SetState, for Windows ML (DxO PureRAW 6). Public #212.
+  tests/dxcore/budget.c: 20 failures on two GPUs before, 0 after.
+- 0297 (2026-12-25): new; dxcore drops lavapipe (vendor 0x10005) from the list when another adapter exists, IsHardware 0
+  for it otherwise. tests/dxcore/dxdev.c with VK_ADD_DRIVER_FILES: adapter 0 was llvmpipe, D3D12CreateDevice 0x887a0002.
+- 0298 (2026-12-25): new; ntdll sets the values of AppDefaults\<exe>\Environment for that program, whether the launcher or
+  another program starts it. tests/misc/envshow.c.
