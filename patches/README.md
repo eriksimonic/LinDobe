@@ -625,3 +625,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0317 (2026-12-25): new; dwrite: whitespace at line ends, trimming, underlines through objects, caret positions, points in
   right-to-left text and HitTestTextRange() like native. A text layout of spaces only crashed. Replaces the right-to-left
   search of 0017. tests/dwrite/caret.c: 360 of 375 texts as on Windows 11 (left: tabs, a zero width space, another font).
+- 0312 (2026-12-25): new library; reports success for MddBootstrapInitialize, so DxO PureRAW 6 uses the runtime DLLs in its
+  own folder. Contributed (#212). Only PureRAWv6.exe prefers it to its own copy (config/pureraw.reg, bin/pureraw.sh).

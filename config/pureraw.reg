@@ -1,0 +1,8 @@
+REGEDIT4
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\PureRAWv6.exe\Environment]
+"QSG_RHI_BACKEND"="opengl"
+"QTWEBENGINE_CHROMIUM_FLAGS"="--disable-gpu --disable-gpu-compositing"
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\PureRAWv6.exe\DllOverrides]
+"microsoft.windowsappruntime.bootstrap"="builtin"

@@ -17,6 +17,7 @@
 - **Menus are no longer cut off at the edge of the window in native Wayland mode** on desktops such as COSMIC. Contributed (#216, patch 0303).
 - **Photoshop no longer loses a click or brush stroke about two minutes after it starts.** Adobe's background service then brought an invisible window to the front. Nothing changed on screen, but Photoshop ignored the next click on the picture (patch 0310).
 - **Programs see the serial number of the right disk.** On a PC with more than one disk, `C:` got the serial of whichever disk was listed last, and that could change when a disk was plugged in. DxO PureRAW 6 then took it for a new computer and lost its activation. Photoshop and Lightroom Classic stayed signed in when the serial changed in our test. Contributed (#214, patch 0299).
+- **DxO PureRAW 6 works without setting anything by hand (#212),** on its own and from Lightroom Classic's plug-in, with the graphics card doing the processing. Install it with `lindobe run`. What it needs is set only for PureRAW, so your Adobe apps don't change. Contributed (patch 0312).
 
 ## 0.8.8 - 2026-12-25
 
