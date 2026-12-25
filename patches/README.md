@@ -573,3 +573,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   flush wl_display and match child-root pointer focus in WAYLAND_SysCommand (SC_MOVE/SC_SIZE); exclude
   WS_EX_TRANSPARENT overlays from floating_panel_parent so Loupe Info stays a subsurface instead of floating
   above other apps.
+- 0295 (local): winewayland: bound wayland_buffer_queue_get_free_buffer() wait to 50 ms instead of blocking
+  forever in wl_display_dispatch_queue() (fixes permanent UI deadlock on COSMIC when drag-resizing holds
+  all 3 SHM buffers while waiting for the main thread to process xdg_toplevel.configure).
