@@ -548,3 +548,16 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
+- 0287 (2026-12-25): new; winewayland keeps the configured size when 0216 clears MAXIMIZED and no TILED state is set.
+- 0288 (2026-12-25): new; winewayland waits 16 ms at most for a free SHM buffer. COSMIC can hold all three until the
+  UI thread handles the next configure, which it never did while blocked.
+- 0289 (2026-12-25): new; winewayland stacks owned popups in their Win32 z-order.
+- 0290 (2026-12-25): new, needs 0288; winewayland repeats a skipped flush on the next frame callback.
+- 0291 (2026-12-25): new; winewayland no longer puts a transparent dummy buffer over the contents of a window that is
+  larger than the screen.
+- 0292 (2026-12-25): new; winewayland takes the work area from the size of a maximized window (3/4 of the monitor or
+  more; smaller ones are tiles and stay with 0216).
+- 0293 (2026-12-25): new, needs 0287 and 0290; winewayland holds the flushes of a resized toplevel until nothing is left
+  to paint for three frames (700 ms at most), and fills new window surfaces with black.
+- 0287 to 0293 only affect native Wayland mode. Made for Lightroom Classic on COSMIC, also checked on GNOME Shell.
+  Not tested on KDE, on tiling desktops or with other Adobe apps.

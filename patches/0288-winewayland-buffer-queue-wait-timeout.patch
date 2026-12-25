@@ -1,0 +1,146 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: Bound buffer-queue wait and mark stalled queues non-blocking.
+
+wayland_buffer_queue_get_free_buffer() previously called
+wl_display_dispatch_queue() with no timeout when all 3 SHM buffers were
+marked busy. During an interactive drag-resize or occlusion on COSMIC
+(cosmic-comp), the compositor can hold all 3 committed buffers while
+waiting for the client to process xdg_toplevel.configure on the main
+event queue, deadlocking the UI thread permanently in ppoll().
+
+Wait at most 16 ms (one frame) for a wl_buffer.release event; if none
+arrives, mark queue->stalled = TRUE and return NULL so subsequent flushes
+return immediately (0 ms) via wl_display_dispatch_queue_pending() without
+repeatedly stalling the UI thread, leaving surface->bounds dirty until a
+buffer is released (which clears stalled).
+---
+--- a/dlls/winewayland.drv/window_surface.c
++++ b/dlls/winewayland.drv/window_surface.c
+@@ -24,8 +24,11 @@
+ 
+ #include "config.h"
+ 
++#include <errno.h>
+ #include <limits.h>
++#include <poll.h>
+ #include <stdlib.h>
++#include <time.h>
+ 
+ #include "waylanddrv.h"
+ #include "wine/debug.h"
+@@ -39,6 +42,7 @@
+     int width;
+     int height;
+     uint32_t format;
++    BOOL stalled;
+ };
+ 
+ struct wayland_window_surface
+@@ -126,11 +130,57 @@
+     return NULL;
+ }
+ 
++static int64_t monotonic_ms(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++static int wayland_buffer_queue_wait_release(struct wayland_buffer_queue *queue, int timeout_ms)
++{
++    struct wl_display *display = process_wayland.wl_display;
++    struct pollfd pfd = {.fd = wl_display_get_fd(display), .events = POLLIN};
++    int64_t deadline = monotonic_ms() + timeout_ms;
++
++    for (;;)
++    {
++        int64_t remaining;
++        int ret;
++
++        if (wl_display_prepare_read_queue(display, queue->wl_event_queue) == -1)
++            return wl_display_dispatch_queue_pending(display, queue->wl_event_queue);
++
++        if (wl_display_flush(display) == -1 && errno == EAGAIN) pfd.events |= POLLOUT;
++
++        remaining = deadline - monotonic_ms();
++        if (remaining <= 0)
++        {
++            wl_display_cancel_read(display);
++            return 0;
++        }
++
++        ret = poll(&pfd, 1, (int)remaining);
++        if (ret <= 0 || !(pfd.revents & ~POLLOUT))
++        {
++            wl_display_cancel_read(display);
++            if (ret == -1 && errno != EINTR) return -1;
++            if (ret == 0) return 0;
++            continue;
++        }
++
++        if (wl_display_read_events(display) == -1) return -1;
++        ret = wl_display_dispatch_queue_pending(display, queue->wl_event_queue);
++        if (ret != 0) return ret;
++    }
++}
++
+ /**********************************************************************
+  *          wayland_buffer_queue_get_free_buffer
+  *
+  * Gets a free buffer from the buffer queue. If no free buffers
+- * are available this function blocks until it can provide one.
++ * are available this function waits briefly for one before giving up
++ * so the main thread does not deadlock during compositor resize/occlusion.
+  */
+ static struct wayland_shm_buffer *wayland_buffer_queue_get_free_buffer(struct wayland_buffer_queue *queue)
+ {
+@@ -149,7 +199,11 @@
+         /* Search through our buffers to find an available one. */
+         wl_list_for_each(shm_buffer, &queue->buffer_list, link)
+         {
+-            if (!shm_buffer->busy) goto out;
++            if (!shm_buffer->busy)
++            {
++                queue->stalled = FALSE;
++                goto out;
++            }
+             nbuffers++;
+         }
+ 
+@@ -180,11 +234,22 @@
+             }
+         }
+ 
+-        /* We don't have any buffers available, so block waiting for a buffer
+-         * release event. */
+-        if (wl_display_dispatch_queue(process_wayland.wl_display,
+-                                      queue->wl_event_queue) == -1)
++        /* If the compositor already failed to release a buffer within one frame,
++         * don't stall the UI thread on every subsequent flush until a release arrives. */
++        if (queue->stalled)
++        {
++            wl_display_flush(process_wayland.wl_display);
++            return NULL;
++        }
++
++        /* We don't have any buffers available, so wait up to one frame (16 ms)
++         * for a buffer release event. If none arrives, mark the queue stalled
++         * and return NULL so surface->bounds stays dirty and the UI thread can
++         * keep processing compositor configure events without freezing. */
++        if (wayland_buffer_queue_wait_release(queue, 16) <= 0)
+         {
++            queue->stalled = TRUE;
++            TRACE(" => timed out waiting for free buffer, marking queue stalled\n");
+             return NULL;
+         }
+     }
+@@ -403,7 +468,7 @@
+     shm_buffer = wayland_buffer_queue_get_free_buffer(wws->wayland_buffer_queue);
+     if (!shm_buffer)
+     {
+-        ERR("failed to acquire Wayland SHM buffer, returning\n");
++        TRACE("no free Wayland SHM buffer yet, deferring flush\n");
+         goto done;
+     }
+ 

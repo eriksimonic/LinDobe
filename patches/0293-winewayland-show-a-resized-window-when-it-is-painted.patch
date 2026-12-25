@@ -1,0 +1,226 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: show a resized window when it is painted.
+
+After a maximize or restore every step of the application's layout was shown.
+Lightroom Classic has hundreds of child windows: for most of a second there were
+old panels next to new ones, and white areas where nothing was painted yet.
+
+- Keep the previous contents of a resized toplevel until the application handles
+  messages with nothing left to paint for three frames, at most 700 ms. Not
+  during an interactive resize.
+- Fill a new window surface with black instead of white.
+- Repaint the whole window tree after a configure only if the size changed.
+  COSMIC repeats the same size several times during its animations.
+---
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -1689,6 +1689,77 @@
+     wayland_win_data_release(data);
+ }
+ 
++/* whether the calling thread still has windows to paint; the changed bits stay as they are */
++static BOOL is_paint_pending(void)
++{
++    UINT wake_bits = 0;
++
++    SERVER_START_REQ(get_queue_status)
++    {
++        req->clear_bits = 0;
++        if (!wine_server_call(req)) wake_bits = reply->wake_bits;
++    }
++    SERVER_END_REQ;
++    return !!(wake_bits & QS_PAINT);
++}
++
++/**********************************************************************
++ *          wayland_surface_hold_flush
++ *
++ * Whether a flush of a resized toplevel has to wait. An application with hundreds of child windows lays out and paints
++ * them one by one after a maximize or restore, and each step was shown: old panels next to new ones and blank areas,
++ * for most of a second in Lightroom Classic. Keep the previous contents until the application is done, or for
++ * HOLD_TIMEOUT ms.
++ */
++#define HOLD_TIMEOUT 700
++#define HOLD_IDLE_COUNT 3
++
++BOOL wayland_surface_hold_flush(HWND hwnd)
++{
++    struct wayland_win_data *data;
++    struct wayland_surface *surface;
++    BOOL hold = FALSE;
++
++    if (!(data = wayland_win_data_get(hwnd))) return FALSE;
++    if ((surface = data->wayland_surface) && surface->hold_flush)
++    {
++        hold = surface->hold_idle < HOLD_IDLE_COUNT && NtGetTickCount() - surface->hold_start < HOLD_TIMEOUT;
++        if (!hold)
++        {
++            TRACE("hwnd=%p held for %u ms\n", hwnd, (int)(NtGetTickCount() - surface->hold_start));
++            surface->hold_flush = FALSE;
++        }
++    }
++    wayland_win_data_release(data);
++    return hold;
++}
++
++/**********************************************************************
++ *          wayland_surface_check_painted
++ *
++ * Called for WM_WAYLAND_FLUSH, about once per frame while flushes are held. The application gets here only when it
++ * handles messages, not while it computes the next step of its layout. It is done when the compositor has answered a
++ * change of the maximized state and nothing is left to paint, several times in a row.
++ */
++void wayland_surface_check_painted(HWND hwnd)
++{
++    struct wayland_win_data *data;
++    struct wayland_surface *surface;
++    BOOL painting = is_paint_pending();
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++    if ((surface = data->wayland_surface) && surface->hold_flush)
++    {
++        const struct wayland_surface_config *config = surface->processing.serial ? &surface->processing : &surface->current;
++
++        if (painting || surface->requested.serial ||
++            ((surface->window.state ^ config->state) & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED))
++            surface->hold_idle = 0;
++        else surface->hold_idle++;
++    }
++    wayland_win_data_release(data);
++}
++
+ /**********************************************************************
+  *          wayland_surface_restack_popups
+  *
+@@ -2435,6 +2506,7 @@
+           surface, surface->hwnd, needs_contents);
+ 
+     if (!needs_contents) return;
++    if (surface->hold_flush && surface->content_width) return;   /* the new contents come with the next flush */
+ 
+     /* The window was resized since its buffer was attached. Keep that buffer: a transparent one in its place hid
+      * everything the application had drawn, until it happened to draw again. */
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -334,6 +334,9 @@
+     struct wayland_window_config window;
+     int content_width, content_height;   /* window size the attached buffer was last shown at, 0 without a buffer */
+     int buffer_width, buffer_height;     /* size of the attached buffer */
++    BOOL hold_flush;                      /* resized, until the application has painted the new layout ... */
++    DWORD hold_start;                     /* ... or some time after this */
++    int hold_idle;                        /* times in a row that nothing was left to paint */
+     struct wl_callback *flush_callback;   /* wakes the window's thread to repeat a skipped flush */
+     HCURSOR hcursor;
+     /* wl11: GDI overlays of a toplevel (see wayland_surface_restack_clients) */
+@@ -406,6 +409,8 @@
+ void wayland_surface_ensure_contents(struct wayland_surface *surface);
+ void wayland_surface_restack_popups(struct wayland_surface *owner_surface);
+ void wayland_surface_request_flush(HWND hwnd);
++BOOL wayland_surface_hold_flush(HWND hwnd);
++void wayland_surface_check_painted(HWND hwnd);
+ 
+ void wayland_init_work_area(HWND desktop);
+ void wayland_set_work_area(const RECT *rc_monitor, int width, int height);
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -619,6 +619,18 @@
+     data->resizeable = swp_flags & WINE_SWP_RESIZABLE;
+     data->managed = managed;
+ 
++    /* see wayland_surface_hold_flush; an interactive resize is shown as it goes */
++    if (surface && data->wayland_surface && wayland_surface_is_toplevel(data->wayland_surface) &&
++        data->wayland_surface->content_width && !data->wayland_surface->resizing &&
++        !data->wayland_surface->hold_flush &&
++        (old_rect.right - old_rect.left != new_rects->window.right - new_rects->window.left ||
++         old_rect.bottom - old_rect.top != new_rects->window.bottom - new_rects->window.top))
++    {
++        data->wayland_surface->hold_flush = TRUE;
++        data->wayland_surface->hold_start = NtGetTickCount();
++        data->wayland_surface->hold_idle = 0;
++    }
++
+     if (!surface)
+     {
+         if (data->wayland_surface)
+@@ -737,7 +749,8 @@
+     BOOL keep_on_monitor = FALSE;
+     BOOL use_configured_size = FALSE;
+     struct wayland_win_data *data;
+-    RECT rect, surface_rect;
++    RECT rect, surface_rect, old_window = {0};
++    BOOL resized = FALSE;
+ 
+     update_work_area(hwnd);
+ 
+@@ -932,12 +945,15 @@
+ 
+     if ((data = wayland_win_data_get(hwnd)))
+     {
++        old_window = data->rects.window;
+         data->in_configure = TRUE;
+         wayland_win_data_release(data);
+     }
+     NtUserSetRawWindowPos(hwnd, rect, flags, FALSE);
+     if ((data = wayland_win_data_get(hwnd)))
+     {
++        resized = data->rects.window.right - data->rects.window.left != old_window.right - old_window.left ||
++                  data->rects.window.bottom - data->rects.window.top != old_window.bottom - old_window.top;
+         data->in_configure = FALSE;
+         wayland_win_data_release(data);
+     }
+@@ -945,8 +961,9 @@
+     /* A resize from the compositor: repaint the whole window tree once. Child windows that present through
+      * a swap chain (After Effects' timeline and side panels) are laid out for the new size but not always
+      * redrawn, and on Wayland their client surfaces then show nothing at the new size (X11 hid this by
+-     * stretching the last copied frame). */
+-    if (!(flags & SWP_NOSIZE))
++     * stretching the last copied frame). Not when the compositor repeated the size the window has, as COSMIC does
++     * several times during its animations. */
++    if (!(flags & SWP_NOSIZE) && resized)
+         NtUserRedrawWindow(hwnd, NULL, 0, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+ }
+ 
+@@ -977,7 +994,8 @@
+             NtUserSetForegroundWindowInternal(NtUserGetDesktopWindow());
+         return 0;
+     case WM_WAYLAND_FLUSH:
+-        /* nothing to do: win32u flushes the dirty window surfaces when the thread waits for the next message */
++        /* win32u flushes the dirty window surfaces when the thread waits for the next message */
++        wayland_surface_check_painted(hwnd);
+         return 0;
+     case WM_WAYLAND_DND:
+         wayland_dnd_message(hwnd, wp, lp);
+--- a/dlls/winewayland.drv/window_surface.c
++++ b/dlls/winewayland.drv/window_surface.c
+@@ -445,6 +445,12 @@
+     HRGN copy_from_window_region;
+     uint32_t buffer_format;
+ 
++    if (wayland_surface_hold_flush(window_surface->hwnd))
++    {
++        wayland_surface_request_flush(window_surface->hwnd);
++        return FALSE;
++    }
++
+     surface_damage_region = NtGdiCreateRectRgn(rect->left + dirty->left, rect->top + dirty->top,
+                                                rect->left + dirty->right, rect->top + dirty->bottom);
+     if (!surface_damage_region)
+@@ -551,6 +557,7 @@
+     int width = rect->right - rect->left;
+     int height = rect->bottom - rect->top;
+     struct window_surface *window_surface;
++    DIBSECTION dib;
+ 
+     TRACE("hwnd %p rect %s\n", hwnd, wine_dbgstr_rect(rect));
+ 
+@@ -571,6 +578,10 @@
+                                         layered ? WL_SHM_FORMAT_ARGB8888 :
+                                                   WL_SHM_FORMAT_XRGB8888);
+         wws->layered = layered;
++        /* what the application has not painted yet is black, as on Windows, not white */
++        if (!layered && NtGdiExtGetObjectW(window_surface->color_bitmap, sizeof(dib), &dib) == sizeof(dib) &&
++            dib.dsBm.bmBits)
++            memset(dib.dsBm.bmBits, 0, info->bmiHeader.biSizeImage);
+     }
+ 
+     return window_surface;
