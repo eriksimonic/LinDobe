@@ -23,6 +23,7 @@ STAMP = os.path.join(HOME, 'setup-version')
 REPO = os.environ.get('LINDOBE_REPO', 'le-birnes/LinDobe')
 CC_URL = ('https://prod-rel-ffc-ccm.oobesaas.adobe.com/adobe-ffc-external/core/v1/wam/download'
           '?sapCode=KCCC&productName=Creative%20Cloud&os=win')
+COFFEE = 'https://ferrarivoz.com/coffee/'
 NEED_GB = 25
 with open(os.path.join(SRC, 'config', 'apps.txt'), encoding='utf-8') as catalog:
     APPS = {cmd: (name.removeprefix('Adobe '), folder, exe)
@@ -105,7 +106,7 @@ class Hub(Adw.ApplicationWindow):
         if old: self.stack.remove(old)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=12, margin_bottom=24,
                       margin_start=24, margin_end=24)
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER, hexpand=True,
+        self.words = words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER, hexpand=True,
                         margin_bottom=12)
         for s, css in ((title, 'title-1'), (text, 'dim-label')):
             if s:
@@ -308,7 +309,12 @@ class Hub(Adw.ApplicationWindow):
             r = Adw.ActionRow(title=title, subtitle=sub, activatable=True)
             r.add_suffix(Gtk.Image(icon_name='go-next-symbolic')); r.connect('activated', lambda _r, c=cb: c())
             more.add(r)
-        if apps: self.page('apps', 'brush', 'Your apps', None, grp, more)
+        if apps:
+            self.page('apps', 'brush', 'Your apps', None, grp, more)
+            tip = Gtk.Label(label=f'<a href="{COFFEE}">Buy me a coffee!</a>', use_markup=True, halign=Gtk.Align.START)
+            tip.add_css_class('caption')
+            over = Gtk.EventControllerMotion(); over.connect('enter', lambda *_: self.pup.feel('coffee', 99))
+            over.connect('leave', lambda *_: self.pup.feel(self.pup.usual)); tip.add_controller(over); self.words.append(tip)
         else: self.page('apps', 'idle', 'LinDobe', 'No Adobe app is installed yet: open Creative Cloud and install one '
                         'from its Apps page.', more)
         if not getattr(self, 'watch', None):                         # apps installed in Creative Cloud show up here

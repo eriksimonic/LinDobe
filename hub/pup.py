@@ -52,7 +52,7 @@ BODY = _mirror('''
 ......TTTTTTTTT.''')
 TAG = 'VV..VV VVVVVV .VVVV. ..vv..'.split()
 TAILS = ['...mm ..mmm ..mm. .mmm. mmm.. mm...'.split(), '..... ..... ..mmm .mmmm mmm.. mm...'.split(),
-         '.mm.. .mm.. .mm.. .mm.. mmm.. mm...'.split()]
+         '.mm.. .mm.. .mm.. .mm.. mmm.. mm...'.split(), []]
 EYES = dict(open=(['HK', 'KK', 'KK', 'AA'], 10, 20), shut=(['...', 'KKK', '...'], 9, 20), glad=(['.K.', 'K.K', '...'], 9, 20),
             left=(['KK', 'HK', 'KK', 'AA'], 9, 19), right=(['KK', 'KH', 'KK', 'AA'], 11, 21))
 HELMET = ('......GGGGGGGG...... ....GGGGGggGGGGG.... ...GGGGGGggGGGGGG... ..GGGGGGGggGGGGGGG.. ..GGGGGGGggGGGGGGG.. '
@@ -65,6 +65,8 @@ FLAP = 'ff.... bbff.. .bbbff ...bbb'.split()
 PAWS = 'TTTT TTTT tTtT'.split()
 KEY = '.KKKK.......... KGGGGKKKKKKKKKK KGKKGGGGGGGGGGK KggggKKKKgKgKK. .KKKK...KKKKK..'.split()
 BRUSH = '.PP................... PPPSSBBBBBBBBBBBBBBBBB .PPSSBBBBBBBBBBBBBBBB.'.split()
+MUG = 'BBBBBB.. BBBBBBBB BPBPBB.B BPPPBB.B BBPBBBBB BBBBBB.. .BBBB...'.split()
+STEAM = 'z..z.. .z..z. z..z..'.split()
 HEART = '.P.P. PPPPP .PPP. ..P..'.split()
 DROP = '.w ww ww'.split()
 ZED = 'zzzz ..z. .z.. zzzz'.split()
@@ -98,6 +100,10 @@ def _box(head, eyes='open', tail=0):
                 front=((BOX, 2, 20), (PAWS, 8, 19), (PAWS, 20, 19)))
 
 
+def _coffee(eyes, steam, head=0):
+    return pose(eyes, 3, head, front=((MUG, 24, 25), (['TT', 'TT'], 23, 27), ([r[::steam] for r in STEAM], 24, 21)))
+
+
 def _work(hammer, eyes='open', head=0, tail=0):
     hit = ((HAMMER_DOWN, 25, 26), (SPARK, 28, 21)) if hammer else ((HAMMER_UP, 26, 14),)
     return pose(eyes=eyes, head=head + 1, tail=2, front=((HELMET, 6, 1 + head),) + hit)
@@ -115,6 +121,7 @@ MOODS = {
             (_box(2), 500), (_box(3), 90), (_box(5, 'shut'), 400)],
     'key': [(pose(front=_key), 1200), (pose('left', front=_key), 600), (pose('shut', front=_key), 130), (pose(front=_key, tail=1), 170),
             (pose(front=_key), 170), (pose(front=_key, tail=1), 170)],
+    'coffee': [(_coffee('right', 1), 420), (_coffee('right', -1), 420), (_coffee('glad', 1, 1), 420), (_coffee('glad', -1, 1), 420)],
     'happy': [(pose('glad', 1, tongue=True, front=((HEART, 26, 6),)), 170),
               (pose('glad', up=2, ears=-1, tongue=True, front=((HEART, 26, 3),)), 150),
               (pose('glad', 1, up=3, ears=-1, tongue=True, front=((HEART, 27, 1),)), 170),

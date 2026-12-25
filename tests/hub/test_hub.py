@@ -72,6 +72,7 @@ class Hub(unittest.TestCase):
                                                                'Adobe Photoshop 2027/Photoshop.exe'))
         self.installed(cc); self.until(self.open(), 'apps', 'idle')
         self.installed(cc, ps); w = self.open(); self.until(w, 'apps', 'brush')
+        self.assertIn('<a href="https://', w.words.get_last_child().get_label())
         w.launch('photoshop'); self.assertEqual(w.pup.mood, 'happy'); self.until(w, 'apps', 'brush')
         w.signin_page(); self.until(w, 'signin', 'key')
         w.update_info = dict(latest='9', current='8'); w.update(); self.until(w, 'update', 'worried')
