@@ -633,3 +633,4 @@ Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe
 - 0919 (2026-12-25): new; services.exe starts SamSs before other automatic services, so Adobe's AGMService no longer holds up every start of Wine for 3 seconds.
 - 0920 (2026-12-25): new; winewayland.drv shows tray icons in the desktop's panel (StatusNotifierItem over D-Bus) and balloons as notifications.
 - 0921 (2026-12-25): new; winewayland.drv shows the menu of a program that has no visible window.
+- 0922 (2026-12-25): new; idle thread pool workers with pending I/O don't exit, which canceled that I/O after 5 seconds (DxO PureRAW lost its helper process while processing a photo).
