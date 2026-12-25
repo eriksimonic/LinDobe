@@ -47,6 +47,11 @@ export DXVK_LOG_PATH="$LINDOBE_HOME/logs"
 # Shader caches in one place: vkd3d-proton otherwise writes vkd3d-proton.cache into whatever folder an app was
 # started from (the home folder, a project folder), where the next start may not find it again.
 mkdir -p "$LINDOBE_HOME/cache/shaders"
+# vkd3d-proton turns a Linux path into Z:\... and then never reads or writes its cache in a prefix without a Z: drive
+# (some people remove it). Such a prefix keeps the cache on C:.
+if [ -z "${VKD3D_SHADER_CACHE_PATH:-}" ] && [ -d "$WINEPREFIX/dosdevices" ] && [ ! -d "$WINEPREFIX/dosdevices/z:/" ]; then
+  mkdir -p "$WINEPREFIX/drive_c/ProgramData/LinDobe/shaders" && export VKD3D_SHADER_CACHE_PATH='C:\ProgramData\LinDobe\shaders'
+fi
 export VKD3D_SHADER_CACHE_PATH="${VKD3D_SHADER_CACHE_PATH:-$LINDOBE_HOME/cache/shaders}"
 export DXVK_STATE_CACHE_PATH="${DXVK_STATE_CACHE_PATH:-$LINDOBE_HOME/cache/shaders}"
 
