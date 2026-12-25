@@ -36,7 +36,7 @@ optdepends=(
 )
 source=("lindobe-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         "https://dl.winehq.org/wine/source/11.x/wine-${_winever}.tar.xz")
-sha256sums=('81296dc4fce3d54df9b28ee4cb238954d884710ee39d983b6d0c02cd7061418d'
+sha256sums=('3f6fb7780fd48ac23aae0ef4d775d79e6246ff4c0ece935fc69b5609e67cbb18'
             'eac8ca448f9c0087f963026b4dc276d1e2b7fbb64056edc093e59bbb7e56fe28')
 
 prepare() {
