@@ -262,6 +262,9 @@ for a in "$@"; do
 done
 # Creative Cloud (Chromium): with GPU vsync a page change can stay off screen until a repaint.
 [ "$cmd" = cc ] && args=(--disable-gpu-vsync "${args[@]}")
+# Wine's Wayland driver shows only what a window's own process draws, and Chromium draws in a separate GPU process: the
+# window stayed black. Draw in the main process, without the GPU (with it, the window is black there too).
+[ "$cmd" = cc ] && aw_prefix_wayland && args=(--in-process-gpu --disable-gpu "${args[@]}")
 prefix_uses_x11() {
   local drivers
   drivers=$(wine reg query 'HKCU\Software\Wine\Drivers' /v Graphics 2>/dev/null) || return 1

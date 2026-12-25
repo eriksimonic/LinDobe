@@ -200,6 +200,16 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
 
+    def test_creative_cloud_draws_in_its_own_process_only_on_wayland(self):   # its window is black otherwise
+        for driver, own in (('x11', False), ('wayland', True)):
+            (self.prefix / 'user.reg').write_text(f'[Software\\\\Wine\\\\Drivers] 1\n"Graphics"="{driver}"\n')
+            self.run_script('bin/lindobe', 'cc')
+            args = self.launches()[-1][1]
+            self.assertIn('--disable-gpu-vsync', args)
+            self.assertEqual([a in args for a in ('--in-process-gpu', '--disable-gpu')], [own, own])
+        self.run_script('bin/lindobe', 'photoshop')
+        self.assertNotIn('--disable-gpu', self.launches()[-1][1])
+
     def test_new_app_does_not_wait(self):
         self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assertEqual(self.calls('sleep'), [])
