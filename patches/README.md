@@ -600,3 +600,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0305 (2026-12-25): new; winewayland makes menus, combo box lists, tooltips and menus drawn by the application an
   xdg_popup (0235), a submenu one of its menu. As subsurfaces COSMIC cut them off at the window's edge (the menu of a
   photo in Lightroom). tests/misc/edgemenu.c.
+- 0306 (2026-12-25): new; winewayland shows the last contents of a layered window at once when it is shown (0303 could
+  wait forever for a frame callback), and attaches no buffers to a hidden window.
+- 0307 (2026-12-25): new; win32u draws flat menus in a dark palette with round corners, a round highlight, quiet lines
+  and more room. Light, 3D and owner-drawn menus are unchanged.

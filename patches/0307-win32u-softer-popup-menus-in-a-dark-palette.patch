@@ -1,0 +1,349 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] win32u: softer menus in a dark palette.
+
+Flat menus drew separators and frame in the button shadow colour, bright lines
+in a dark menu, and tight rows with a square highlight. With a dark menu colour
+they get round corners, a round highlight, lines in shades of the menu colour,
+dimmer shortcuts and more room, or tight rows where the menu would not fit the
+screen. Light, 3D and owner-drawn menus stay as they were.
+---
+--- a/dlls/win32u/menu.c
++++ b/dlls/win32u/menu.c
+@@ -2015,8 +2015,91 @@
+ }
+ 
+ /* Calculate the size of the menu item and store it in item->rect */
++/* Soft menus: flat menus in a dark palette are drawn with a rounded highlight, more room around the text and lines
++ * in shades of the menu colour. The 3D colours they used otherwise (separators and frame in the button shadow) are
++ * picked for light buttons and stand out in a dark menu. */
++static BOOL is_soft_menu( const struct menu *menu )
++{
++    COLORREF color = get_sys_color( COLOR_MENU );
++    BOOL flat_menu = FALSE;
++
++    if (menu && menu->hbrBack) return FALSE;
++    if (GetRValue(color) + GetGValue(color) + GetBValue(color) >= 3 * 128) return FALSE;
++    NtUserSystemParametersInfo( SPI_GETFLATMENU, 0, &flat_menu, 0 );
++    return flat_menu;
++}
++
++/* a + (b - a) * num / den */
++static COLORREF mix_colors( COLORREF a, COLORREF b, int num, int den )
++{
++    return RGB( GetRValue(a) + (GetRValue(b) - GetRValue(a)) * num / den,
++                GetGValue(a) + (GetGValue(b) - GetGValue(a)) * num / den,
++                GetBValue(a) + (GetBValue(b) - GetBValue(a)) * num / den );
++}
++
++/* a shade between the menu's background and its text, in percent */
++static COLORREF soft_menu_color( int percent )
++{
++    return mix_colors( get_sys_color( COLOR_MENU ), get_sys_color( COLOR_MENUTEXT ), percent, 100 );
++}
++
++#define SOFT_MENU_LINE       12
++#define SOFT_MENU_FRAME      20
++#define SOFT_MENU_HIGHLIGHT  17
++#define SOFT_MENU_SHORTCUT   62
++
++/* room at both ends of an item, and the corner radius */
++static int soft_menu_side(void)
++{
++    return max( menucharsize.cy / 4, 2 );
++}
++
++static int get_menu_margin( const struct menu *menu )
++{
++    return is_soft_menu( menu ) ? max( soft_menu_side(), MENU_MARGIN ) : MENU_MARGIN;
++}
++
++static void fill_solid_rect( HDC hdc, const RECT *rect, COLORREF color )
++{
++    HBRUSH brush = NtGdiCreateSolidBrush( color, NULL );
++    fill_rect( hdc, rect, brush );
++    NtGdiDeleteObjectApp( brush );
++}
++
++/* fill a rectangle with smooth round corners on a background of a known colour */
++static void fill_round_rect( HDC hdc, const RECT *rect, int radius, COLORREF color, COLORREF back )
++{
++    int x, y, i, j, inside;
++
++    radius = min( radius, min( rect->right - rect->left, rect->bottom - rect->top ) / 2 );
++    fill_solid_rect( hdc, rect, color );
++    for (y = 0; y < radius; y++)
++    {
++        for (x = 0; x < radius; x++)
++        {
++            /* 4x4 samples, in eighths of a pixel */
++            for (i = inside = 0; i < 4; i++)
++            {
++                for (j = 0; j < 4; j++)
++                {
++                    int dx = 8 * (radius - x) - 2 * i - 1, dy = 8 * (radius - y) - 2 * j - 1;
++                    if (dx * dx + dy * dy <= 64 * radius * radius) inside++;
++                }
++            }
++            if (inside < 16)
++            {
++                COLORREF pixel = mix_colors( back, color, inside, 16 );
++                NtGdiSetPixel( hdc, rect->left + x, rect->top + y, pixel );
++                NtGdiSetPixel( hdc, rect->right - 1 - x, rect->top + y, pixel );
++                NtGdiSetPixel( hdc, rect->left + x, rect->bottom - 1 - y, pixel );
++                NtGdiSetPixel( hdc, rect->right - 1 - x, rect->bottom - 1 - y, pixel );
++            }
++        }
++    }
++}
++
+ static void calc_menu_item_size( HDC hdc, struct menu_item *item, HWND owner, INT org_x, INT org_y,
+-                                 BOOL menu_bar, struct menu *menu )
++                                 BOOL menu_bar, struct menu *menu, int padding )
+ {
+     UINT check_bitmap_width = get_system_metrics( SM_CXMENUCHECK );
+     UINT arrow_bitmap_width;
+@@ -2094,6 +2177,8 @@
+         }
+         if (!(menu->dwStyle & MNS_NOCHECK)) item->rect.right += check_bitmap_width;
+         item->rect.right += 4 + menucharsize.cx;
++        /* the room at both ends, and between the text and the shortcut */
++        if (is_soft_menu( menu )) item->rect.right += 2 * soft_menu_side() + menucharsize.cx;
+         item->xTab = item->rect.right;
+         item->rect.right += arrow_bitmap_width;
+     }
+@@ -2152,7 +2237,7 @@
+                 item->xTab += txt_width;
+             }
+             item->rect.right += 2 + txt_width;
+-            item_height = max( item_height, max( txt_height + 2, menucharsize.cy + 4 ));
++            item_height = max( item_height, max( txt_height + 2, menucharsize.cy + 4 )) + padding;
+         }
+         if (prev_font) NtGdiSelectFont( hdc, prev_font );
+     }
+@@ -2226,7 +2311,7 @@
+             if (i != start && (item->fType & (MF_MENUBREAK | MF_MENUBARBREAK))) break;
+ 
+             TRACE("item org=(%d, %d) %s\n", org_x, org_y, debugstr_menuitem( item ));
+-            calc_menu_item_size( hdc, item, owner, org_x, org_y, TRUE, menu );
++            calc_menu_item_size( hdc, item, owner, org_x, org_y, TRUE, menu, 0 );
+ 
+             if (item->rect.right > menu->items_rect.right)
+             {
+@@ -2436,9 +2521,9 @@
+ {
+     UINT arrow_width = 0, arrow_height = 0;
+     HRGN old_clip = NULL, clip;
+-    BOOL flat_menu = FALSE;
++    BOOL flat_menu = FALSE, soft;
+     RECT rect, bmprc;
+-    int bkgnd;
++    int bkgnd, side;
+ 
+     TRACE( "%s\n", debugstr_menuitem( item ));
+ 
+@@ -2465,6 +2550,8 @@
+ 
+     NtUserSystemParametersInfo( SPI_GETFLATMENU, 0, &flat_menu, 0 );
+     bkgnd = (menu_bar && flat_menu) ? COLOR_MENUBAR : COLOR_MENU;
++    soft = !(item->fType & MF_OWNERDRAW) && is_soft_menu( menu_bar ? NULL : menu );   /* the bar does not use hbrBack */
++    side = soft && !menu_bar ? soft_menu_side() : 0;
+ 
+     /* Setup colors */
+     if (item->fState & MF_HILITE)
+@@ -2480,7 +2567,8 @@
+                 NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, get_sys_color( COLOR_GRAYTEXT ), NULL );
+             else
+                 NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, get_sys_color( COLOR_HIGHLIGHTTEXT ), NULL );
+-            NtGdiGetAndSetDCDword( hdc, NtGdiSetBkColor, get_sys_color( COLOR_HIGHLIGHT ), NULL );
++            NtGdiGetAndSetDCDword( hdc, NtGdiSetBkColor, soft ? soft_menu_color( SOFT_MENU_HIGHLIGHT ) :
++                                   get_sys_color( COLOR_HIGHLIGHT ), NULL );
+         }
+     }
+     else
+@@ -2548,7 +2636,15 @@
+ 
+     if (item->fState & MF_HILITE)
+     {
+-        if (flat_menu)
++        if (soft)
++        {
++            RECT rc = rect;
++
++            fill_rect( hdc, &rect, get_sys_color_brush( bkgnd ));
++            if (menu_bar) InflateRect( &rc, -1, -2 );
++            fill_round_rect( hdc, &rc, soft_menu_side(), soft_menu_color( SOFT_MENU_HIGHLIGHT ), get_sys_color( bkgnd ));
++        }
++        else if (flat_menu)
+         {
+             InflateRect (&rect, -1, -1);
+             fill_rect( hdc, &rect, get_sys_color_brush( COLOR_MENUHILIGHT ));
+@@ -2577,7 +2673,12 @@
+         rc.left -= MENU_COL_SPACE / 2 + 1;
+         rc.top = 3;
+         rc.bottom = menu->Height - 3;
+-        if (flat_menu)
++        if (soft)
++        {
++            rc.right = rc.left + 1;
++            fill_solid_rect( hdc, &rc, soft_menu_color( SOFT_MENU_LINE ));
++        }
++        else if (flat_menu)
+         {
+             oldPen = NtGdiSelectPen( hdc, get_sys_color_pen( COLOR_BTNSHADOW ));
+             NtGdiMoveTo( hdc, rc.left, rc.top, NULL );
+@@ -2596,7 +2697,13 @@
+ 
+         InflateRect( &rc, -1, 0 );
+         rc.top = ( rc.top + rc.bottom) / 2;
+-        if (flat_menu)
++        if (soft)
++        {
++            InflateRect( &rc, -side, 0 );
++            rc.bottom = rc.top + 1;
++            fill_solid_rect( hdc, &rc, soft_menu_color( SOFT_MENU_LINE ));
++        }
++        else if (flat_menu)
+         {
+             oldPen = NtGdiSelectPen( hdc, get_sys_color_pen( COLOR_BTNSHADOW ));
+             NtGdiMoveTo( hdc, rc.left, rc.top, NULL );
+@@ -2625,6 +2732,7 @@
+             bmprc.left = 2;
+         else
+             bmprc.left = 4 + get_system_metrics( SM_CXMENUCHECK );
++        bmprc.left += side;
+         bmprc.right =  bmprc.left + item->bmpsize.cx;
+         if (menu_bar && !(item->hbmpItem == HBMMENU_CALLBACK))
+             bmprc.top = 0;
+@@ -2651,7 +2759,7 @@
+                 HDC mem_hdc = NtGdiCreateCompatibleDC( hdc );
+ 
+                 NtGdiSelectBitmap( mem_hdc, bm );
+-                NtGdiBitBlt( hdc, rect.left, (y - check_bitmap_height) / 2,
++                NtGdiBitBlt( hdc, rect.left + side, (y - check_bitmap_height) / 2,
+                              check_bitmap_width, check_bitmap_height,
+                              mem_hdc, 0, 0, SRCCOPY, 0, 0 );
+                 NtGdiDeleteObjectApp( mem_hdc );
+@@ -2668,7 +2776,7 @@
+                 SetRect( &r, 0, 0, check_bitmap_width, check_bitmap_height);
+                 draw_frame_menu( mem_hdc, &r,
+                                  (item->fType & MFT_RADIOCHECK) ? DFCS_MENUBULLET : DFCS_MENUCHECK );
+-                NtGdiBitBlt( hdc, rect.left, (y - r.bottom) / 2, r.right, r.bottom,
++                NtGdiBitBlt( hdc, rect.left + side, (y - r.bottom) / 2, r.right, r.bottom,
+                              mem_hdc, 0, 0, SRCCOPY, 0, 0 );
+                 NtGdiDeleteObjectApp( mem_hdc );
+                 NtGdiDeleteObjectApp( bm );
+@@ -2684,9 +2792,10 @@
+             set_viewport_org( hdc, origorg.x, origorg.y, NULL );
+         }
+         /* Draw the popup-menu arrow */
++        rect.right -= side;
+         if (item->fType & MF_POPUP)
+             draw_popup_arrow( hdc, rect, arrow_width, arrow_height);
+-        rect.left += 4;
++        rect.left += 4 + side;
+         if (!(menu->dwStyle & MNS_NOCHECK))
+             rect.left += check_bitmap_width;
+         rect.right -= arrow_width;
+@@ -2772,6 +2881,8 @@
+                 }
+                 NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, RGB(0x80, 0x80, 0x80), NULL );
+             }
++            if (soft && !(item->fState & MF_GRAYED))
++                NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, soft_menu_color( SOFT_MENU_SHORTCUT ), NULL );
+             DrawTextW( hdc, item->text + i + 1, -1, &rect, format );
+         }
+ 
+@@ -2926,7 +3037,16 @@
+             BOOL flat_menu = FALSE;
+ 
+             NtUserSystemParametersInfo( SPI_GETFLATMENU, 0, &flat_menu, 0 );
+-            if (flat_menu)
++            if (is_soft_menu( menu ))
++            {
++                COLORREF frame = soft_menu_color( SOFT_MENU_FRAME );
++                RECT inner = rect;
++
++                fill_solid_rect( hdc, &rect, frame );
++                InflateRect( &inner, -1, -1 );
++                fill_round_rect( hdc, &inner, soft_menu_side() + 1, get_sys_color( COLOR_MENU ), frame );
++            }
++            else if (flat_menu)
+                 frame_rect( hdc, &rect, get_sys_color_brush( COLOR_BTNSHADOW ));
+             else
+                 draw_rect_edge( hdc, &rect, EDGE_RAISED, BF_RECT, 1 );
+@@ -3028,8 +3148,9 @@
+     return on;
+ }
+ 
+-static void calc_popup_menu_size( struct menu *menu, UINT max_height )
++static void calc_padded_popup_menu_size( struct menu *menu, UINT max_height, int padding )
+ {
++    int margin;
+     BOOL textandbmp = FALSE, multi_col = FALSE;
+     int org_x, org_y, max_tab, max_tab_width;
+     struct menu_item *item;
+@@ -3065,7 +3186,7 @@
+                 if (i != start) break;
+             }
+ 
+-            calc_menu_item_size( hdc, item, menu->hwndOwner, org_x, org_y, FALSE, menu );
++            calc_menu_item_size( hdc, item, menu->hwndOwner, org_x, org_y, FALSE, menu, padding );
+             menu->items_rect.right = max( menu->items_rect.right, item->rect.right );
+             org_y = item->rect.bottom;
+             if (IS_STRING_ITEM( item->fType ) && item->xTab)
+@@ -3124,9 +3245,10 @@
+     menu->nTotalHeight = menu->items_rect.bottom;
+ 
+     /* space for the border */
+-    OffsetRect( &menu->items_rect, MENU_MARGIN, MENU_MARGIN );
+-    menu->Height = menu->items_rect.bottom + MENU_MARGIN;
+-    menu->Width = menu->items_rect.right + MENU_MARGIN;
++    margin = get_menu_margin( menu );
++    OffsetRect( &menu->items_rect, margin, margin );
++    menu->Height = menu->items_rect.bottom + margin;
++    menu->Width = menu->items_rect.right + margin;
+ 
+     /* Adjust popup height if it exceeds maximum */
+     if (menu->Height >= max_height)
+@@ -3148,6 +3270,16 @@
+     NtUserReleaseDC( 0, hdc );
+ }
+ 
++static void calc_popup_menu_size( struct menu *menu, UINT max_height )
++{
++    /* menucharsize is only known after the first item was measured */
++    calc_padded_popup_menu_size( menu, max_height, 0 );
++    if (!menu->nItems || menu->bScrolling || !is_soft_menu( menu )) return;
++    calc_padded_popup_menu_size( menu, max_height, soft_menu_side() );
++    /* rather tight than with scroll arrows */
++    if (menu->bScrolling || menu->Height >= max_height) calc_padded_popup_menu_size( menu, max_height, 0 );
++}
++
+ static BOOL show_popup( HWND owner, HMENU hmenu, UINT id, UINT flags,
+                         int x, int y, INT xanchor, INT yanchor )
+ {
+@@ -3205,6 +3337,12 @@
+         top_popup_hmenu = hmenu;
+     }
+ 
++    if (is_soft_menu( menu ))
++    {
++        int size = 2 * (soft_menu_side() + 2);
++        NtUserSetWindowRgn( menu->hWnd, NtGdiCreateRoundRectRgn( 0, 0, menu->Width + 1, menu->Height + 1, size, size ), FALSE );
++    }
++
+     /* Display the window */
+     NtUserSetWindowPos( menu->hWnd, HWND_TOPMOST, x, y, menu->Width, menu->Height,
+                         SWP_SHOWWINDOW | SWP_NOACTIVATE );
+@@ -3514,9 +3652,9 @@
+                 rect.left += get_system_metrics( SM_CXBORDER );
+             else
+                 rect.left += item_rect.right - get_system_metrics( SM_CXBORDER );
+-            rect.top += item_rect.top - MENU_MARGIN;
++            rect.top += item_rect.top - get_menu_margin( menu );
+             rect.right = item_rect.left - item_rect.right + get_system_metrics( SM_CXBORDER );
+-            rect.bottom = item_rect.top - item_rect.bottom - 2 * MENU_MARGIN;
++            rect.bottom = item_rect.top - item_rect.bottom - 2 * get_menu_margin( menu );
+         }
+         else
+         {
