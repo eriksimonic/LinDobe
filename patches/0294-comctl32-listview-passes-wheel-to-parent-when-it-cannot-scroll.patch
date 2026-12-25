@@ -1,0 +1,59 @@
+comctl32: ListView passes the mouse wheel to its parent when it cannot scroll.
+
+Lightroom Classic's Folders panel list view has no scroll range inside its outer scroll view. The list view handled every
+WM_MOUSEWHEEL message and returned 0, so the wheel did nothing over the panel. Now the list view calls DefWindowProc
+when it has no scroll range in the direction the wheel scrolls, and DefWindowProc forwards the message to the parent.
+The check reads the range and page size with GetScrollInfo.
+
+The list view returns 0 after that, not the parent's result. Lightroom's main window sends the wheel to the window under
+the pointer and then to each of its parents until one returns 0. With the parent's result (1) every parent forwarded the
+same wheel step again, and the scroll view moved 9 times per step. Lightroom also passes each wheel message to the list
+view twice, so a message with the same time, wParam and lParam as the one just forwarded is dropped once.
+
+--- a/dlls/comctl32/listview.c
++++ b/dlls/comctl32/listview.c
+@@ -312,6 +312,10 @@
+   DWORD dwHoverTime;
+   HCURSOR hHotCursor;
+   INT cWheelRemainder;
++  BOOL wheel_forwarded;         /* the wheel message below went to the parent */
++  LONG wheel_time;
++  WPARAM wheel_wparam;
++  LPARAM wheel_lparam;
+ 
+   /* keyboard operation */
+   DWORD lastKeyPressTimestamp;
+@@ -11928,6 +11932,33 @@
+   case WM_MOUSEWHEEL:
+       if (wParam & (MK_SHIFT | MK_CONTROL))
+           return DefWindowProcW(hwnd, uMsg, wParam, lParam);
++      {
++          /* Nothing to scroll in this direction: let the parent handle the wheel */
++          SCROLLINFO si;
++
++          si.cbSize = sizeof(si);
++          si.fMask = SIF_RANGE | SIF_PAGE;
++          if (!GetScrollInfo(hwnd, infoPtr->uView == LV_VIEW_LIST ? SB_HORZ : SB_VERT, &si) ||
++              si.nMax - si.nMin + 1 <= (int)si.nPage)
++          {
++              /* Return 0 (handled): Lightroom sends the wheel to every parent in turn until one returns 0 */
++              /* Lightroom passes each wheel message to the list view twice: forward it once */
++              LONG time = GetMessageTime();
++
++              if (infoPtr->wheel_forwarded && infoPtr->wheel_time == time &&
++                  infoPtr->wheel_wparam == wParam && infoPtr->wheel_lparam == lParam)
++              {
++                  infoPtr->wheel_forwarded = FALSE;
++                  return 0;
++              }
++              infoPtr->wheel_forwarded = TRUE;
++              infoPtr->wheel_time = time;
++              infoPtr->wheel_wparam = wParam;
++              infoPtr->wheel_lparam = lParam;
++              DefWindowProcW(hwnd, uMsg, wParam, lParam);
++              return 0;
++          }
++      }
+       return LISTVIEW_MouseWheel(infoPtr, (short int)HIWORD(wParam));
+ 
+   case WM_WINDOWPOSCHANGED:
