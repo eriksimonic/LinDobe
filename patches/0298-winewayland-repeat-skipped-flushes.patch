@@ -1,0 +1,123 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: repeat flushes that were skipped for want of a buffer.
+
+Since 0295 a flush is skipped when the compositor holds all three buffers. The
+window surface stays dirty, but nothing flushed it again until the application
+got its next message: menus and panels could stay incomplete until the mouse
+moved over them.
+
+Ask for a frame callback when a flush is skipped, and wake the window's thread
+when it arrives; win32u flushes dirty surfaces before the thread waits again.
+No polling, and nothing happens while the window cannot be seen.
+---
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -374,6 +374,8 @@
+ 
+     wayland_surface_clear_role(surface);
+ 
++    if (surface->flush_callback) wl_callback_destroy(surface->flush_callback);
++
+     while (surface->overlay_count) gdi_overlay_destroy(&surface->overlays[--surface->overlay_count]);
+     free(surface->overlays);
+ 
+@@ -1631,6 +1633,51 @@
+     return TRUE;
+ }
+ 
++static void flush_callback_done(void *private, struct wl_callback *callback, uint32_t time)
++{
++    HWND hwnd = private;
++    struct wayland_win_data *data;
++    BOOL post = FALSE;
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++    /* otherwise it was destroyed with its surface */
++    if (data->wayland_surface && data->wayland_surface->flush_callback == callback)
++    {
++        wl_callback_destroy(callback);
++        data->wayland_surface->flush_callback = NULL;
++        post = TRUE;
++    }
++    wayland_win_data_release(data);
++
++    if (post) NtUserPostMessage(hwnd, WM_WAYLAND_FLUSH, 0, 0);
++}
++
++static const struct wl_callback_listener flush_callback_listener = { flush_callback_done };
++
++/**********************************************************************
++ *          wayland_surface_request_flush
++ *
++ * A flush was skipped because the compositor holds every buffer. The window surface stays dirty, but nothing
++ * flushed it again until the application got another message: menus and panels stayed incomplete until the mouse
++ * moved over them. Ask for a frame callback, which comes when the compositor is done with a frame (and not while
++ * the window can't be seen), and wake the window's thread then.
++ */
++void wayland_surface_request_flush(HWND hwnd)
++{
++    struct wayland_win_data *data;
++    struct wayland_surface *surface;
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++    if ((surface = data->wayland_surface) && !surface->flush_callback &&
++        (surface->flush_callback = wl_surface_frame(surface->wl_surface)))
++    {
++        wl_callback_add_listener(surface->flush_callback, &flush_callback_listener, hwnd);
++        wl_surface_commit(surface->wl_surface);
++        wl_display_flush(process_wayland.wl_display);
++    }
++    wayland_win_data_release(data);
++}
++
+ /**********************************************************************
+  *          wayland_surface_restack_popups
+  *
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -74,6 +74,7 @@
+     WM_WAYLAND_SET_FOREGROUND,
+     WM_WAYLAND_LOST_FOREGROUND,
+     WM_WAYLAND_DND,
++    WM_WAYLAND_FLUSH,
+ };
+ 
+ enum wayland_surface_config_state
+@@ -332,6 +333,7 @@
+     BOOL resizing;
+     struct wayland_window_config window;
+     int content_width, content_height;
++    struct wl_callback *flush_callback;   /* wakes the window's thread to repeat a skipped flush */
+     HCURSOR hcursor;
+     /* wl11: GDI overlays of a toplevel (see wayland_surface_restack_clients) */
+     struct wayland_gdi_overlay *overlays;
+@@ -402,6 +404,7 @@
+ void wayland_surface_invalidate_overlays(HWND toplevel);
+ void wayland_surface_ensure_contents(struct wayland_surface *surface);
+ void wayland_surface_restack_popups(struct wayland_surface *owner_surface);
++void wayland_surface_request_flush(HWND hwnd);
+ void wayland_surface_set_title(struct wayland_surface *surface, LPCWSTR title);
+ void wayland_surface_assign_icon(struct wayland_surface *surface);
+ void wayland_surface_set_icon_buffer(struct wayland_surface *surface, UINT type, const ICONINFO *ii);
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -931,6 +931,9 @@
+         if (!wayland_keyboard_has_focus() && hwnd == NtUserGetForegroundWindow())
+             NtUserSetForegroundWindowInternal(NtUserGetDesktopWindow());
+         return 0;
++    case WM_WAYLAND_FLUSH:
++        /* nothing to do: win32u flushes the dirty window surfaces when the thread waits for the next message */
++        return 0;
+     case WM_WAYLAND_DND:
+         wayland_dnd_message(hwnd, wp, lp);
+         return 0;
+--- a/dlls/winewayland.drv/window_surface.c
++++ b/dlls/winewayland.drv/window_surface.c
+@@ -469,6 +469,7 @@
+     if (!shm_buffer)
+     {
+         TRACE("no free Wayland SHM buffer yet, deferring flush\n");
++        wayland_surface_request_flush(window_surface->hwnd);
+         goto done;
+     }
+ 
