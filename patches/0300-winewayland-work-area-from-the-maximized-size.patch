@@ -1,0 +1,167 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: get the work area from the size of maximized windows.
+
+Wayland does not tell the work area, so it was the whole monitor. A compositor
+with a panel or dock gives a maximized window a smaller size, which 0216 then
+treated as a normal window: the application did not know that it was maximized,
+and its maximize button asked for a state the compositor already had. That gets
+no answer, so the window kept a layout for the whole monitor in a smaller
+surface until the button was clicked again.
+
+The size of a maximized window is the size of the work area. Keep it in a
+property of the desktop window and update the display devices when it changes.
+Sizes under 3/4 of the monitor are tiles and handled by 0216 as before.
+---
+--- a/dlls/winewayland.drv/display.c
++++ b/dlls/winewayland.drv/display.c
+@@ -206,6 +206,55 @@
+     device_manager->add_source(output_info->output->name, state_flags, dpi, param);
+ }
+ 
++/* Wayland has no request for the work area, but the size a compositor gives a maximized window is that of the work
++ * area. It is kept in a property of the desktop window, so that every process that updates the display devices finds
++ * it. The position within the monitor is not known, nor needed: Wayland windows have none. */
++static HWND work_area_desktop;   /* set once it is known to exist, NtUserGetDesktopWindow could create it */
++
++void wayland_init_work_area(HWND desktop)
++{
++    work_area_desktop = desktop;
++}
++
++static void get_work_area_prop(const RECT *rc_monitor, WCHAR name[64])
++{
++    char buffer[64];
++    int i;
++
++    snprintf(buffer, sizeof(buffer), "__wine_wayland_work_area_%d_%d", (int)rc_monitor->left, (int)rc_monitor->top);
++    for (i = 0; (name[i] = buffer[i]); i++) ;
++}
++
++void wayland_set_work_area(const RECT *rc_monitor, int width, int height)
++{
++    WCHAR name[64];
++
++    TRACE("monitor=%s work area %dx%d\n", wine_dbgstr_rect(rc_monitor), width, height);
++    get_work_area_prop(rc_monitor, name);
++    wayland_init_work_area(NtUserGetDesktopWindow());
++    NtUserSetProp(work_area_desktop, name, (HANDLE)(ULONG_PTR)MAKELONG(width, height));
++}
++
++static void get_work_area(const RECT *rc_monitor, RECT *rc_work)
++{
++    int width, height, monitor_width = rc_monitor->right - rc_monitor->left;
++    int monitor_height = rc_monitor->bottom - rc_monitor->top;
++    WCHAR name[64];
++    ULONG_PTR size;
++
++    *rc_work = *rc_monitor;
++    if (!work_area_desktop) return;
++    get_work_area_prop(rc_monitor, name);
++    if (!(size = (ULONG_PTR)NtUserGetProp(work_area_desktop, name))) return;
++    width = LOWORD(size);
++    height = HIWORD(size);
++    /* left over from another display mode */
++    if (width > monitor_width || height > monitor_height ||
++        width < monitor_width * 3 / 4 || height < monitor_height * 3 / 4) return;
++    rc_work->right = rc_work->left + width;
++    rc_work->bottom = rc_work->top + height;
++}
++
+ static void wayland_add_device_monitor(const struct gdi_device_manager *device_manager,
+                                        void *param, struct output_info *output_info,
+                                        struct output_info *primary)
+@@ -217,11 +266,10 @@
+             output_info->y + output_info->height);
+     OffsetRect(&monitor.rc_monitor, -primary->x, -primary->y);
+ 
+-    /* We don't have a direct way to get the work area in Wayland. */
+-    monitor.rc_work = monitor.rc_monitor;
++    get_work_area(&monitor.rc_monitor, &monitor.rc_work);
+ 
+-    TRACE("name=%s rc_monitor=rc_work=%s\n",
+-          output_info->output->name, wine_dbgstr_rect(&monitor.rc_monitor));
++    TRACE("name=%s rc_monitor=%s rc_work=%s\n", output_info->output->name,
++          wine_dbgstr_rect(&monitor.rc_monitor), wine_dbgstr_rect(&monitor.rc_work));
+ 
+     device_manager->add_monitor(&monitor, param);
+ }
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -406,6 +406,9 @@
+ void wayland_surface_ensure_contents(struct wayland_surface *surface);
+ void wayland_surface_restack_popups(struct wayland_surface *owner_surface);
+ void wayland_surface_request_flush(HWND hwnd);
++
++void wayland_init_work_area(HWND desktop);
++void wayland_set_work_area(const RECT *rc_monitor, int width, int height);
+ void wayland_surface_set_title(struct wayland_surface *surface, LPCWSTR title);
+ void wayland_surface_assign_icon(struct wayland_surface *surface);
+ void wayland_surface_set_icon_buffer(struct wayland_surface *surface, UINT type, const ICONINFO *ii);
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -682,6 +682,48 @@
+     }
+ }
+ 
++/* The size of a maximized window is the size of the monitor's work area (without panels and docks): make it known if
++ * it changed. Otherwise the configure is treated as one of a normal window below, the application does not know that
++ * it is maximized, and its maximize button asks for a state the compositor already has, which gets no answer: the
++ * window kept a layout for the whole monitor in a surface of the smaller size. */
++static void update_work_area(HWND hwnd)
++{
++    struct wayland_win_data *data;
++    struct wayland_surface *surface;
++    MONITORINFO mi = {.cbSize = sizeof(mi)};
++    RECT conf = {0}, window;
++    HMONITOR hmonitor;
++    UINT context;
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++    window = data->rects.window;
++    if ((surface = data->wayland_surface) && wayland_surface_is_toplevel(surface) && surface->requested.serial &&
++        (surface->requested.state & (WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED |
++                                     WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN)) == WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED)
++        conf = map_rect_from_surface(surface, surface->requested.rect);
++    wayland_win_data_release(data);
++    if (conf.right <= conf.left || conf.bottom <= conf.top) return;
++
++    context = NtUserSetThreadDpiAwarenessContext(NTUSER_DPI_PER_MONITOR_AWARE);
++    if ((hmonitor = NtUserMonitorFromRect(&window, MONITOR_DEFAULTTONEAREST)) && NtUserGetMonitorInfo(hmonitor, &mi))
++    {
++        int width = conf.right - conf.left, height = conf.bottom - conf.top;
++        int monitor_width = mi.rcMonitor.right - mi.rcMonitor.left;
++        int monitor_height = mi.rcMonitor.bottom - mi.rcMonitor.top;
++
++        /* a much smaller one is a tile of a tiling compositor */
++        if ((abs(width - (int)(mi.rcWork.right - mi.rcWork.left)) > 2 ||
++             abs(height - (int)(mi.rcWork.bottom - mi.rcWork.top)) > 2) &&
++            width <= monitor_width + 2 && height <= monitor_height + 2 &&
++            width >= monitor_width * 3 / 4 && height >= monitor_height * 3 / 4)
++        {
++            wayland_set_work_area(&mi.rcMonitor, min(width, monitor_width), min(height, monitor_height));
++            NtUserCallNoParam(NtUserCallNoParam_DisplayModeChanged);
++        }
++    }
++    NtUserSetThreadDpiAwarenessContext(context);
++}
++
+ static void wayland_configure_window(HWND hwnd)
+ {
+     struct wayland_surface *surface;
+@@ -697,6 +739,8 @@
+     struct wayland_win_data *data;
+     RECT rect, surface_rect;
+ 
++    update_work_area(hwnd);
++
+     if (!(data = wayland_win_data_get(hwnd))) return;
+     if (!(surface = data->wayland_surface))
+     {
+@@ -914,6 +958,7 @@
+     switch (msg)
+     {
+     case WM_WAYLAND_INIT_DISPLAY_DEVICES:
++        wayland_init_work_area(NtUserGetDesktopWindow());
+         NtUserCallNoParam(NtUserCallNoParam_DisplayModeChanged);
+         return 0;
+     case WM_WAYLAND_CONFIGURE:
