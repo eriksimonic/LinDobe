@@ -578,3 +578,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0294 (2026-12-25): new; comctl32 list views with no scroll range forward WM_MOUSEWHEEL with DefWindowProc and return 0,
   once per message. Lightroom Classic's left-panel lists did not scroll the panel around them. tests/misc/lvwheel.c.
 - 0296 (2026-12-25): new; dxcore: AdapterMemoryBudget in QueryState and SetState, for Windows ML (DxO PureRAW 6). Public #212.
+- 0297 (2026-12-25): new; dxcore drops lavapipe (vendor 0x10005) from the list when another adapter exists, IsHardware 0
+  for it otherwise. tests/dxcore/dxdev.c with VK_ADD_DRIVER_FILES: adapter 0 was llvmpipe, D3D12CreateDevice 0x887a0002.
+- 0298 (2026-12-25): new; ntdll sets the values of AppDefaults\<exe>\Environment for that program, whether the launcher or
+  another program starts it. tests/misc/envshow.c.

@@ -1,0 +1,80 @@
+ntdll: Environment variables for one program, from AppDefaults.
+
+String values in HKCU\Software\Wine\AppDefaults\<exe>\Environment are set in that program's environment, whoever
+starts it. A variable that is already set keeps its value. DxO PureRAW 6 needs Qt settings that no other program should
+get, and Lightroom Classic starts it, so the launcher's environment is no place for them.
+
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -1869,6 +1869,53 @@
+ }
+ 
+ 
++/***********************************************************************
++ *           add_app_environment
++ *
++ * Set the variables of HKCU\\Software\\Wine\\AppDefaults\\<exe>\\Environment, for a program that needs a setting no other
++ * program should get, also when another program starts it. A variable that is already set keeps its value.
++ */
++static void add_app_environment( WCHAR **env, SIZE_T *pos, SIZE_T *size, const WCHAR *image, SIZE_T len )
++{
++    char keyname[512], buffer[offsetof(KEY_VALUE_FULL_INFORMATION, Name[1024])];
++    KEY_VALUE_FULL_INFORMATION *info = (KEY_VALUE_FULL_INFORMATION *)buffer;
++    const WCHAR *name = image + len;
++    DWORD index = 0, info_size;
++    NTSTATUS status;
++    HANDLE key;
++    int n, i;
++
++    while (name > image && name[-1] != '\\' && name[-1] != '/') name--;
++    if (!(len -= name - image) || len > 255) return;
++    n = sprintf( keyname, "Software\\Wine\\AppDefaults\\" );
++    for (i = 0; i < len; i++)
++    {
++        if (name[i] >= 0x80) return;
++        keyname[n++] = name[i];
++    }
++    strcpy( keyname + n, "\\Environment" );
++    if (open_hkcu_key( keyname, &key )) return;
++
++    for (;;)
++    {
++        WCHAR value[1024];
++        SIZE_T name_len, data_len;
++
++        status = NtEnumerateValueKey( key, index++, KeyValueFullInformation, buffer, sizeof(buffer), &info_size );
++        if (status == STATUS_BUFFER_OVERFLOW) continue;
++        if (status) break;
++        name_len = info->NameLength / sizeof(WCHAR);
++        data_len = info->DataLength / sizeof(WCHAR);
++        if (info->Type != REG_SZ || !name_len || data_len >= ARRAY_SIZE(value)) continue;
++        memcpy( value, buffer + info->DataOffset, data_len * sizeof(WCHAR) );
++        value[data_len] = 0;
++        if (!find_env_var( *env, *pos, info->Name, name_len ))
++            set_env_var( env, pos, size, info->Name, name_len, value );
++    }
++    NtClose( key );
++}
++
++
+ /*************************************************************************
+  *		build_initial_params
+  *
+@@ -1948,6 +1995,9 @@
+     virtual_alloc_first_teb();
+ 
+     main_wargv = build_wargv( get_dos_path( nt_name.Buffer ));
++    env_pos--;  /* the terminating null */
++    add_app_environment( &env, &env_pos, &env_size, main_wargv[0], wcslen( main_wargv[0] ));
++    env[env_pos++] = 0;
+     cmdline = build_command_line( main_wargv );
+ 
+     TRACE( "image %s cmdline %s dir %s\n",
+@@ -2033,6 +2083,7 @@
+     env_pos = env_size - 1;
+     add_dynamic_environment( &env, &env_pos, &env_size );
+     is_prefix_bootstrap = !!find_env_var( env, env_pos, bootstrapW, ARRAY_SIZE(bootstrapW) );
++    add_app_environment( &env, &env_pos, &env_size, (WCHAR *)(info + 1), info->imagepath_len / sizeof(WCHAR) );
+     env[env_pos++] = 0;
+ 
+     nt_name.Buffer = (WCHAR *)(info + 1);
