@@ -1,0 +1,35 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winex11: do not manage tooltips/menus owned by layered windows.
+
+Patch 0030 manages plain popups owned by WS_EX_LAYERED windows (and calls
+make_owner_managed() on their owner) while intending to leave menus and
+tooltips unmanaged via !(ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST)).
+
+However, MFC's EnableToolTips() creates a hidden tooltips_class32 window
+owned by each popup with ex_style == 0 (no WS_EX_TOOLWINDOW or WS_EX_TOPMOST
+yet) and class style CS_SAVEBITS. In Lightroom Classic, that tooltip owned by
+the WS_EX_LAYERED | WS_EX_TRANSPARENT Loupe Info overlay ("DSC_...") matched
+0030, which triggered make_owner_managed() on the overlay itself
+(override-redirect 1 -> 0). Once managed as a _NET_WM_WINDOW_TYPE_DIALOG,
+Wayland compositors (COSMIC) ignored Lightroom's (x, y) placement and
+centered the info label in the middle of the window.
+
+Exclude menus (#32768) and save-bits / drop-shadow popups (CS_SAVEBITS |
+CS_DROPSHADOW, the same check patch 0255 already uses) — and click-through
+WS_EX_TRANSPARENT layered owners — from 0030's rule.
+---
+diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -543,7 +543,10 @@ static BOOL is_window_managed( HWND hwnd, UINT swp_flags, BOOL fullscreen )
+     if ((style & WS_POPUP) && !(ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST)))
+     {
+         HWND owner = NtUserGetWindowRelative( hwnd, GW_OWNER );
+-        if (owner && (NtUserGetWindowLongW( owner, GWL_EXSTYLE ) & WS_EX_LAYERED)) return TRUE;
++        if (owner && (NtUserGetWindowLongW( owner, GWL_EXSTYLE ) & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) == WS_EX_LAYERED &&
++            NtUserGetClassLongW( hwnd, GCW_ATOM ) != 32768 /* menu */ &&
++            !(NtUserGetClassLongW( hwnd, GCL_STYLE ) & (CS_SAVEBITS | CS_DROPSHADOW)))
++            return TRUE;
+         /* a dialog-framed popup with an owner is a palette: it follows the owner in the window
+          * manager's stacking. Unmanaged it stays above every other application (Photoshop's
+          * contextual task bar). */

@@ -554,3 +554,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0287 (local): dxcore: adapter memory budget for DxO PureRAW 6 (Windows ML).
 - 0288 (local): gdiplus: use floorf/ceilf in get_bitmap_sample_size for NearestNeighbor (fixes 0xffcd0084 magenta
   1px line across Lightroom Classic 9-slice buttons at 150% DPI and 30k+ "out of range pixel requested" errors).
+- 0289 (local): winex11: exclude menus, CS_SAVEBITS/CS_DROPSHADOW tooltips, and WS_EX_TRANSPARENT owners from
+  0030's layered-owner managed rule (fixes Lightroom Classic's "DSC_..." Loupe Info overlay getting forced managed
+  by its hidden MFC tooltip and centered in the middle of the window on Wayland compositors).
