@@ -550,6 +550,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
 - 0285 (local): comctl32: ListView passes WM_MOUSEWHEEL to its parent when it cannot scroll (Lightroom Classic
   left-panel Folders list).
+  It returns 0 after that and drops the second copy of a message, so one wheel click scrolls the left panels once
+  instead of 9 times.
 - 0286 (local): win32u: flat caption buttons and window frame in the dark border colours.
 - 0287 (local): dxcore: adapter memory budget for DxO PureRAW 6 (Windows ML).
 - 0288 (local): gdiplus: use floorf/ceilf in get_bitmap_sample_size for NearestNeighbor (fixes 0xffcd0084 magenta
