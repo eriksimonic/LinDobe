@@ -604,7 +604,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0308 (2026-12-25): new; comctl32 v6 draws a themed drop-down list as one button with an arrow, the focus as a border.
 - 0309 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
   in a dark palette. Light palettes still use the theme's images.
-||||||| dbf6580
 - 0310 (2026-12-25): new; server: set_foreground_window refuses a hidden WS_EX_NOACTIVATE window of another process, also of
   a child, unless it has the later user input. Adobe Desktop Service does that about 135 s after Photoshop starts it;
   Photoshop then answered the next WM_MOUSEACTIVATE with MA_NOACTIVATEANDEAT. tests/misc/fgsteal.c: 4 failures before, 0 after.
+- 0311 (2026-12-25): new; what 0300, 0301, 0302, 0304, 0308 and 0309 draw depends on ModernLook in
+  HKCU\Software\Wine\LinDobe, set by config/*-colors.reg (bin/theme.sh). Without it the pictures of menus, lists and
+  winecfg are identical to 0.8.8. 0303, 0305 and 0307 are fixes and always on.

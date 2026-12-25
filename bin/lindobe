@@ -9,7 +9,7 @@
 #   lindobe report [--note "..."]           send a problem report (you see it first)
 #   lindobe winecfg|regedit|shell           Wine tools for this prefix
 #   lindobe drives [on|off]                 drive letters for your other disks (D:, E:, ...)
-#   lindobe theme [auto|dark|light|keep]    colours of dialogs and menus (auto: like your desktop)
+#   lindobe theme [auto|dark|light|keep|classic]  look of dialogs and menus (auto: like your desktop, classic: as before 0.8.9)
 #   lindobe update [--yes|--check]          install LinDobe's newest release
 #   lindobe mcp [setup|status|serve|watch|call|run|uninstall] [APP...]  let AI assistants work in the Adobe apps (docs/MCP.md)
 #   lindobe pipe PROGRAM [ARGS]   run a Windows program with stdin and stdout connected (for scripts)

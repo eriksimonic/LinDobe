@@ -56,7 +56,9 @@ get "$SHARE/mono/wine-mono-11.3.0-x86.msi" https://dl.winehq.org/wine/wine-mono/
 # -sfn: a link left from an earlier LINDOBE_HOME points nowhere, so -e is false but the name is taken (#177)
 for f in "$SHARE"/gecko/*.msi "$SHARE"/mono/*.msi; do [ -e "$WINECACHE/${f##*/}" ] || ln -sfn "$f" "$WINECACHE/${f##*/}"; done
 
-[ -f "$WINEPREFIX/system.reg" ] || wineboot -i
+# New installations get the new look of dialogs and menus; existing ones keep theirs until `lindobe theme` (bin/theme.sh).
+# Written before the first boot, so a setup that was interrupted still counts as new.
+[ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX"; echo auto > "$WINEPREFIX/.lindobe-theme"; wineboot -i; }
 wineserver -w
 # Older prefixes, or a first boot that could not install them: install them directly.
 [ -d "$SYS/gecko/2.47.4" ] || { wine msiexec /i "$SHARE/gecko/wine-gecko-2.47.4-x86_64.msi" /qn; wine msiexec /i "$SHARE/gecko/wine-gecko-2.47.4-x86.msi" /qn; }
