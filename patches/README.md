@@ -629,4 +629,5 @@ Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe
   SBS_VERT later, and its dialogs had horizontal bars in a vertical space. tests/misc/controls.c.
 - 0917 (2026-12-25): new; comctl32 v6 draws a themed drop-down list as one button with an arrow, the focus as a border.
 - 0918 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
+- 0919 (2026-12-25): new; services.exe starts SamSs before other automatic services, so Adobe's AGMService no longer holds up every start of Wine for 3 seconds.
   in a dark palette. Light palettes still use the theme's images.
