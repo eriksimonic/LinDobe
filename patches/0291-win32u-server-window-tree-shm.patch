@@ -1,0 +1,255 @@
+From: Erik Simonic
+Subject: [PATCH] win32u/server: Cache window tree links in window_shm_t.
+
+Lightroom Classic calls GetWindow (GW_CHILD, GW_HWNDNEXT, GW_HWNDPREV,
+GW_HWNDFIRST, GW_HWNDLAST) tens of thousands of times per second while
+walking its Win32 child window hierarchy. Previously every call did a
+synchronous REQ_get_window_tree round-trip to wineserver (~120k context
+switches/sec and ~24% combined CPU).
+
+Store parent, owner, first_child, last_child, next_sibling, and
+prev_sibling in window_shm_t, updated whenever windows are created,
+linked, unlinked, reparented, reordered, or re-owned, and read them
+lock-free via get_shared_window() in get_window_relative().
+Protocol 972 -> 973.
+---
+--- a/server/protocol.def
++++ b/server/protocol.def
+@@ -1103,6 +1103,12 @@
+     unsigned __int64     props_serial;     /* changes whenever a window property is set or removed */
+     unsigned int         has_win_region;   /* NEUTRON: a SetWindowRgn shape is set */
+     int                  __pad2;
++    user_handle_t        parent;           /* parent window handle */
++    user_handle_t        owner;            /* owner window handle */
++    user_handle_t        first_child;      /* first linked child window handle */
++    user_handle_t        last_child;       /* last linked child window handle */
++    user_handle_t        next_sibling;     /* next linked sibling window handle */
++    user_handle_t        prev_sibling;     /* previous linked sibling window handle */
+     char                 extra[];          /* extra bytes storage */
+ } window_shm_t;
+ 
+--- a/include/wine/server_protocol.h
++++ b/include/wine/server_protocol.h
+@@ -1087,6 +1087,12 @@
+     unsigned __int64     props_serial;
+     unsigned int         has_win_region;
+     int                  __pad2;
++    user_handle_t        parent;
++    user_handle_t        owner;
++    user_handle_t        first_child;
++    user_handle_t        last_child;
++    user_handle_t        next_sibling;
++    user_handle_t        prev_sibling;
+     char                 extra[];
+ } window_shm_t;
+ 
+@@ -7261,6 +7267,6 @@
+     struct alpc_create_port_reply alpc_create_port_reply;
+ };
+ 
+-#define SERVER_PROTOCOL_VERSION 972
++#define SERVER_PROTOCOL_VERSION 973
+ 
+ #endif /* __WINE_WINE_SERVER_PROTOCOL_H */
+--- a/server/window.c
++++ b/server/window.c
+@@ -323,10 +323,45 @@
+     return dpi;
+ }
+ 
++/* sync window tree handles into the window's shared memory */
++static void update_window_tree_shm( struct window *win )
++{
++    struct window *ptr;
++    user_handle_t parent = 0, owner = 0, next_sibling = 0, prev_sibling = 0;
++    user_handle_t first_child = 0, last_child = 0;
++
++    if (!win || !win->shared) return;
++
++    if (win->parent)
++    {
++        parent = win->parent->handle;
++        owner  = win->owner;
++        if (win->is_linked)
++        {
++            if ((ptr = get_next_window( win ))) next_sibling = ptr->handle;
++            if ((ptr = get_prev_window( win ))) prev_sibling = ptr->handle;
++        }
++    }
++    if ((ptr = get_first_child( win ))) first_child = ptr->handle;
++    if ((ptr = get_last_child( win ))) last_child = ptr->handle;
++
++    SHARED_WRITE_BEGIN( win->shared, window_shm_t )
++    {
++        shared->parent       = parent;
++        shared->owner        = owner;
++        shared->next_sibling = next_sibling;
++        shared->prev_sibling = prev_sibling;
++        shared->first_child  = first_child;
++        shared->last_child   = last_child;
++    }
++    SHARED_WRITE_END;
++}
++
+ /* link a window at the right place in the siblings list */
+ static int link_window( struct window *win, struct window *previous )
+ {
+     struct list *old_prev;
++    struct window *old_prev_win, *old_next_win;
+ 
+     if (previous == WINPTR_NOTOPMOST)
+     {
+@@ -336,6 +371,8 @@
+     }
+ 
+     old_prev = win->is_linked ? win->entry.prev : NULL;
++    old_prev_win = win->is_linked ? get_prev_window( win ) : NULL;
++    old_next_win = win->is_linked ? get_next_window( win ) : NULL;
+     list_remove( &win->entry );  /* unlink it from the previous location */
+ 
+     if (previous == WINPTR_BOTTOM)
+@@ -389,6 +426,12 @@
+     }
+ 
+     win->is_linked = 1;
++    update_window_tree_shm( old_prev_win );
++    update_window_tree_shm( old_next_win );
++    update_window_tree_shm( get_prev_window( win ) );
++    update_window_tree_shm( get_next_window( win ) );
++    update_window_tree_shm( win );
++    update_window_tree_shm( win->parent );
+     return old_prev != win->entry.prev;
+ }
+ 
+@@ -435,6 +478,19 @@
+ 
+     if (parent)
+     {
++        struct window *old_parent = win->parent;
++        struct window *old_prev = (old_parent && win->is_linked) ? get_prev_window( win ) : NULL;
++        struct window *old_next = (old_parent && win->is_linked) ? get_next_window( win ) : NULL;
++
++        if (win->is_linked)
++        {
++            list_remove( &win->entry );
++            list_add_head( &old_parent->unlinked, &win->entry );
++            win->is_linked = 0;
++            update_window_tree_shm( old_prev );
++            update_window_tree_shm( old_next );
++            update_window_tree_shm( old_parent );
++        }
+         attach_parent_thread( win, false );
+         if (win->parent) release_object( win->parent );
+         win->parent = (struct window *)grab_object( parent );
+@@ -454,10 +510,17 @@
+     }
+     else  /* move it to parent unlinked list */
+     {
++        struct window *old_prev = win->is_linked ? get_prev_window( win ) : NULL;
++        struct window *old_next = win->is_linked ? get_next_window( win ) : NULL;
++
+         list_remove( &win->entry );  /* unlink it from the previous location */
+         list_add_head( &win->parent->unlinked, &win->entry );
+         win->is_linked = 0;
+         win->is_orphan = 1;
++        update_window_tree_shm( old_prev );
++        update_window_tree_shm( old_next );
++        update_window_tree_shm( win->parent );
++        update_window_tree_shm( win );
+     }
+     return 1;
+ }
+@@ -732,6 +795,12 @@
+         shared->ansi            = ansi;
+         shared->props_serial    = next_props_serial();
+         shared->has_win_region  = 0;
++        shared->parent          = parent ? parent->handle : 0;
++        shared->owner           = win->owner;
++        shared->first_child     = 0;
++        shared->last_child      = 0;
++        shared->next_sibling    = 0;
++        shared->prev_sibling    = 0;
+     }
+     SHARED_WRITE_END;
+ 
+@@ -2485,6 +2554,7 @@
+ 
+     reply->prev_owner = win->owner;
+     reply->full_owner = win->owner = owner ? owner->handle : 0;
++    update_window_tree_shm( win );
+ }
+ 
+ 
+@@ -3202,8 +3272,16 @@
+         /* making sure to not violate the topmost rule */
+         if (!(ptr->ex_style & WS_EX_TOPMOST) || (win->ex_style & WS_EX_TOPMOST))
+         {
++            struct window *old_prev = get_prev_window( win );
++            struct window *old_next = get_next_window( win );
+             list_remove( &win->entry );
+             list_add_before( &ptr->entry, &win->entry );
++            update_window_tree_shm( old_prev );
++            update_window_tree_shm( old_next );
++            update_window_tree_shm( get_prev_window( win ) );
++            update_window_tree_shm( get_next_window( win ) );
++            update_window_tree_shm( win );
++            update_window_tree_shm( win->parent );
+         }
+         break;
+     }
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -1211,6 +1211,53 @@
+         /* else fall through to server call */
+     }
+ 
++    if (rel != GW_ENABLEDPOPUP)
++    {
++        struct object_lock lock = OBJECT_LOCK_INIT;
++        const window_shm_t *window_shm;
++        user_handle_t handle = 0, parent = 0;
++        NTSTATUS status;
++        BOOL ok = TRUE;
++
++        while ((status = get_shared_window( hwnd, &lock, &window_shm )) == STATUS_PENDING)
++        {
++            switch (rel)
++            {
++            case GW_HWNDFIRST:
++            case GW_HWNDLAST:
++                parent = window_shm->parent;
++                break;
++            case GW_HWNDNEXT:
++                handle = window_shm->next_sibling;
++                break;
++            case GW_HWNDPREV:
++                handle = window_shm->prev_sibling;
++                break;
++            case GW_OWNER:
++                handle = window_shm->owner;
++                break;
++            case GW_CHILD:
++                handle = window_shm->first_child;
++                break;
++            default:
++                ok = FALSE;
++                break;
++            }
++        }
++        if (!status && ok)
++        {
++            if (rel == GW_HWNDFIRST || rel == GW_HWNDLAST)
++            {
++                if (!parent) return 0;
++                lock = (struct object_lock)OBJECT_LOCK_INIT;
++                while ((status = get_shared_window( wine_server_ptr_handle( parent ), &lock, &window_shm )) == STATUS_PENDING)
++                    handle = (rel == GW_HWNDFIRST) ? window_shm->first_child : window_shm->last_child;
++                if (!status) return wine_server_ptr_handle( handle );
++            }
++            else return wine_server_ptr_handle( handle );
++        }
++    }
++
+     SERVER_START_REQ( get_window_tree )
+     {
+         req->handle = wine_server_user_handle( hwnd );

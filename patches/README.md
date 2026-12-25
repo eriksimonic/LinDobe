@@ -559,3 +559,10 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   by its hidden MFC tooltip and centered in the middle of the window on Wayland compositors).
 - 0290 (local): winewayland: keep configured width/height when 0216 clears MAXIMIZED on floating compositors
   (COSMIC/KDE/GNOME send MAXIMIZED without TILED; clearing MAXIMIZED made state==0 and discarded the resize).
+- 0291 (local): win32u/server: cache window tree handles (parent, owner, first_child, last_child, next_sibling,
+  prev_sibling) in window_shm_t so get_window_relative (GetWindow) reads shared memory lock-free instead of
+  making a REQ_get_window_tree wineserver round-trip per call (~120k context switches/sec in Lightroom).
+  Protocol 972 -> 973.
+- 0292 (local): win32u/winewayland: only flush in set_window_surface_shape() when the shape actually changed
+  (avoids synchronous Wayland SHM copies & 3-buffer VSync stalls during SetWindowPos bursts), and pass dirty
+  instead of full surface rect to wayland_shm_buffer_copy_shape() when shape_changed is false.
