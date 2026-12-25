@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **LinDobe has a mascot.** A small pixel dog sits in the LinDobe window, in the installer and beside your apps. It hammers while LinDobe sets itself up, holds the key when you sign in, looks worried when something went wrong and takes a nap when nothing happens. If animations are off in your desktop's settings, it sits still.
 - **A modern look for menus and dialogs, light or dark like your desktop.** Flat title bars and controls, menus with round corners, and dark dialogs that are dark all the way through. New installations have it from the start. If you already use LinDobe, nothing changes until you want it: `lindobe theme auto` turns it on, `lindobe theme light` or `dark` picks one side, and `lindobe theme classic` brings your old look back. Contributed (#216, patches 0300-0302, 0304, 0306, 0308, 0309); the setting is patch 0311.
 - **Lightroom Classic's dialogs can be scrolled with their scroll bars.** In Export, for example, the bar on the right was two tall buttons that did nothing. The preset list there no longer has a black area either. Contributed (#216, patches 0305 and 0307).
 - **Menus are no longer cut off at the edge of the window in native Wayland mode** on desktops such as COSMIC. Contributed (#216, patch 0303).
