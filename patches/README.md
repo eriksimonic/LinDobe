@@ -591,3 +591,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   of the monitor are still handled as tiles.
 - 0301 (2026-12-25): new, needs 0298; winewayland keeps the previous contents of a resized toplevel until the new layout
   is painted (700 ms at most), and new window surfaces start black instead of white.
+- 0302 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it. C: had the serial of the
+  disk listed last, which changed with mounts, so DxO PureRAW 6 saw a new computer and lost its activation.
