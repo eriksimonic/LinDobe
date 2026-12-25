@@ -10,7 +10,7 @@ import ctypes, glob, json, os, platform, re, shutil, subprocess, sys, threading,
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
-from pup import Balloon, Pup
+from pup import Balloon, Pup, style
 
 SRC = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 AW = os.path.join(SRC, 'bin', 'lindobe')
@@ -83,7 +83,7 @@ def windows_fonts():
 
 class Hub(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title='LinDobe', default_width=560, default_height=640)
+        super().__init__(application=app, title='LinDobe', default_width=560, default_height=640); style(self.get_display())
         self.toasts = Adw.ToastOverlay()
         tv = Adw.ToolbarView(); tv.add_top_bar(Adw.HeaderBar()); tv.set_content(self.toasts)
         # A newer LinDobe on GitHub: a bar at the top, whose button installs it after the user agrees (#171).
@@ -111,7 +111,7 @@ class Hub(Adw.ApplicationWindow):
         for s, css in ((title, 'title-1'), (text, 'dim-label')):
             if s:
                 lbl = Gtk.Label(label=s, wrap=True, xalign=0); lbl.add_css_class(css); words.append(lbl)
-        self.pup = Pup(mood, margin_end=12)
+        self.pup = Pup(mood)
         top = Gtk.Box(spacing=12); top.append(words); top.append(self.pup)
         seat = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)        # no gap: the pup sits on the edge of what comes first
         seat.append(top); seat.append(first); box.append(seat)

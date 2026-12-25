@@ -70,7 +70,9 @@ class Hub(unittest.TestCase):
     def test_apps(self):
         cc, ps = ('drive_c/Program Files/Adobe/' + p for p in ('Adobe Creative Cloud/ACC/Creative Cloud.exe',
                                                                'Adobe Photoshop 2027/Photoshop.exe'))
-        self.installed(cc); self.until(self.open(), 'apps', 'idle')
+        self.installed(cc); w = self.open(); self.until(w, 'apps', 'idle')
+        self.assertIs(w.words.get_next_sibling(), w.pup)                         # no balloon without apps
+        self.assertLessEqual(max(w.pup.measure(o, -1).natural for o in self.hub.Gtk.Orientation), 64)
         self.installed(cc, ps); w = self.open(); self.until(w, 'apps', 'brush')
         balloon = w.words.get_next_sibling(); balloon.over.emit('enter', 1.0, 1.0); self.assertEqual(w.pup.mood, 'treat')
         balloon.over.emit('leave'); self.assertEqual(w.pup.mood, 'brush'); opened = []
