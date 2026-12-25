@@ -548,3 +548,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
+- 0286 (2026-12-25): new; kernelbase version info maps the file with LOAD_LIBRARY_AS_DATAFILE instead of
+  LOAD_LIBRARY_AS_IMAGE_RESOURCE, which relocated all of Photoshop.exe (266 MB) 144 times per star rating in Lightroom
+  Classic. tests/misc/verinfo.c.
