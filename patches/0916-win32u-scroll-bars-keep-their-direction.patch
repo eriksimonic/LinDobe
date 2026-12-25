@@ -1,0 +1,62 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] win32u: scroll bar controls keep the direction they were created with.
+
+The direction came from SBS_VERT in the current style. Windows reads it once, at
+creation. Lightroom Classic creates vertical bars and then clears the bit, so
+its Export dialog had horizontal bars squeezed into 24 pixels: two tall arrow
+buttons that did nothing.
+---
+--- a/dlls/win32u/ntuser_private.h
++++ b/dlls/win32u/ntuser_private.h
+@@ -158,6 +158,7 @@ struct scroll_info
+     INT   page;     /* Page size of scroll bar (Win32) */
+     UINT  flags;    /* EnableScrollBar flags */
+     BOOL  painted;  /* Whether the scroll bar is painted by DefWinProc() */
++    BOOL  vertical; /* Direction of a scroll bar control */
+ };
+ 
+ /* also defined in server/class.c */
+--- a/dlls/win32u/scroll.c
++++ b/dlls/win32u/scroll.c
+@@ -39,6 +39,15 @@ static struct scroll_info *set_control_state( HWND hwnd, struct scroll_info *sta
+     return (struct scroll_info *)NtUserSetPrivateData( hwnd, 0, sizeof(struct scroll_info *), (LONG_PTR)state );
+ }
+ 
++/* A scroll bar control keeps the direction it was created with, also when its style changes later */
++static BOOL is_vertical_control( HWND hwnd )
++{
++    struct scroll_info *info = get_control_state( hwnd );
++
++    if (info) return info->vertical;
++    return (get_window_long( hwnd, GWL_STYLE ) & SBS_VERT) != 0;
++}
++
+ /* Minimum size of the rectangle between the arrows */
+ #define SCROLL_MIN_RECT  4
+ 
+@@ -219,7 +228,7 @@ static BOOL get_scroll_bar_rect( HWND hwnd, int bar, RECT *rect, int *arrow_size
+ 
+     case SB_CTL:
+         get_client_rect( hwnd, rect, get_thread_dpi() );
+-        vertical = (win->dwStyle & SBS_VERT) != 0;
++        vertical = is_vertical_control( hwnd );
+         break;
+ 
+     default:
+@@ -1144,6 +1153,7 @@ static void create_scroll_bar( HWND hwnd, CREATESTRUCTW *create )
+ 
+     if (!(info = calloc( 1, sizeof(*info) ))) return;
+     NtUserSetWindowFNID( hwnd, MAKE_FNID(NTUSER_WNDPROC_SCROLLBAR) );
++    info->vertical = (create->style & SBS_VERT) != 0;
+     set_control_state( hwnd, info );
+ 
+     if (create->style & WS_DISABLED)
+@@ -1206,7 +1216,7 @@ static void handle_kbd_event( HWND hwnd, WPARAM wparam, LPARAM lparam )
+     }
+ 
+     send_message( get_parent(hwnd),
+-                  (get_window_long( hwnd, GWL_STYLE ) & SBS_VERT) ? WM_VSCROLL : WM_HSCROLL,
++                  is_vertical_control( hwnd ) ? WM_VSCROLL : WM_HSCROLL,
+                   wparam, (LPARAM)hwnd);
+ }
+ 

@@ -11,6 +11,7 @@ set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 source "$LINDOBE_SRC/bin/drives.sh"
+source "$LINDOBE_SRC/bin/theme.sh"
 source "$LINDOBE_SRC/bin/fonts.sh"
 # One setup at a time: two at once (a double start in the hub) download into the same files and break each other.
 # flock -o keeps the lock out of the programs setup starts, so a wineserver left running does not hold it.
@@ -200,11 +201,10 @@ for _metric in MenuFont MessageFont CaptionFont SmCaptionFont StatusFont IconFon
   wine reg add 'HKCU\Control Panel\Desktop\WindowMetrics' /v "$_metric" /t REG_BINARY /d "$_segoe_lf" /f >/dev/null
 done
 unset _segoe_lf _metric
-# Dark colours for title bars, menus, dialogs and controls (config/dark-colors.reg). The theme images follow them (patch
-# 0913), and so does what Lightroom computes itself (patch 0915). Dialog colours have 2 more blue than red and green on
-# purpose: 0915 tells Lightroom's dialogs from its main window by that.
-wine regedit /S "$LINDOBE_SRC/config/dark-colors.reg"
-touch "$WINEPREFIX/.lindobe-dark"
+# Light or dark colours for title bars, menus, dialogs and controls, as the desktop's setting. The theme images follow
+# them (patch 0913), and so does what Lightroom computes itself (patch 0915). The dark dialog colours have 2 more blue
+# than red and green on purpose: 0915 tells Lightroom's dialogs from its main window by that.
+aw_follow_theme setup
 wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null
 # HiDPI: Wine draws at 96 DPI unless told otherwise, so on a 2x or 1.5x desktop Adobe's UI is tiny.
 # A scale chosen with --dpi N stays; otherwise each app start follows the desktop's (bin/lindobe, .lindobe-dpi).

@@ -613,8 +613,9 @@ Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe
   photo in Lightroom). tests/misc/edgemenu.c.
 - 0909 (2026-12-25): new; winewayland shows the last contents of a layered window at once when it is shown (0906 could
   wait forever for a frame callback), and attaches no buffers to a hidden window.
-- 0910 (2026-12-25): new; win32u draws flat menus in a dark palette with round corners, a round highlight, quiet lines
-  and more room. Light, 3D and owner-drawn menus are unchanged.
+- 0910 (2026-12-25): new; win32u draws flat menus with round corners, a round grey highlight, quiet lines and more room, in
+  light and dark palettes. In a dark menu, separators and arrows of items that a program draws itself are drawn again
+  (Photoshop: white lines, black arrows). 3D menus and menus with a background brush are unchanged.
 - 0911 (2026-12-25): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
   then xdg-open), Wine's explorer window as before without one or with NativeFileManager = "n". tests/misc/hostdlg.c.
 - 0912 (2026-12-25): new; the portal file dialogs of 0060a/b are on by default ("auto"), keep the program responsive,
@@ -624,3 +625,8 @@ Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe
 - 0914 (2026-12-25): new; a double-buffered list view always fills its background (black area in Lightroom's Export).
 - 0915 (2026-12-25): new; colours that Lightroom computes or fixes for light dialogs follow a dark palette (gdi32,
   gdiplus). Only in lightroom.exe, and only with the bluish dialog colour of config/dark-colors.reg.
+- 0916 (2026-12-25): new; win32u scroll bar controls keep the direction they were created with. Lightroom Classic clears
+  SBS_VERT later, and its dialogs had horizontal bars in a vertical space. tests/misc/controls.c.
+- 0917 (2026-12-25): new; comctl32 v6 draws a themed drop-down list as one button with an arrow, the focus as a border.
+- 0918 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
+  in a dark palette. Light palettes still use the theme's images.

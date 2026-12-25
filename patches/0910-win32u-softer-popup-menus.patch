@@ -1,28 +1,31 @@
 From: Erik Simonic <eriksimonic@users.noreply.github.com>
-Subject: [PATCH] win32u: softer menus in a dark palette.
+Subject: [PATCH] win32u: flat menus with round corners, a quiet highlight and lines.
 
-Flat menus drew separators and frame in the button shadow colour, bright lines
-in a dark menu, and tight rows with a square highlight. With a dark menu colour
-they get round corners, a round highlight, lines in shades of the menu colour,
-dimmer shortcuts and more room, or tight rows where the menu would not fit the
-screen. Light, 3D and owner-drawn menus stay as they were.
+Flat menus had a full-width selection in the highlight colour, separators and a
+frame in the button shadow and little room around the text. They are drawn as
+in Windows 11 now: a rounded grey highlight, thin lines in a shade of the menu
+colour, more room and round corners, in light and dark palettes. 3D menus and
+menus with a background brush are unchanged.
+
+Items that a program draws keep its drawing, but in a dark menu Photoshop's
+separators were white and its submenu arrows black: both are drawn again after
+the program. The colours of the DC were meant to be restored after WM_DRAWITEM,
+but the calls used the "get" constants.
 ---
 --- a/dlls/win32u/menu.c
 +++ b/dlls/win32u/menu.c
-@@ -2015,8 +2015,91 @@
+@@ -2015,8 +2015,89 @@ static void get_bitmap_item_size( struct menu_item *item, SIZE *size, HWND owner
  }
  
  /* Calculate the size of the menu item and store it in item->rect */
-+/* Soft menus: flat menus in a dark palette are drawn with a rounded highlight, more room around the text and lines
-+ * in shades of the menu colour. The 3D colours they used otherwise (separators and frame in the button shadow) are
-+ * picked for light buttons and stand out in a dark menu. */
++/* Soft menus: flat menus are drawn with a rounded highlight, more room around the text and lines in shades of the menu
++ * colour, as in Windows 11. The 3D colours they used otherwise (separators and frame in the button shadow) are picked
++ * for light buttons and stand out in a dark menu. */
 +static BOOL is_soft_menu( const struct menu *menu )
 +{
-+    COLORREF color = get_sys_color( COLOR_MENU );
 +    BOOL flat_menu = FALSE;
 +
 +    if (menu && menu->hbrBack) return FALSE;
-+    if (GetRValue(color) + GetGValue(color) + GetBValue(color) >= 3 * 128) return FALSE;
 +    NtUserSystemParametersInfo( SPI_GETFLATMENU, 0, &flat_menu, 0 );
 +    return flat_menu;
 +}
@@ -102,7 +105,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
  {
      UINT check_bitmap_width = get_system_metrics( SM_CXMENUCHECK );
      UINT arrow_bitmap_width;
-@@ -2094,6 +2177,8 @@
+@@ -2094,6 +2175,8 @@ static void calc_menu_item_size( HDC hdc, struct menu_item *item, HWND owner, IN
          }
          if (!(menu->dwStyle & MNS_NOCHECK)) item->rect.right += check_bitmap_width;
          item->rect.right += 4 + menucharsize.cx;
@@ -111,7 +114,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
          item->xTab = item->rect.right;
          item->rect.right += arrow_bitmap_width;
      }
-@@ -2152,7 +2237,7 @@
+@@ -2152,7 +2235,7 @@ static void calc_menu_item_size( HDC hdc, struct menu_item *item, HWND owner, IN
                  item->xTab += txt_width;
              }
              item->rect.right += 2 + txt_width;
@@ -120,7 +123,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
          }
          if (prev_font) NtGdiSelectFont( hdc, prev_font );
      }
-@@ -2226,7 +2311,7 @@
+@@ -2226,7 +2309,7 @@ static void calc_menu_bar_size( HDC hdc, RECT *rect, struct menu *menu, HWND own
              if (i != start && (item->fType & (MF_MENUBREAK | MF_MENUBARBREAK))) break;
  
              TRACE("item org=(%d, %d) %s\n", org_x, org_y, debugstr_menuitem( item ));
@@ -129,7 +132,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
  
              if (item->rect.right > menu->items_rect.right)
              {
-@@ -2436,9 +2521,9 @@
+@@ -2436,9 +2519,9 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
  {
      UINT arrow_width = 0, arrow_height = 0;
      HRGN old_clip = NULL, clip;
@@ -141,7 +144,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
  
      TRACE( "%s\n", debugstr_menuitem( item ));
  
-@@ -2465,6 +2550,8 @@
+@@ -2465,6 +2548,8 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
  
      NtUserSystemParametersInfo( SPI_GETFLATMENU, 0, &flat_menu, 0 );
      bkgnd = (menu_bar && flat_menu) ? COLOR_MENUBAR : COLOR_MENU;
@@ -150,17 +153,48 @@ screen. Light, 3D and owner-drawn menus stay as they were.
  
      /* Setup colors */
      if (item->fState & MF_HILITE)
-@@ -2480,7 +2567,8 @@
+@@ -2479,8 +2564,10 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
+             if (item->fState & MF_GRAYED)
                  NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, get_sys_color( COLOR_GRAYTEXT ), NULL );
              else
-                 NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, get_sys_color( COLOR_HIGHLIGHTTEXT ), NULL );
+-                NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, get_sys_color( COLOR_HIGHLIGHTTEXT ), NULL );
 -            NtGdiGetAndSetDCDword( hdc, NtGdiSetBkColor, get_sys_color( COLOR_HIGHLIGHT ), NULL );
++                NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor,
++                                       get_sys_color( soft ? COLOR_MENUTEXT : COLOR_HIGHLIGHTTEXT ), NULL );
 +            NtGdiGetAndSetDCDword( hdc, NtGdiSetBkColor, soft ? soft_menu_color( SOFT_MENU_HIGHLIGHT ) :
 +                                   get_sys_color( COLOR_HIGHLIGHT ), NULL );
          }
      }
      else
-@@ -2548,7 +2636,15 @@
+@@ -2537,8 +2624,25 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
+         NtGdiGetDCDword( hdc, NtGdiGetTextColor, &old_text );
+         send_message( owner, WM_DRAWITEM, 0, (LPARAM)&dis );
+         /* Draw the popup-menu arrow */
+-        NtGdiGetAndSetDCDword( hdc, NtGdiGetBkColor, old_bk, NULL );
+-        NtGdiGetAndSetDCDword( hdc, NtGdiGetTextColor, old_text, NULL );
++        NtGdiGetAndSetDCDword( hdc, NtGdiSetBkColor, old_bk, NULL );
++        NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, old_text, NULL );
++        if (!menu_bar && (item->fType & (MF_SEPARATOR | MF_POPUP)) && is_soft_menu( menu ))
++        {
++            /* Photoshop draws a white line and a black arrow, for a light menu, and clips out the arrow drawn here */
++            NtGdiExtSelectClipRgn( hdc, old_clip, RGN_COPY );
++            clip = NtGdiCreateRectRgn( menu->items_rect.left, menu->items_rect.top,
++                                       menu->items_rect.right, menu->items_rect.bottom );
++            NtGdiExtSelectClipRgn( hdc, clip, RGN_AND );
++            NtGdiDeleteObjectApp( clip );
++            if (item->fType & MF_SEPARATOR)
++            {
++                fill_rect( hdc, &rect, get_sys_color_brush( bkgnd ));
++                InflateRect( &rect, -soft_menu_side() - 1, 0 );
++                rect.top = (rect.top + rect.bottom) / 2;
++                rect.bottom = rect.top + 1;
++                fill_solid_rect( hdc, &rect, soft_menu_color( SOFT_MENU_LINE ));
++            }
++        }
+         if (item->fType & MF_POPUP)
+             draw_popup_arrow( hdc, rect, arrow_width, arrow_height );
+         goto done;
+@@ -2548,7 +2652,15 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
  
      if (item->fState & MF_HILITE)
      {
@@ -177,7 +211,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
          {
              InflateRect (&rect, -1, -1);
              fill_rect( hdc, &rect, get_sys_color_brush( COLOR_MENUHILIGHT ));
-@@ -2577,7 +2673,12 @@
+@@ -2577,7 +2689,12 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
          rc.left -= MENU_COL_SPACE / 2 + 1;
          rc.top = 3;
          rc.bottom = menu->Height - 3;
@@ -191,7 +225,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
          {
              oldPen = NtGdiSelectPen( hdc, get_sys_color_pen( COLOR_BTNSHADOW ));
              NtGdiMoveTo( hdc, rc.left, rc.top, NULL );
-@@ -2596,7 +2697,13 @@
+@@ -2596,7 +2713,13 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
  
          InflateRect( &rc, -1, 0 );
          rc.top = ( rc.top + rc.bottom) / 2;
@@ -206,7 +240,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
          {
              oldPen = NtGdiSelectPen( hdc, get_sys_color_pen( COLOR_BTNSHADOW ));
              NtGdiMoveTo( hdc, rc.left, rc.top, NULL );
-@@ -2625,6 +2732,7 @@
+@@ -2625,6 +2748,7 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
              bmprc.left = 2;
          else
              bmprc.left = 4 + get_system_metrics( SM_CXMENUCHECK );
@@ -214,7 +248,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
          bmprc.right =  bmprc.left + item->bmpsize.cx;
          if (menu_bar && !(item->hbmpItem == HBMMENU_CALLBACK))
              bmprc.top = 0;
-@@ -2651,7 +2759,7 @@
+@@ -2651,7 +2775,7 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
                  HDC mem_hdc = NtGdiCreateCompatibleDC( hdc );
  
                  NtGdiSelectBitmap( mem_hdc, bm );
@@ -223,7 +257,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
                               check_bitmap_width, check_bitmap_height,
                               mem_hdc, 0, 0, SRCCOPY, 0, 0 );
                  NtGdiDeleteObjectApp( mem_hdc );
-@@ -2668,7 +2776,7 @@
+@@ -2668,7 +2792,7 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
                  SetRect( &r, 0, 0, check_bitmap_width, check_bitmap_height);
                  draw_frame_menu( mem_hdc, &r,
                                   (item->fType & MFT_RADIOCHECK) ? DFCS_MENUBULLET : DFCS_MENUCHECK );
@@ -232,7 +266,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
                               mem_hdc, 0, 0, SRCCOPY, 0, 0 );
                  NtGdiDeleteObjectApp( mem_hdc );
                  NtGdiDeleteObjectApp( bm );
-@@ -2684,9 +2792,10 @@
+@@ -2684,9 +2808,10 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
              set_viewport_org( hdc, origorg.x, origorg.y, NULL );
          }
          /* Draw the popup-menu arrow */
@@ -244,7 +278,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
          if (!(menu->dwStyle & MNS_NOCHECK))
              rect.left += check_bitmap_width;
          rect.right -= arrow_width;
-@@ -2772,6 +2881,8 @@
+@@ -2772,6 +2897,8 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
                  }
                  NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, RGB(0x80, 0x80, 0x80), NULL );
              }
@@ -253,7 +287,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
              DrawTextW( hdc, item->text + i + 1, -1, &rect, format );
          }
  
-@@ -2926,7 +3037,16 @@
+@@ -2926,7 +3053,16 @@ static void draw_popup_menu( HWND hwnd, HDC hdc, HMENU hmenu )
              BOOL flat_menu = FALSE;
  
              NtUserSystemParametersInfo( SPI_GETFLATMENU, 0, &flat_menu, 0 );
@@ -271,7 +305,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
                  frame_rect( hdc, &rect, get_sys_color_brush( COLOR_BTNSHADOW ));
              else
                  draw_rect_edge( hdc, &rect, EDGE_RAISED, BF_RECT, 1 );
-@@ -3028,8 +3148,9 @@
+@@ -3028,8 +3164,9 @@ static BOOL neutron_menu_tab_textoffset(void)
      return on;
  }
  
@@ -282,7 +316,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
      BOOL textandbmp = FALSE, multi_col = FALSE;
      int org_x, org_y, max_tab, max_tab_width;
      struct menu_item *item;
-@@ -3065,7 +3186,7 @@
+@@ -3065,7 +3202,7 @@ static void calc_popup_menu_size( struct menu *menu, UINT max_height )
                  if (i != start) break;
              }
  
@@ -291,7 +325,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
              menu->items_rect.right = max( menu->items_rect.right, item->rect.right );
              org_y = item->rect.bottom;
              if (IS_STRING_ITEM( item->fType ) && item->xTab)
-@@ -3124,9 +3245,10 @@
+@@ -3124,9 +3261,10 @@ static void calc_popup_menu_size( struct menu *menu, UINT max_height )
      menu->nTotalHeight = menu->items_rect.bottom;
  
      /* space for the border */
@@ -305,7 +339,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
  
      /* Adjust popup height if it exceeds maximum */
      if (menu->Height >= max_height)
-@@ -3148,6 +3270,16 @@
+@@ -3148,6 +3286,16 @@ static void calc_popup_menu_size( struct menu *menu, UINT max_height )
      NtUserReleaseDC( 0, hdc );
  }
  
@@ -322,7 +356,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
  static BOOL show_popup( HWND owner, HMENU hmenu, UINT id, UINT flags,
                          int x, int y, INT xanchor, INT yanchor )
  {
-@@ -3205,6 +3337,12 @@
+@@ -3205,6 +3353,12 @@ static BOOL show_popup( HWND owner, HMENU hmenu, UINT id, UINT flags,
          top_popup_hmenu = hmenu;
      }
  
@@ -335,7 +369,7 @@ screen. Light, 3D and owner-drawn menus stay as they were.
      /* Display the window */
      NtUserSetWindowPos( menu->hWnd, HWND_TOPMOST, x, y, menu->Width, menu->Height,
                          SWP_SHOWWINDOW | SWP_NOACTIVATE );
-@@ -3514,9 +3652,9 @@
+@@ -3514,9 +3668,9 @@ static HMENU show_sub_popup( HWND owner, HMENU hmenu, BOOL select_first, UINT fl
                  rect.left += get_system_metrics( SM_CXBORDER );
              else
                  rect.left += item_rect.right - get_system_metrics( SM_CXBORDER );

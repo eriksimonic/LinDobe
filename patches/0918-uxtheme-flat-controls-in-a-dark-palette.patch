@@ -1,0 +1,420 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] uxtheme: flat controls with round corners in a dark palette.
+
+The theme's images are made for light windows. Turned dark they have hard
+double borders and boxed arrows. In a dark palette push buttons, fields,
+drop-down lists, scroll bars and sliders are drawn by code now, in shades of the
+palette's colours. Other parts still use the images, and light palettes are
+unchanged.
+---
+--- a/dlls/uxtheme/Makefile.in
++++ b/dlls/uxtheme/Makefile.in
+@@ -8,6 +8,7 @@ VER_FILEDESCRIPTION_STR = "Wine uxtheme"
+ 
+ SOURCES = \
+ 	buffer.c \
++	dark.c \
+ 	dialog.c \
+ 	draw.c \
+ 	main.c \
+--- /dev/null
++++ b/dlls/uxtheme/dark.c
+@@ -0,0 +1,363 @@
++/*
++ * Flat controls with round corners in a dark palette
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include <stdarg.h>
++#include <stdlib.h>
++#include <math.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "wingdi.h"
++#include "winuser.h"
++#include "vfwmsgs.h"
++#include "uxtheme.h"
++#include "vssym32.h"
++
++#include "msstyles.h"
++
++/* The theme's images are drawn for light windows. In a dark palette the most common controls are drawn here instead,
++ * in shades of the palette's own colours. The parts not listed below still use the images. */
++
++#define MAX_RADIUS 24
++
++enum dark_part
++{
++    PART_OTHER,
++    PART_BUTTON,       /* push button, drop-down list */
++    PART_FIELD,        /* edit field, combo box with one */
++    PART_FIELD_BORDER,
++    PART_DROP_ARROW,
++    PART_TRACK,
++    PART_SCROLL_ARROW,
++    PART_THUMB_HORZ,
++    PART_THUMB_VERT,
++    PART_SLIDER_TRACK,
++    PART_SLIDER_THUMB,
++    PART_NOTHING
++};
++
++static int get_level( COLORREF color )
++{
++    return (GetRValue(color) + GetGValue(color) + GetBValue(color)) / 3;
++}
++
++BOOL UXTHEME_IsDarkPalette(void)
++{
++    return get_level( GetSysColor( COLOR_BTNFACE )) < 128 && get_level( GetSysColor( COLOR_WINDOW )) < 128 &&
++           get_level( GetSysColor( COLOR_BTNTEXT )) >= 128;
++}
++
++static COLORREF lighter( COLORREF color, int diff )
++{
++    return RGB( max( 0, min( 255, GetRValue(color) + diff )), max( 0, min( 255, GetGValue(color) + diff )),
++                max( 0, min( 255, GetBValue(color) + diff )));
++}
++
++static enum dark_part get_part( PTHEME_CLASS class, int part )
++{
++    if (!class || !UXTHEME_IsDarkPalette()) return PART_OTHER;
++
++    if (!wcsicmp( class->szClassName, L"Button" ))
++    {
++        if (part == BP_PUSHBUTTON) return PART_BUTTON;
++    }
++    else if (!wcsicmp( class->szClassName, L"ComboBox" ))
++    {
++        switch (part)
++        {
++        case 0: return PART_FIELD;
++        case CP_READONLY: return PART_BUTTON;
++        case CP_BORDER: return PART_FIELD_BORDER;
++        case CP_DROPDOWNBUTTON:
++        case CP_DROPDOWNBUTTONRIGHT:
++        case CP_DROPDOWNBUTTONLEFT: return PART_DROP_ARROW;
++        }
++    }
++    else if (!wcsicmp( class->szClassName, L"Edit" ))
++    {
++        switch (part)
++        {
++        case EP_EDITTEXT: return PART_FIELD;
++        case EP_EDITBORDER_NOSCROLL:
++        case EP_EDITBORDER_HSCROLL:
++        case EP_EDITBORDER_VSCROLL:
++        case EP_EDITBORDER_HVSCROLL: return PART_FIELD_BORDER;
++        }
++    }
++    else if (!wcsicmp( class->szClassName, L"ScrollBar" ))
++    {
++        switch (part)
++        {
++        case SBP_ARROWBTN: return PART_SCROLL_ARROW;
++        case SBP_THUMBBTNHORZ: return PART_THUMB_HORZ;
++        case SBP_THUMBBTNVERT: return PART_THUMB_VERT;
++        case SBP_LOWERTRACKHORZ:
++        case SBP_UPPERTRACKHORZ:
++        case SBP_LOWERTRACKVERT:
++        case SBP_UPPERTRACKVERT: return PART_TRACK;
++        case SBP_GRIPPERHORZ:
++        case SBP_GRIPPERVERT: return PART_NOTHING;
++        }
++    }
++    else if (!wcsicmp( class->szClassName, L"TrackBar" ))
++    {
++        switch (part)
++        {
++        case TKP_TRACK:
++        case TKP_TRACKVERT: return PART_SLIDER_TRACK;
++        case TKP_THUMB:
++        case TKP_THUMBBOTTOM:
++        case TKP_THUMBTOP:
++        case TKP_THUMBVERT:
++        case TKP_THUMBLEFT:
++        case TKP_THUMBRIGHT: return PART_SLIDER_THUMB;
++        }
++    }
++    return PART_OTHER;
++}
++
++static void fill_rect( HDC hdc, int left, int top, int right, int bottom, COLORREF color )
++{
++    RECT rect = { left, top, right, bottom };
++    COLORREF prev;
++
++    if (left >= right || top >= bottom) return;
++    prev = SetDCBrushColor( hdc, color );
++    FillRect( hdc, &rect, GetStockObject( DC_BRUSH ));
++    SetDCBrushColor( hdc, prev );
++}
++
++/* Smooth round corners, 4 tiles of radius x radius pixels in one bitmap. No fill: only the border is drawn. */
++static void draw_corners( HDC hdc, const RECT *rect, int radius, int width, COLORREF border, const COLORREF *fill )
++{
++    BITMAPINFO info = {{ sizeof(info.bmiHeader), 2 * radius, -2 * radius, 1, 32, BI_RGB }};
++    BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
++    HBITMAP bitmap, prev;
++    DWORD *bits;
++    int x, y;
++    HDC mem;
++
++    if (!(mem = CreateCompatibleDC( hdc ))) return;
++    if (!(bitmap = CreateDIBSection( mem, &info, DIB_RGB_COLORS, (void **)&bits, NULL, 0 )))
++    {
++        DeleteDC( mem );
++        return;
++    }
++    for (y = 0; y < 2 * radius; y++)
++    {
++        for (x = 0; x < 2 * radius; x++)
++        {
++            float dx = x + 0.5f - radius, dy = y + 0.5f - radius, dist = sqrtf( dx * dx + dy * dy );
++            float outer = max( 0.0f, min( 1.0f, radius - dist + 0.5f ));
++            float inner = max( 0.0f, min( 1.0f, radius - width - dist + 0.5f ));
++            float line = outer - inner, r, g, b, a = fill ? outer : line;
++
++            r = line * GetRValue(border);
++            g = line * GetGValue(border);
++            b = line * GetBValue(border);
++            if (fill)
++            {
++                r += inner * GetRValue(*fill);
++                g += inner * GetGValue(*fill);
++                b += inner * GetBValue(*fill);
++            }
++            bits[y * 2 * radius + x] = ((DWORD)(a * 255 + 0.5f) << 24) | ((DWORD)(r + 0.5f) << 16) |
++                                       ((DWORD)(g + 0.5f) << 8) | (DWORD)(b + 0.5f);
++        }
++    }
++    prev = SelectObject( mem, bitmap );
++    GdiAlphaBlend( hdc, rect->left, rect->top, radius, radius, mem, 0, 0, radius, radius, blend );
++    GdiAlphaBlend( hdc, rect->right - radius, rect->top, radius, radius, mem, radius, 0, radius, radius, blend );
++    GdiAlphaBlend( hdc, rect->left, rect->bottom - radius, radius, radius, mem, 0, radius, radius, radius, blend );
++    GdiAlphaBlend( hdc, rect->right - radius, rect->bottom - radius, radius, radius, mem, radius, radius, radius,
++                   radius, blend );
++    SelectObject( mem, prev );
++    DeleteObject( bitmap );
++    DeleteDC( mem );
++}
++
++static void draw_round_rect( HDC hdc, const RECT *rect, int radius, int width, COLORREF border, const COLORREF *fill )
++{
++    int left = rect->left, top = rect->top, right = rect->right, bottom = rect->bottom;
++
++    if (left >= right || top >= bottom) return;
++    radius = min( radius, min( right - left, bottom - top ) / 2 );
++    radius = max( 1, min( radius, MAX_RADIUS ));
++    if (min( right - left, bottom - top ) < 2)
++    {
++        fill_rect( hdc, left, top, right, bottom, border );
++        return;
++    }
++    if (fill)
++    {
++        fill_rect( hdc, left + radius, top + width, right - radius, bottom - width, *fill );
++        fill_rect( hdc, left + width, top + radius, left + radius, bottom - radius, *fill );
++        fill_rect( hdc, right - radius, top + radius, right - width, bottom - radius, *fill );
++    }
++    fill_rect( hdc, left + radius, top, right - radius, top + width, border );
++    fill_rect( hdc, left + radius, bottom - width, right - radius, bottom, border );
++    fill_rect( hdc, left, top + radius, left + width, bottom - radius, border );
++    fill_rect( hdc, right - width, top + radius, right, bottom - radius, border );
++    draw_corners( hdc, rect, radius, width, border, fill );
++}
++
++/***********************************************************************
++ *      UXTHEME_IsRoundDarkPart
++ *
++ * Does the part leave its corners to what is behind it?
++ */
++BOOL UXTHEME_IsRoundDarkPart( PTHEME_CLASS class, int part )
++{
++    switch (get_part( class, part ))
++    {
++    case PART_BUTTON:
++    case PART_FIELD:
++    case PART_FIELD_BORDER:
++    case PART_DROP_ARROW:
++    case PART_SLIDER_TRACK:
++    case PART_SLIDER_THUMB:
++        return TRUE;
++    default:
++        return FALSE;
++    }
++}
++
++/***********************************************************************
++ *      UXTHEME_DrawDarkPart
++ *
++ * Draw the background of a part in a dark palette. FALSE: use the theme's image.
++ */
++BOOL UXTHEME_DrawDarkPart( PTHEME_CLASS class, HDC hdc, int part, int state, const RECT *rect )
++{
++    enum dark_part type = get_part( class, part );
++    COLORREF face, fill, border, track;
++    int dpi, radius, line, size;
++    RECT r = *rect;
++
++    if (type == PART_OTHER) return FALSE;
++
++    dpi = MSSTYLES_GetThemeDPI( class );
++    face = GetSysColor( COLOR_BTNFACE );
++    radius = MulDiv( 4, dpi, 96 );
++    line = max( 1, dpi / 96 );
++    border = lighter( face, 42 );
++
++    switch (type)
++    {
++    case PART_BUTTON:
++        fill = lighter( face, 20 );
++        /* the states of a drop-down list and of a push button have the same numbers up to disabled */
++        if (state == PBS_HOT) fill = lighter( face, 30 );
++        else if (state == PBS_PRESSED) fill = lighter( face, 10 );
++        else if (state == PBS_DISABLED)
++        {
++            fill = lighter( face, 8 );
++            border = lighter( face, 22 );
++        }
++        else if (part == BP_PUSHBUTTON && (state == PBS_DEFAULTED || state == PBS_DEFAULTED_ANIMATING))
++            border = lighter( GetSysColor( COLOR_HIGHLIGHT ), 30 );
++        draw_round_rect( hdc, &r, radius, line, border, &fill );
++        break;
++
++    case PART_FIELD:
++        /* the corners must stay outside the text area of an edit field, which starts 2 pixels from the edge */
++        radius = min( radius, 6 );
++        fill = GetSysColor( COLOR_WINDOW );
++        if (!wcsicmp( class->szClassName, L"Edit" ))
++        {
++            if (state == ETS_FOCUSED) border = lighter( GetSysColor( COLOR_HIGHLIGHT ), 30 );
++            else if (state == ETS_HOT) border = lighter( face, 60 );
++            else if (state == ETS_DISABLED) border = lighter( face, 22 );
++        }
++        else if (state == CBXS_DISABLED) border = lighter( face, 22 );
++        draw_round_rect( hdc, &r, radius, line, border, &fill );
++        break;
++
++    case PART_FIELD_BORDER:
++        if (state == CBB_FOCUSED) border = lighter( GetSysColor( COLOR_HIGHLIGHT ), 30 );
++        else if (state == CBB_HOT) border = lighter( face, 60 );
++        else if (state == CBB_DISABLED) border = lighter( face, 22 );
++        draw_round_rect( hdc, &r, radius, line, border, NULL );
++        break;
++
++    case PART_DROP_ARROW:
++        if (state != CBXS_HOT && state != CBXS_PRESSED) break;
++        fill = lighter( face, state == CBXS_HOT ? 30 : 10 );
++        InflateRect( &r, -line, -line );
++        draw_round_rect( hdc, &r, radius - line, line, fill, &fill );
++        break;
++
++    case PART_TRACK:
++    case PART_SCROLL_ARROW:
++    case PART_THUMB_HORZ:
++    case PART_THUMB_VERT:
++        track = GetSysColor( COLOR_SCROLLBAR );
++        fill_rect( hdc, r.left, r.top, r.right, r.bottom, track );
++        if (type == PART_TRACK) break;
++        if (type == PART_SCROLL_ARROW)
++        {
++            BOOL hot = (state >= ABS_UPNORMAL && state <= ABS_RIGHTDISABLED) &&
++                       ((state - 1) % 4 == 1 || (state - 1) % 4 == 2);
++
++            if (!hot) break;
++            fill = lighter( track, 22 );
++            InflateRect( &r, -2 * line, -2 * line );
++            draw_round_rect( hdc, &r, radius, line, fill, &fill );
++            break;
++        }
++        if (state == SCRBS_DISABLED) break;
++        fill = lighter( track, state == SCRBS_HOT ? 80 : state == SCRBS_PRESSED ? 100 : 56 );
++        size = MulDiv( state == SCRBS_NORMAL ? 6 : 9, dpi, 96 );
++        if (type == PART_THUMB_VERT)
++        {
++            size = min( size, r.right - r.left );
++            r.left += (r.right - r.left - size) / 2;
++            r.right = r.left + size;
++        }
++        else
++        {
++            size = min( size, r.bottom - r.top );
++            r.top += (r.bottom - r.top - size) / 2;
++            r.bottom = r.top + size;
++        }
++        draw_round_rect( hdc, &r, size / 2, line, fill, &fill );
++        break;
++
++    case PART_SLIDER_TRACK:
++        fill = lighter( face, 60 );
++        draw_round_rect( hdc, &r, radius, line, fill, &fill );
++        break;
++
++    case PART_SLIDER_THUMB:
++        size = min( r.right - r.left, r.bottom - r.top );
++        size = max( size, MulDiv( 12, dpi, 96 ));
++        size = min( size, max( r.right - r.left, r.bottom - r.top ));
++        r.left = (r.left + r.right - size) / 2;
++        r.top = (r.top + r.bottom - size) / 2;
++        r.right = r.left + size;
++        r.bottom = r.top + size;
++        fill = lighter( GetSysColor( COLOR_HIGHLIGHT ), state == TUS_HOT ? 45 : state == TUS_PRESSED ? 10 : 25 );
++        if (state == TUS_DISABLED) fill = lighter( face, 50 );
++        draw_round_rect( hdc, &r, size / 2, line, fill, &fill );
++        break;
++
++    default:
++        break;
++    }
++    return TRUE;
++}
+--- a/dlls/uxtheme/draw.c
++++ b/dlls/uxtheme/draw.c
+@@ -1114,7 +1114,9 @@ HRESULT WINAPI DrawThemeBackgroundEx(HTHEME hTheme, HDC hdc, int iPartId,
+     }
+     rt = *pRect;
+ 
+-    if(bgtype == BT_IMAGEFILE)
++    if(UXTHEME_DrawDarkPart(hTheme, hdc, iPartId, iStateId, &rt))
++        hr = S_OK;
++    else if(bgtype == BT_IMAGEFILE)
+         hr = UXTHEME_DrawImageBackground(hTheme, hdc, iPartId, iStateId, &rt, opts);
+     else if(bgtype == BT_BORDERFILL)
+         hr = UXTHEME_DrawBorderBackground(hTheme, hdc, iPartId, iStateId, pRect, opts);
+@@ -2245,6 +2247,8 @@ BOOL WINAPI IsThemeBackgroundPartiallyTransparent(HTHEME hTheme, int iPartId,
+     if(!hTheme)
+         return FALSE;
+ 
++    if (UXTHEME_IsRoundDarkPart(hTheme, iPartId)) return TRUE;
++
+     GetThemeEnumValue(hTheme, iPartId, iStateId, TMT_BGTYPE, &bgtype);
+ 
+     if (bgtype != BT_IMAGEFILE) return FALSE;
+--- a/dlls/uxtheme/msstyles.h
++++ b/dlls/uxtheme/msstyles.h
+@@ -117,6 +117,10 @@ HRESULT MSSTYLES_GetPropertyString(PTHEME_PROPERTY tp, LPWSTR pszBuff, int cchMa
+ HRESULT MSSTYLES_GetPropertyRect(PTHEME_PROPERTY tp, RECT *pRect);
+ HRESULT MSSTYLES_GetPropertyMargins(PTHEME_PROPERTY tp, RECT *prc, MARGINS *pMargins);
+ 
++BOOL UXTHEME_IsDarkPalette(void);
++BOOL UXTHEME_DrawDarkPart(PTHEME_CLASS class, HDC hdc, int part, int state, const RECT *rect);
++BOOL UXTHEME_IsRoundDarkPart(PTHEME_CLASS class, int part);
++
+ void UXINI_CloseINI(PUXINI_FILE uf);
+ PUXINI_FILE UXINI_LoadINI(HMODULE hTheme, const WCHAR *name) __WINE_DEALLOC(UXINI_CloseINI);
+ LPCWSTR UXINI_GetNextSection(PUXINI_FILE uf, DWORD *dwLen);
