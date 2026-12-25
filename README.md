@@ -16,7 +16,7 @@ AI was used as a tool to build it, and we say so plainly: see [Why this exists](
 **See it in action:** [a short showreel (1:24)](https://youtu.be/3Vbzt4cGSQQ), made entirely in these apps on
 Linux, from the painting to the final export.
 
-> **Still early (0.8.8).** LinDobe is built and tested day to day on one Arch-based laptop (CachyOS, NVIDIA RTX
+> **Still early (0.8.9).** LinDobe is built and tested day to day on one Arch-based laptop (CachyOS, NVIDIA RTX
 > 4070). The installer also runs on Fedora, Ubuntu, Debian, Linux Mint, openSUSE and others, but those have had less
 > real-world use. If you try it, please tell us how it went, good or bad: it really helps.
 
@@ -95,8 +95,8 @@ Details for each app, and the known problems: [docs/STATUS.md](docs/STATUS.md).
 - **Arch Linux, CachyOS, EndeavourOS, Manjaro, Garuda:** download the package and install it, on the platform LinDobe is developed on:
 
   ```sh
-  curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.8.8/lindobe-0.8.8-1-x86_64.pkg.tar.zst
-  sudo pacman -U lindobe-0.8.8-1-x86_64.pkg.tar.zst
+  curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.8.9/lindobe-0.8.9-1-x86_64.pkg.tar.zst
+  sudo pacman -U lindobe-0.8.9-1-x86_64.pkg.tar.zst
   lindobe setup
   ```
 
@@ -130,7 +130,7 @@ If you like this project and are feeling generous, help me buy some
 ## How it works (for the curious)
 
 LinDobe is [Wine](https://www.winehq.org) 11.20, the compatibility layer that also runs Windows games on Steam,
-plus 104 fixes for what Adobe's apps need. Each fix comes from comparing the same task on Windows and under Wine,
+plus more than 300 patches for what Adobe's apps need. Most come from comparing the same task on Windows and under Wine,
 with a small test program that shows the difference. Every fix is listed in [docs/PATCHES.md](docs/PATCHES.md), the
 method is in [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md), and the code is public under Wine's own license. WineHQ doesn't accept AI-written code, so these fixes aren't
 submitted there. Which Windows functions Adobe's apps call, and what happens with each one, is

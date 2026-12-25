@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.9 - 2026-12-25
 
 - **LinDobe has a mascot.** A small pixel dog sits in the LinDobe window, in the installer and beside your apps. It hammers while LinDobe sets itself up, holds the key when you sign in, looks worried when something went wrong and takes a nap when nothing happens. If animations are off in your desktop's settings, it sits still.
 - **The dog may ask for a treat.** Its little speech balloon beside "Your apps" opens a page where you can treat it, if you like LinDobe and are feeling generous.
