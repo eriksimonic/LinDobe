@@ -184,7 +184,31 @@ if [ "$gfx" = wayland ]; then
 else
     wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d x11 /f >/dev/null
 fi
-wine reg add 'HKCU\Software\Wine\X11 Driver' /v Decorated /d N /f >/dev/null
+# The window manager draws the title bar and border (Decorated Y). Checked with Lightroom Classic on GNOME/Mutter:
+# maximise, minimise, restore and resize all redraw every panel. If another app leaves panels undrawn after a resize,
+# set Decorated to N, and Wine draws its own caption.
+wine reg add 'HKCU\Software\Wine\X11 Driver' /v Decorated /d Y /f >/dev/null
+# Text: ClearType (RGB subpixel) with the Windows default gamma, instead of Wine's grayscale default.
+wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothing /d 2 /f >/dev/null
+wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothingType /t REG_DWORD /d 2 /f >/dev/null
+wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothingGamma /t REG_DWORD /d 1400 /f >/dev/null
+wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothingOrientation /t REG_DWORD /d 1 /f >/dev/null
+# Dark title bar, menu and border colours (patch 0286 draws the flat frame in the border colours).
+while read -r name rgb; do
+  wine reg add 'HKCU\Control Panel\Colors' /v "$name" /d "$rgb" /f >/dev/null
+done <<'COLORS'
+ActiveTitle 45 45 45
+GradientActiveTitle 45 45 45
+TitleText 225 225 225
+MenuText 225 225 225
+InactiveTitle 32 32 32
+GradientInactiveTitle 32 32 32
+InactiveTitleText 130 130 130
+Menu 45 45 45
+MenuBar 45 45 45
+ActiveBorder 45 45 45
+InactiveBorder 32 32 32
+COLORS
 wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null
 # HiDPI: Wine draws at 96 DPI unless told otherwise, so on a 2x or 1.5x desktop Adobe's UI is tiny.
 # A scale chosen with --dpi N stays; otherwise each app start follows the desktop's (bin/lindobe, .lindobe-dpi).
@@ -226,7 +250,9 @@ fi
 # instead of copies, as Proton does (about 1.8 GB less per prefix). Only files identical to the runtime's are
 # linked, so DXVK, vkd3d-proton, nvidia-libs and winetricks' native DLLs stay real files. Meant for a runtime
 # nobody writes to (the Flatpak's /app); after a runtime update the links simply point at the new files.
-if [ "${LINDOBE_LINK_DLLS:-0}" = 1 ]; then
+# Only link when LINDOBE_LINK_DLLS=1 AND runtime/lib/wine is not writable (e.g. Flatpak's read-only /app).
+# With a writable runtime, Wine's prefix update writes through the links and overwrites or deletes runtime files.
+if [ "${LINDOBE_LINK_DLLS:-0}" = 1 ] && [ ! -w "$LINDOBE_RUNTIME/lib/wine" ]; then
   wineserver -w
   n=0
   for pair in "system32:x86_64-windows" "syswow64:i386-windows"; do

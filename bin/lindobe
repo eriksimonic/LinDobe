@@ -188,6 +188,45 @@ PY
 esac
 # Creative Cloud restores the helper when it updates itself, so this runs at every start.
 use_ie_licensing || true
+# After a failed GPU test, Camera Raw leaves an empty TempDisableGPU2 file and every later start skips the GPU
+# ("Special file 'TempDisableGPU2' found -- skipping GPU2" in the log). Remove it so the GPU is tried again.
+rm -f "$WINEPREFIX"/drive_c/users/*/AppData/Roaming/Adobe/CameraRaw/GPU/*/TempDisableGPU2
+# Fonts registered inside the Flatpak point at Z:\app\adobewine\..., a path that exists only in the sandbox. Outside it
+# DirectWrite cannot load them and Creative Cloud crashes. Values in the Fonts keys get the plain file name. Values in
+# External Fonts are removed, because Wine does not add them back. With no match this is one grep.
+fix_flatpak_fonts() {
+  [ -e /.flatpak-info ] && return
+  grep -qsF 'Z:\\app\\adobewine' "$WINEPREFIX/system.reg" "$WINEPREFIX/user.reg" || return
+  local file section line name data plain n=0
+  local -a lines
+  for file in system.reg user.reg; do
+    [ -f "$WINEPREFIX/$file" ] || continue
+    mapfile -t lines < "$WINEPREFIX/$file"
+    section=
+    for line in "${lines[@]}"; do
+      case "$line" in
+        '['*) section=${line#\[}; section=${section%%\]*}; continue ;;
+      esac
+      [[ $line == \"*\"=\"*\" ]] || continue
+      name=${line#\"}; name=${name%%\"=\"*}
+      data=${line#*\"=\"}; data=${data%\"}
+      case "$data" in 'Z:\\app\\adobewine\\runtime\\share\\wine\\fonts\\'*) ;; *) continue ;; esac
+      plain=${data##*\\}
+      case "$section" in
+        'Software\\Wine\\Fonts\\External Fonts')
+          wine reg delete 'HKCU\Software\Wine\Fonts\External Fonts' /v "$name" /f </dev/null >/dev/null ;;
+        'Software\\Microsoft\\Windows\\CurrentVersion\\Fonts')
+          wine reg add 'HKLM\Software\Microsoft\Windows\CurrentVersion\Fonts' /v "$name" /t REG_SZ /d "$plain" /f </dev/null >/dev/null ;;
+        'Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts')
+          wine reg add 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts' /v "$name" /t REG_SZ /d "$plain" /f </dev/null >/dev/null ;;
+        *) continue ;;
+      esac
+      n=$((n + 1))
+    done
+  done
+  if [ "$n" -gt 0 ]; then echo "Fonts: fixed $n registry value(s) that pointed into the Flatpak"; fi
+}
+fix_flatpak_fonts
 # The apps' UI scale follows the desktop's: changed in the system settings, it applies at the next start. Only
 # when Wine is not running, since all its programs must share one scale; not after "lindobe setup --dpi N".
 follow_desktop_dpi() {

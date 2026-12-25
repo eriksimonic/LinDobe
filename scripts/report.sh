@@ -60,7 +60,8 @@ fi
 vk="$(command -v vulkaninfo >/dev/null && vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|driverInfo|apiVersion' | sed 's/^[[:space:]]*//' || echo 'vulkaninfo not installed')"
 ocl_icds="$(ls /etc/OpenCL/vendors 2>/dev/null | tr '\n' ' ')"
 ocl_devs="$(command -v clinfo >/dev/null && clinfo -l 2>/dev/null | sed 's/^[[:space:]]*//' || echo 'clinfo not available')"
-mesa="$(command -v pacman >/dev/null && pacman -Q mesa 2>/dev/null; command -v dpkg-query >/dev/null && dpkg-query -W libgl1-mesa-dri 2>/dev/null; command -v rpm >/dev/null && rpm -q mesa-dri-drivers 2>/dev/null)"
+# Test pacman-conf, not pacman: Debian's /usr/games/pacman is a game that opens a window.
+mesa="$(command -v pacman-conf >/dev/null && pacman -Q mesa 2>/dev/null; command -v dpkg-query >/dev/null && dpkg-query -W libgl1-mesa-dri 2>/dev/null; command -v rpm >/dev/null && rpm -q mesa-dri-drivers 2>/dev/null)"
 desktop="${XDG_CURRENT_DESKTOP:-unknown} (${XDG_SESSION_TYPE:-unknown} session)"
 wine_ver="$(wine --version 2>/dev/null || echo 'no runtime')"
 aw_ver="$(cat "$LINDOBE_SRC/VERSION" 2>/dev/null || git -C "$LINDOBE_SRC" describe --tags --always 2>/dev/null || echo unknown)"

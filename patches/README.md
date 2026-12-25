@@ -548,3 +548,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
+- 0285 (local): comctl32: ListView passes WM_MOUSEWHEEL to its parent when it cannot scroll (Lightroom Classic
+  left-panel Folders list).
+- 0286 (local): win32u: flat caption buttons and window frame in the dark border colours.
+- 0287 (local): dxcore: adapter memory budget for DxO PureRAW 6 (Windows ML).
