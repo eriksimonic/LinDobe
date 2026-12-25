@@ -1,4 +1,4 @@
-"""LinDobe's mascot: a small pixel pup that sits beside the installer and the menus. "Dobe" is what people call a Doberman.
+"""LinDobe's mascot: a small pixel dog that sits beside the installer and the menus.
 
 A picture is rows of letters, one letter per pixel; "." is see-through and the other letters are colours (COLOURS). Parts
 are put on a 32 x 32 grid by pose(), and a mood is a list of (picture, milliseconds) that repeats."""
@@ -7,8 +7,11 @@ import gi
 gi.require_version('Gtk', '4.0')
 from gi.repository import Gtk, Gdk, GLib, Graphene
 
-COLOURS = dict(W='#a02c63', d='#75204a', T='#f2bd8f', t='#d9986b', K='#2b0d1c', H='#ffffff', C='#ffd9e8', G='#ffc83d',
-               g='#d99a1c', P='#ff8fb8', B='#8a5a35', S='#c9d2dc', s='#8f9baa', b='#d2a06a', f='#a9763f', w='#7cc4ff', z='#8f9baa')
+COLOURS = dict(
+    W='#a67f50', m='#80603f', d='#57402f', L='#cfac78', T='#d3c4b6', t='#a99a8e', E='#f3ece1',    # coat, muzzle, white chest
+    K='#1e1917', N='#4d413d', A='#d8a63f', H='#ffffff', Q='#e58c95',                              # eyes, nose, tongue
+    C='#3c3c44', c='#9a9ca6', V='#8a55b5', v='#6a3f8f',                                           # collar and its heart tag
+    G='#ffc83d', g='#d99a1c', P='#ff6f9f', B='#a02c63', S='#c9d2dc', b='#dcb685', f='#a87c49', w='#7cc4ff', z='#8f9baa')
 SIZE = 32
 
 
@@ -28,34 +31,36 @@ HEAD = _mirror('''
 ......WWWWWWWWTT
 ......WWWWWWWTTT
 ......WWWWWTTTTT
-.......WWTTTTTKK
-........TTTTTTKK
-.........TTTTTTK
+.......WWTTTTTNN
+........TTTTTTNN
+.........TTTTTTN
 .........TTTTTTT
 ..........tttttt''')
 EAR = '..dd. .dddd ddddd ddddd ddddd ddddd ddddd ddddd .dddd .ddd. ..d..'.split()
 BODY = _mirror('''
 .........CCCCCCC
-.........WWCCCCG
-........WWWWTTTG
-........WWWWTTTT
-.......WWWWWTTTT
-.......WWWWWWTTT
-.......WWdWWWWTT
-......WWWdWWWWWW
-......WWWdWWWWWW
-......WWWdWWWWdd
-......WTTdTTTTdd
+.........WWccccc
+........WWWWEEEE
+........WWWWEEEE
+.......WWWWWEEEE
+.......WWWWWWEEE
+.......WWmWWWWEE
+......WWWmWWWWWW
+......WWWmWWWWWW
+......WWWmWWWWmm
+......WTTmTTTTmm
 ......TTTTTTTTT.''')
-TAILS = ['...dd ..ddd ..dd. .ddd. ddd.. dd...'.split(), '..... ..... ..ddd .dddd ddd.. dd...'.split(),
-         '.dd.. .dd.. .dd.. .dd.. ddd.. dd...'.split()]
-EYES = dict(open=(['HK', 'KK', 'KK'], 10, 20), shut=(['...', 'KKK', '...'], 9, 20), glad=(['.K.', 'K.K', '...'], 9, 20),
-            left=(['KK', 'HK', 'KK'], 9, 19), right=(['KK', 'KH', 'KK'], 11, 21))
-HELMET = '......GGGGGGGG...... ....GGGGGggGGGGG.... ...GGGGGGggGGGGGG... ..GGGGGGGggGGGGGGG.. ..GGGGGGGggGGGGGGG.. gggggggggggggggggggg'.split()
+TAG = 'VV..VV VVVVVV .VVVV. ..vv..'.split()
+TAILS = ['...mm ..mmm ..mm. .mmm. mmm.. mm...'.split(), '..... ..... ..mmm .mmmm mmm.. mm...'.split(),
+         '.mm.. .mm.. .mm.. .mm.. mmm.. mm...'.split()]
+EYES = dict(open=(['HK', 'KK', 'KK', 'AA'], 10, 20), shut=(['...', 'KKK', '...'], 9, 20), glad=(['.K.', 'K.K', '...'], 9, 20),
+            left=(['KK', 'HK', 'KK', 'AA'], 9, 19), right=(['KK', 'KH', 'KK', 'AA'], 11, 21))
+HELMET = ('......GGGGGGGG...... ....GGGGGggGGGGG.... ...GGGGGGggGGGGGG... ..GGGGGGGggGGGGGGG.. ..GGGGGGGggGGGGGGG.. '
+          'gggggggggggggggggggg').split()
 HAMMER_UP = 'SSSSS SSSSS ..B.. ..B.. ..B.. ..B.. .TTT. .TTT.'.split()
 HAMMER_DOWN = '....SS TBBBSS TBBBSS ....SS'.split()
 SPARK = 'G.G ... G.G'.split()
-BOX = ['f' * 28] + ['f' + 'b' * 26 + 'f'] * 3 + ['f' + 'b' * 11 + 'CCCC' + 'b' * 11 + 'f'] * 2 + ['f' + 'b' * 26 + 'f'] * 5 + ['f' * 28]
+BOX = ['f' * 28] + ['f' + 'b' * 26 + 'f'] * 3 + ['f' + 'b' * 11 + 'EEEE' + 'b' * 11 + 'f'] * 2 + ['f' + 'b' * 26 + 'f'] * 5 + ['f' * 28]
 FLAP = 'ff.... bbff.. .bbbff ...bbb'.split()
 PAWS = 'TTTT TTTT tTtT'.split()
 KEY = '.KKKK.......... KGGGGKKKKKKKKKK KGKKGGGGGGGGGGK KggggKKKKgKgKK. .KKKK...KKKKK..'.split()
@@ -76,14 +81,14 @@ def pose(eyes='open', tail=0, head=0, up=0, ears=0, tongue=False, worry=False, b
     g = [['.'] * SIZE for _ in range(SIZE)]; y = 4 - up; h = y + head
     for p in back: _put(g, *p)
     if body:
-        _put(g, TAILS[tail], 25, y + 17); _put(g, BODY, 0, y + 16)
+        _put(g, TAILS[tail], 25, y + 17); _put(g, BODY, 0, y + 16); _put(g, TAG, 13, y + 18)
     _put(g, HEAD, 0, h)
     for x, ear in ((3, EAR), (24, [r[::-1] for r in EAR])): _put(g, ear, x, h + 2 + ears)
     part, left, right = EYES[eyes]
     _put(g, part, left, h + 6); _put(g, part, right, h + 6)
     for x, d in ((11, 1), (19, -1)):                              # the two light spots over the eyes
-        _put(g, ['T'], x, h + 4 - (worry and d < 0)); _put(g, ['T'], x + 1, h + 4 - (worry and d > 0))
-    if tongue: _put(g, ['PP', 'PP'], 15, h + 14)
+        _put(g, ['L'], x, h + 4 - (worry and d < 0)); _put(g, ['L'], x + 1, h + 4 - (worry and d > 0))
+    if tongue: _put(g, ['QQ', 'QQ'], 15, h + 14)
     for p in front: _put(g, *p)
     return tuple(''.join(r) for r in g)
 
