@@ -1,0 +1,183 @@
+"""LinDobe's mascot: a small pixel pup that sits beside the installer and the menus. "Dobe" is what people call a Doberman.
+
+A picture is rows of letters, one letter per pixel; "." is see-through and the other letters are colours (COLOURS). Parts
+are put on a 32 x 32 grid by pose(), and a mood is a list of (picture, milliseconds) that repeats."""
+import time
+import gi
+gi.require_version('Gtk', '4.0')
+from gi.repository import Gtk, Gdk, GLib, Graphene
+
+COLOURS = dict(W='#a02c63', d='#75204a', T='#f2bd8f', t='#d9986b', K='#2b0d1c', H='#ffffff', C='#ffd9e8', G='#ffc83d',
+               g='#d99a1c', P='#ff8fb8', B='#8a5a35', S='#c9d2dc', s='#8f9baa', b='#d2a06a', f='#a9763f', w='#7cc4ff', z='#8f9baa')
+SIZE = 32
+
+
+def _mirror(text):
+    return [r + r[::-1] for r in text.split()]
+
+
+HEAD = _mirror('''
+..........WWWWWW
+........WWWWWWWW
+.......WWWWWWWWW
+......WWWWWWWWWW
+......WWWWWWWWWW
+......WWWWWWWWWW
+......WWWWWWWWWW
+......WWWWWWWWWT
+......WWWWWWWWTT
+......WWWWWWWTTT
+......WWWWWTTTTT
+.......WWTTTTTKK
+........TTTTTTKK
+.........TTTTTTK
+.........TTTTTTT
+..........tttttt''')
+EAR = '..dd. .dddd ddddd ddddd ddddd ddddd ddddd ddddd .dddd .ddd. ..d..'.split()
+BODY = _mirror('''
+.........CCCCCCC
+.........WWCCCCG
+........WWWWTTTG
+........WWWWTTTT
+.......WWWWWTTTT
+.......WWWWWWTTT
+.......WWdWWWWTT
+......WWWdWWWWWW
+......WWWdWWWWWW
+......WWWdWWWWdd
+......WTTdTTTTdd
+......TTTTTTTTT.''')
+TAILS = ['...dd ..ddd ..dd. .ddd. ddd.. dd...'.split(), '..... ..... ..ddd .dddd ddd.. dd...'.split(),
+         '.dd.. .dd.. .dd.. .dd.. ddd.. dd...'.split()]
+EYES = dict(open=(['HK', 'KK', 'KK'], 10, 20), shut=(['...', 'KKK', '...'], 9, 20), glad=(['.K.', 'K.K', '...'], 9, 20),
+            left=(['KK', 'HK', 'KK'], 9, 19), right=(['KK', 'KH', 'KK'], 11, 21))
+HELMET = '......GGGGGGGG...... ....GGGGGggGGGGG.... ...GGGGGGggGGGGGG... ..GGGGGGGggGGGGGGG.. ..GGGGGGGggGGGGGGG.. gggggggggggggggggggg'.split()
+HAMMER_UP = 'SSSSS SSSSS ..B.. ..B.. ..B.. ..B.. .TTT. .TTT.'.split()
+HAMMER_DOWN = '....SS TBBBSS TBBBSS ....SS'.split()
+SPARK = 'G.G ... G.G'.split()
+BOX = ['f' * 28] + ['f' + 'b' * 26 + 'f'] * 3 + ['f' + 'b' * 11 + 'CCCC' + 'b' * 11 + 'f'] * 2 + ['f' + 'b' * 26 + 'f'] * 5 + ['f' * 28]
+FLAP = 'ff.... bbff.. .bbbff ...bbb'.split()
+PAWS = 'TTTT TTTT tTtT'.split()
+KEY = '.KKKK.......... KGGGGKKKKKKKKKK KGKKGGGGGGGGGGK KggggKKKKgKgKK. .KKKK...KKKKK..'.split()
+BRUSH = '.PP................... PPPSSBBBBBBBBBBBBBBBBB .PPSSBBBBBBBBBBBBBBBB.'.split()
+HEART = '.P.P. PPPPP .PPP. ..P..'.split()
+DROP = '.w ww ww'.split()
+ZED = 'zzzz ..z. .z.. zzzz'.split()
+
+
+def _put(g, part, x, y):
+    for j, row in enumerate(part):
+        for i, c in enumerate(row):
+            if c != '.' and 0 <= y + j < SIZE and 0 <= x + i < SIZE: g[y + j][x + i] = c
+
+
+def pose(eyes='open', tail=0, head=0, up=0, ears=0, tongue=False, worry=False, body=True, front=(), back=()):
+    """one picture; head, up and ears move by so many pixels, front and back are (part, x, y) before and behind the pup"""
+    g = [['.'] * SIZE for _ in range(SIZE)]; y = 4 - up; h = y + head
+    for p in back: _put(g, *p)
+    if body:
+        _put(g, TAILS[tail], 25, y + 17); _put(g, BODY, 0, y + 16)
+    _put(g, HEAD, 0, h)
+    for x, ear in ((3, EAR), (24, [r[::-1] for r in EAR])): _put(g, ear, x, h + 2 + ears)
+    part, left, right = EYES[eyes]
+    _put(g, part, left, h + 6); _put(g, part, right, h + 6)
+    for x, d in ((11, 1), (19, -1)):                              # the two light spots over the eyes
+        _put(g, ['T'], x, h + 4 - (worry and d < 0)); _put(g, ['T'], x + 1, h + 4 - (worry and d > 0))
+    if tongue: _put(g, ['PP', 'PP'], 15, h + 14)
+    for p in front: _put(g, *p)
+    return tuple(''.join(r) for r in g)
+
+
+def _box(head, eyes='open', tail=0):
+    return pose(eyes=eyes, head=head, body=False, back=((FLAP, 0, 17), ([r[::-1] for r in FLAP], 26, 17)),
+                front=((BOX, 2, 20), (PAWS, 8, 19), (PAWS, 20, 19)))
+
+
+def _work(hammer, eyes='open', head=0, tail=0):
+    hit = ((HAMMER_DOWN, 25, 26), (SPARK, 28, 21)) if hammer else ((HAMMER_UP, 26, 14),)
+    return pose(eyes=eyes, head=head + 1, tail=2, front=((HELMET, 6, 1 + head),) + hit)
+
+
+_brush, _key = ((BRUSH, 4, 18),), ((KEY, 12, 18),)
+MOODS = {
+    'idle': [(pose(), 1400), (pose(tail=1), 170), (pose(), 170), (pose(tail=1), 170), (pose(), 900), (pose('shut'), 130),
+             (pose(), 1700), (pose('left'), 700), (pose(), 600), (pose('shut'), 130)],
+    'brush': [(pose(front=_brush), 1500), (pose(tail=1, front=_brush), 170), (pose(front=_brush), 170),
+              (pose(tail=1, front=_brush), 170), (pose(front=_brush), 1000), (pose('shut', front=_brush), 130),
+              (pose(front=_brush), 1300), (pose('right', front=_brush), 800)],
+    'work': [(_work(0), 260), (_work(1, 'shut', 1), 200), (_work(0), 260), (_work(1, 'shut', 1), 200), (_work(0), 520)],
+    'box': [(_box(4), 700), (_box(3), 90), (_box(2, 'left'), 800), (_box(2, 'right'), 700), (_box(2, 'shut'), 130),
+            (_box(2), 500), (_box(3), 90), (_box(5, 'shut'), 400)],
+    'key': [(pose(front=_key), 1200), (pose('left', front=_key), 600), (pose('shut', front=_key), 130), (pose(front=_key, tail=1), 170),
+            (pose(front=_key), 170), (pose(front=_key, tail=1), 170)],
+    'happy': [(pose('glad', 1, tongue=True, front=((HEART, 26, 6),)), 170),
+              (pose('glad', up=2, ears=-1, tongue=True, front=((HEART, 26, 3),)), 150),
+              (pose('glad', 1, up=3, ears=-1, tongue=True, front=((HEART, 27, 1),)), 170),
+              (pose('glad', up=2, ears=-1, tongue=True, front=((HEART, 27, 0),)), 150)],
+    'worried': [(pose(tail=1, ears=2, worry=True, front=((DROP, 28, 3),)), 900),
+                (pose(tail=1, ears=2, worry=True, front=((DROP, 28, 5),)), 500),
+                (pose('shut', 1, ears=2, worry=True, front=((DROP, 28, 7),)), 150),
+                (pose('left', 1, ears=2, worry=True), 800)],
+    'sleep': [(pose('shut', 1, head=2, ears=1, front=((ZED, 26, 4),)), 1100),
+              (pose('shut', 1, head=3, ears=1, front=((ZED, 25, 6), (ZED, 28, 0))), 1300)],
+}
+
+
+class Pup(Gtk.Widget):
+    """The pup on screen, four times its size. It only moves while it can be seen and while animations are on in the
+    desktop's settings, sleeps when nothing happened for three minutes, and is happy about a click."""
+    SCALE, NAP = 4, 180
+
+    def __init__(self, mood='idle', **kw):
+        super().__init__(accessible_role=Gtk.AccessibleRole.PRESENTATION, valign=Gtk.Align.END, **kw)
+        self.usual = self.mood = mood; self.step = self.timer = self.rounds = 0; self.seen = time.monotonic()
+        click = Gtk.GestureClick(); click.connect('pressed', lambda *_: self.feel('happy', 3)); self.add_controller(click)
+        self.connect('map', lambda *_: self.play()); self.connect('unmap', lambda *_: self.stop())
+
+    def moves(self):
+        return self.get_settings().get_property('gtk-enable-animations')
+
+    def feel(self, mood, rounds=0):
+        """from now on this mood; with rounds, only that many times and then the usual one again"""
+        if rounds and not self.moves(): return
+        self.mood, self.step, self.rounds, self.seen = mood, 0, rounds, time.monotonic()
+        if not rounds: self.usual = mood
+        if self.get_mapped(): self.play()
+
+    def wake(self):
+        self.seen = time.monotonic()
+        if self.mood == 'sleep': self.feel(self.usual)
+
+    def play(self):
+        self.stop(); self.queue_draw()
+        if self.moves():
+            self.timer = GLib.timeout_add(MOODS[self.mood][self.step][1], self.next)
+
+    def stop(self):
+        if self.timer: GLib.source_remove(self.timer); self.timer = 0
+
+    def next(self):
+        self.timer = 0; self.step += 1
+        if self.step == len(MOODS[self.mood]):
+            self.step = 0
+            if self.rounds:
+                self.rounds -= 1
+                if not self.rounds: self.mood = self.usual
+            elif self.mood in ('idle', 'brush') and time.monotonic() - self.seen > self.NAP: self.mood = 'sleep'
+        self.play(); return False
+
+    def do_measure(self, *_):
+        return SIZE * self.SCALE, SIZE * self.SCALE, -1, -1
+
+    def do_snapshot(self, snapshot):
+        # Drawn in the screen's own pixels and on their grid, so it is sharp at 125% and 150% too: GTK draws a scaled
+        # texture at 100% first and then stretches that.
+        native = self.get_native(); scale = native.get_surface().get_scale(); k = max(1, round(self.SCALE * scale))
+        left, top = native.get_surface_transform(); n = SIZE * self.SCALE
+        paws = self.compute_point(native, Graphene.Point().init(0, n))[1]
+        x, y = ((round(v * scale) - v * scale) / scale for v in (paws.x + left, paws.y + top))
+        rows = (b''.join((bytes.fromhex(COLOURS[c][1:]) + b'\xff' if c != '.' else bytes(4)) * k for c in row) * k
+                for row in MOODS[self.mood][self.step][0])
+        picture = Gdk.MemoryTexture.new(SIZE * k, SIZE * k, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(b''.join(rows)), SIZE * k * 4)
+        size = SIZE * k / scale
+        snapshot.append_texture(picture, Graphene.Rect().init(x + (n - size) / 2 // (1 / scale) / scale, y + n - size, size, size))

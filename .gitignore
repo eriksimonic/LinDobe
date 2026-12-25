@@ -8,3 +8,4 @@ build-flatpak/
 .flatpak-builder/
 flatpak-repo/
 CCINSTALLER.flatpak
+__pycache__/
