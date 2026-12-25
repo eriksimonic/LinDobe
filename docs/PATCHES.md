@@ -250,6 +250,7 @@ to WineHQ; help with that is very welcome.
 | 0291 | winewayland | Native Wayland mode: a window larger than the screen no longer loses what it has drawn when a child window presents |
 | 0292 | winewayland | Native Wayland mode: the work area is taken from the size the compositor gives a maximized window. With a panel or dock, maximizing Lightroom needed two clicks |
 | 0293 | winewayland | Native Wayland mode: after a resize the old picture stays until the app has painted the new layout, 0.7 s at most, and areas not painted yet are black instead of white. Made for Lightroom on COSMIC, also checked on GNOME |
+| 0294 | comctl32 | A list view with nothing to scroll passes the mouse wheel to its parent. In Lightroom Classic the wheel did nothing over Presets, Folders and the other lists in the left panel |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

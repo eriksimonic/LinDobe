@@ -569,3 +569,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   to paint for three frames (700 ms at most), and fills new window surfaces with black.
 - 0287 to 0293 only affect native Wayland mode. Made for Lightroom Classic on COSMIC, also checked on GNOME Shell.
   Not tested on KDE, on tiling desktops or with other Adobe apps.
+- 0294 (2026-12-25): new; comctl32 list views with no scroll range forward WM_MOUSEWHEEL with DefWindowProc and return 0,
+  once per message. Lightroom Classic's left-panel lists did not scroll the panel around them. tests/misc/lvwheel.c.
