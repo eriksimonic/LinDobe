@@ -3,7 +3,7 @@ Subject: [PATCH] gdi32, gdiplus: Lightroom's own dialog colours in a dark palett
 
 Lightroom uses the system colours for its dialogs, but computes or fixes some
 colours for light ones: the sections of the Export dialog are the dialog colour
-with 50% white, links are plain blue, scroll bars are 240 grey, and arrows and
+with 50% white, links are plain blue, titles under the mouse black, scroll bars are 240 grey, and arrows and
 check boxes are pictures for a light background. Adapt these, only in
 lightroom.exe and only if the dialog colour is dark and has 1 or 2 more blue
 than red and green. The main window uses neutral greys, so it is not affected.
@@ -31,11 +31,11 @@ than red and green. The main window uses neutral greys, so it is not affected.
      DC_ATTR *dc_attr;
      COLORREF ret;
  
-+    color = get_dark_dialog_text( color );
++    color = get_dark_dialog_text( hdc, color );
      if (is_meta_dc( hdc )) return METADC_SetTextColor( hdc, color );
      if (!(dc_attr = get_dc_attr( hdc ))) return CLR_INVALID;
      if (dc_attr->emf && !EMFDC_SetTextColor( dc_attr, color )) return CLR_INVALID;
-@@ -2031,6 +2035,109 @@
+@@ -2031,6 +2035,118 @@
                                  width_src, height_src, color );
  }
  
@@ -78,10 +78,19 @@ than red and green. The main window uses neutral greys, so it is not affected.
 +    return RGB( GetRValue( face ) + 9, GetGValue( face ) + 9, GetBValue( face ) + 9 );
 +}
 +
-+COLORREF get_dark_dialog_text( COLORREF color )
++COLORREF get_dark_dialog_text( HDC hdc, COLORREF color )
 +{
-+    if (color != RGB( 0, 0, 255 ) || !is_dark_lightroom()) return color;
-+    return GetSysColor( COLOR_HOTLIGHT );
++    WCHAR name[32];
++    HWND hwnd;
++
++    if ((color != RGB( 0, 0, 255 ) && color != RGB( 0, 0, 0 )) || !is_dark_lightroom()) return color;
++    if (color) return GetSysColor( COLOR_HOTLIGHT );
++
++    /* section titles under the mouse are plain black */
++    if ((hwnd = WindowFromDC( hdc )) && (hwnd = GetAncestor( hwnd, GA_ROOT )) &&
++        (!GetClassNameW( hwnd, name, ARRAY_SIZE(name) ) || !wcscmp( name, L"AgWinMainFrame" ))) return color;
++    if (!is_dialog_shade( NtGdiGetPixel( hdc, 1, 1 )) && !is_dialog_shade( GetBkColor( hdc ))) return color;
++    return GetSysColor( COLOR_BTNTEXT );
 +}
 +
 +/* Copy a small grey picture with its lightness turned around, 0 if it is something else. */
@@ -145,7 +154,7 @@ than red and green. The main window uses neutral greys, so it is not affected.
  /******************************************************************************
   *           GdiAlphaBlend   (GDI32.@)
   */
-@@ -2039,8 +2146,17 @@
+@@ -2039,8 +2155,17 @@
                             BLENDFUNCTION blend_function)
  {
      DC_ATTR *dc_attr;
@@ -170,7 +179,7 @@ than red and green. The main window uses neutral greys, so it is not affected.
  extern HMODULE gdi32_module;
  
 +extern COLORREF get_dark_dialog_color( COLORREF color );
-+extern COLORREF get_dark_dialog_text( COLORREF color );
++extern COLORREF get_dark_dialog_text( HDC hdc, COLORREF color );
 +
  #endif /* __WINE_GDI_PRIVATE_H */
 --- a/dlls/gdi32/objects.c
@@ -184,6 +193,57 @@ than red and green. The main window uses neutral greys, so it is not affected.
  }
  
  /***********************************************************************
+--- a/dlls/gdiplus/brush.c
++++ b/dlls/gdiplus/brush.c
+@@ -748,6 +748,30 @@
+     return stat;
+ }
+ 
++/* The dialog colour with 50% white that Lightroom computes for the sections of its dialogs, see get_dark_dialog_color
++ * in gdi32. It has slightly more blue than red and green, so it is not a grey of the main window. */
++static ARGB get_dark_dialog_color(ARGB color)
++{
++    static int is_lightroom = -1;
++    BYTE r = color >> 16, g = color >> 8, b = color;
++    COLORREF face;
++
++    if ((color >> 24) != 0xff || r != g || b != r + 1 || r < 128) return color;
++    if (is_lightroom == -1)
++    {
++        WCHAR path[MAX_PATH], *name;
++        DWORD len = GetModuleFileNameW(0, path, ARRAY_SIZE(path));
++
++        name = len && len < ARRAY_SIZE(path) ? wcsrchr(path, '\\') : NULL;
++        is_lightroom = name && !wcsicmp(name + 1, L"lightroom.exe");
++    }
++    if (!is_lightroom) return color;
++    face = GetSysColor(COLOR_BTNFACE);
++    if (GetRValue(face) >= 128 || GetRValue(face) != GetGValue(face) || GetBValue(face) <= GetRValue(face)) return color;
++    if (abs(r - (GetRValue(face) + 255) / 2) > 1) return color;
++    return 0xff000000 | ((GetRValue(face) + 9) << 16) | ((GetGValue(face) + 9) << 8) | (GetBValue(face) + 9);
++}
++
+ /******************************************************************************
+  * GdipCreateSolidFill [GDIPLUS.@]
+  */
+@@ -761,7 +785,7 @@
+     if (!*sf) return OutOfMemory;
+ 
+     (*sf)->brush.bt = BrushTypeSolidColor;
+-    (*sf)->color = color;
++    (*sf)->color = get_dark_dialog_color(color);
+ 
+     TRACE("<-- %p\n", *sf);
+ 
+@@ -1926,7 +1950,7 @@
+     if(!sf)
+         return InvalidParameter;
+ 
+-    sf->color = argb;
++    sf->color = get_dark_dialog_color(argb);
+     return Ok;
+ }
+ 
 --- a/dlls/gdiplus/graphics.c
 +++ b/dlls/gdiplus/graphics.c
 @@ -5190,14 +5190,46 @@
