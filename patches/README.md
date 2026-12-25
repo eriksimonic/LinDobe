@@ -552,3 +552,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   left-panel Folders list).
 - 0286 (local): win32u: flat caption buttons and window frame in the dark border colours.
 - 0287 (local): dxcore: adapter memory budget for DxO PureRAW 6 (Windows ML).
+- 0288 (local): gdiplus: use floorf/ceilf in get_bitmap_sample_size for NearestNeighbor (fixes 0xffcd0084 magenta
+  1px line across Lightroom Classic 9-slice buttons at 150% DPI and 30k+ "out of range pixel requested" errors).
