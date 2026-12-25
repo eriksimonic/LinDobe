@@ -566,3 +566,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0292 (local): win32u/winewayland: only flush in set_window_surface_shape() when the shape actually changed
   (avoids synchronous Wayland SHM copies & 3-buffer VSync stalls during SetWindowPos bursts), and pass dirty
   instead of full surface rect to wayland_shm_buffer_copy_shape() when shape_changed is false.
+- 0293 (local): user32: reset pellip->under and pellip->after instead of asserting when DT_END_ELLIPSIS
+  replaces an earlier DT_PATH_ELLIPSIS on a narrow control (fixes Wine C++ Runtime assertion crash in
+  Lightroom Classic when the window is narrow).
