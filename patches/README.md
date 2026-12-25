@@ -584,3 +584,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   frame callback instead of the next message.
 - 0299 (2026-12-25): new; winewayland no longer puts a transparent dummy buffer over the contents of a window that is
   larger than the screen.
+- 0300 (2026-12-25): new; winewayland takes the work area from the size the compositor gives a maximized window. With a
+  panel or dock, 0216 and 0290 treated that window as not maximized, so maximizing needed two clicks. Sizes under 3/4
+  of the monitor are still handled as tiles.
+- 0301 (2026-12-25): new, needs 0298; winewayland keeps the previous contents of a resized toplevel until the new layout
+  is painted (700 ms at most), and new window surfaces start black instead of white.
