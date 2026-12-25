@@ -227,7 +227,7 @@ fix_flatpak_fonts() {
   if [ "$n" -gt 0 ]; then echo "Fonts: fixed $n registry value(s) that pointed into the Flatpak"; fi
 }
 fix_flatpak_fonts
-# Dark dialogs (config/dark-colors.reg, patches 0310 and 0312) for a prefix from before them. Done once, so colours set
+# Dark dialogs (config/dark-colors.reg, patches 0913 and 0915) for a prefix from before them. Done once, so colours set
 # later stay; to keep light dialogs, create the file .lindobe-dark in the prefix. Not while Lightroom runs, which would
 # end up half dark.
 apply_dark_colors() {

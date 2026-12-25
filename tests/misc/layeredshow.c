@@ -1,5 +1,5 @@
 /* A layered popup drawn with UpdateLayeredWindow before it is shown, as Lightroom's filmstrip shadows are.
- * It must appear at its place in the owner (local patch 0303, winewayland). Red on blue, for a screenshot:
+ * It must appear at its place in the owner (local patch 0906, winewayland). Red on blue, for a screenshot:
  *   phase 1: drawn hidden at 300,200, then shown     phase 2: hidden and shown again     phase 3: moved to 100,300
  *   phase 4: drawn again while shown, then hidden and shown (COSMIC kept the old picture, at 0,0 of the owner)
  * usage: layeredshow.exe PHASE SECONDS   (stays on screen in the state of that phase)

@@ -1,5 +1,5 @@
 /* A menu with a submenu, a combo box list and a tooltip that reach outside their window.
- * They must not be cut off at the window's edge (local patch 0305, winewayland; COSMIC clips windows).
+ * They must not be cut off at the window's edge (local patch 0908, winewayland; COSMIC clips windows).
  * usage: edgemenu.exe menu|combo|tip SECONDS [TIMES]   (the menu is opened TIMES times, each writes the chosen
  * command to stdout, 0: none)
  * build: x86_64-w64-mingw32-gcc -O2 edgemenu.c -o edgemenu.exe -lgdi32 -lcomctl32 */

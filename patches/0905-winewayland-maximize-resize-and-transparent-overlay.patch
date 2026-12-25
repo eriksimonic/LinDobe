@@ -1,7 +1,7 @@
 From: Erik Simonic
 Subject: [PATCH] winewayland: Fix maximize SWP_NOSENDCHANGING, SC_SIZE flush, and transparent overlays.
 
-1. In wayland_configure_window(), also set SWP_NOSENDCHANGING when 0290's
+1. In wayland_configure_window(), also set SWP_NOSENDCHANGING when 0287's
    use_configured_size is TRUE so the application's WM_WINDOWPOSCHANGING
    cannot override or reject the compositor's maximized size.
 2. In WAYLAND_SysCommand(), accept pointer focus on a child whose GA_ROOT

@@ -538,6 +538,17 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0274 (2026-12-23): msvcrt: tmpfile() opens the file GetTempFileNameW created instead of deleting and recreating it (two
   threads could share one file); windowscodecs: progressive JPEGs stay in memory up to 256 MB, libjpeg's default is 1 MB.
   Photoshop's Adjustments previews. tests/misc/wicmt.c, 8 threads: up to 168 of 544 decodes wrong before, 0 after.
+- 0285 (2026-12-25): gdiplus: get_bitmap_sample_size() uses floorf/ceilf for InterpolationModeNearestNeighbor (and
+  default) instead of gdip_round(). With PixelOffsetModeHalf/HighQuality (pixel_offset=0.0) and a fractional source
+  origin >= 0.5 (Lightroom Classic's 9-slice buttons at 150% DPI: srcy=9.67), gdip_round(9.67)=10 set src_rect->Y=10
+  while floorf(9.67)=9 sampled row 9, returning 0xffcd0084 (magenta) and logging 30,722 "out of range pixel requested"
+  errors. Test: tests/gdiplus/nearestfrac.c.
+- 0295 (2026-12-25): winex11: exclude menus (#32768), CS_SAVEBITS/CS_DROPSHADOW tooltips and click-through
+  WS_EX_TRANSPARENT layered owners from 0030's layered-owner managed rule. MFC's EnableToolTips() creates a hidden
+  tooltips_class32 (ex_style=0, CS_SAVEBITS) owned by Lightroom Classic's WS_EX_LAYERED|WS_EX_TRANSPARENT Loupe Info
+  overlay ("DSC_..."); 0030 matched the tooltip and called make_owner_managed() on the overlay (override-redirect
+  1 -> 0), so Wayland compositors (COSMIC) centered the info label in the middle of Lightroom instead of the top-left
+  of the photo canvas.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
@@ -548,68 +559,68 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
-- 0285 (local): comctl32: ListView passes WM_MOUSEWHEEL to its parent when it cannot scroll (Lightroom Classic
-  left-panel Folders list).
-  It returns 0 after that and drops the second copy of a message, so one wheel click scrolls the left panels once
-  instead of 9 times.
-- 0286 (local): win32u: flat caption buttons and window frame in the dark border colours.
-- 0287 (local): dxcore: adapter memory budget for DxO PureRAW 6 (Windows ML).
-- 0288 (local): gdiplus: use floorf/ceilf in get_bitmap_sample_size for NearestNeighbor (fixes 0xffcd0084 magenta
-  1px line across Lightroom Classic 9-slice buttons at 150% DPI and 30k+ "out of range pixel requested" errors).
-- 0289 (local): winex11: exclude menus, CS_SAVEBITS/CS_DROPSHADOW tooltips, and WS_EX_TRANSPARENT owners from
-  0030's layered-owner managed rule (fixes Lightroom Classic's "DSC_..." Loupe Info overlay getting forced managed
-  by its hidden MFC tooltip and centered in the middle of the window on Wayland compositors).
-- 0290 (local): winewayland: keep configured width/height when 0216 clears MAXIMIZED on floating compositors
-  (COSMIC/KDE/GNOME send MAXIMIZED without TILED; clearing MAXIMIZED made state==0 and discarded the resize).
-- 0291 (local): win32u/server: cache window tree handles (parent, owner, first_child, last_child, next_sibling,
+- 0286 (2026-12-25): new; kernelbase version info maps the file with LOAD_LIBRARY_AS_DATAFILE instead of
+  LOAD_LIBRARY_AS_IMAGE_RESOURCE, which relocated all of Photoshop.exe (266 MB) 144 times per star rating in Lightroom
+  Classic. tests/misc/verinfo.c.
+- 0287 (2026-12-25): new; winewayland keeps the configured size when 0216 clears MAXIMIZED and no TILED state is set.
+- 0288 (2026-12-25): new; winewayland waits 16 ms at most for a free SHM buffer. COSMIC can hold all three until the
+  UI thread handles the next configure, which it never did while blocked.
+- 0289 (2026-12-25): new; winewayland stacks owned popups in their Win32 z-order.
+- 0290 (2026-12-25): new, needs 0288; winewayland repeats a skipped flush on the next frame callback.
+- 0291 (2026-12-25): new; winewayland no longer puts a transparent dummy buffer over the contents of a window that is
+  larger than the screen.
+- 0292 (2026-12-25): new; winewayland takes the work area from the size of a maximized window (3/4 of the monitor or
+  more; smaller ones are tiles and stay with 0216).
+- 0293 (2026-12-25): new, needs 0287 and 0290; winewayland holds the flushes of a resized toplevel until nothing is left
+  to paint for three frames (700 ms at most), and fills new window surfaces with black.
+- 0287 to 0293 only affect native Wayland mode. Made for Lightroom Classic on COSMIC, also checked on GNOME Shell.
+  Not tested on KDE, on tiling desktops or with other Adobe apps.
+- 0294 (2026-12-25): new; comctl32 list views with no scroll range forward WM_MOUSEWHEEL with DefWindowProc and return 0,
+  once per message. Lightroom Classic's left-panel lists did not scroll the panel around them. tests/misc/lvwheel.c.
+- 0296 (2026-12-25): new; dxcore: AdapterMemoryBudget in QueryState and SetState, for Windows ML (DxO PureRAW 6). Public #212.
+  tests/dxcore/budget.c: 20 failures on two GPUs before, 0 after.
+- 0297 (2026-12-25): new; dxcore drops lavapipe (vendor 0x10005) from the list when another adapter exists, IsHardware 0
+  for it otherwise. tests/dxcore/dxdev.c with VK_ADD_DRIVER_FILES: adapter 0 was llvmpipe, D3D12CreateDevice 0x887a0002.
+- 0298 (2026-12-25): new; ntdll sets the values of AppDefaults\<exe>\Environment for that program, whether the launcher or
+  another program starts it. tests/misc/envshow.c.
+- 0299 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it: st_dev instead of st_rdev (0
+  for every directory), and the mounted device from mountinfo for btrfs subvolumes. `wine wmic diskdrive get
+  index,serialnumber`: C: had the serial of the disk listed last, so DxO PureRAW 6 lost its activation.
+
+Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe patches never take their numbers.
+
+- 0901 (local): win32u: flat caption buttons and window frame in the dark border colours.
+- 0902 (local): win32u/server: cache window tree handles (parent, owner, first_child, last_child, next_sibling,
   prev_sibling) in window_shm_t so get_window_relative (GetWindow) reads shared memory lock-free instead of
   making a REQ_get_window_tree wineserver round-trip per call (~120k context switches/sec in Lightroom).
   Protocol 972 -> 973.
-- 0292 (local): win32u/winewayland: only flush in set_window_surface_shape() when the shape actually changed
+- 0903 (local): win32u/winewayland: only flush in set_window_surface_shape() when the shape actually changed
   (avoids synchronous Wayland SHM copies & 3-buffer VSync stalls during SetWindowPos bursts), and pass dirty
   instead of full surface rect to wayland_shm_buffer_copy_shape() when shape_changed is false.
-- 0293 (local): user32: reset pellip->under and pellip->after instead of asserting when DT_END_ELLIPSIS
+- 0904 (local): user32: reset pellip->under and pellip->after instead of asserting when DT_END_ELLIPSIS
   replaces an earlier DT_PATH_ELLIPSIS on a narrow control (fixes Wine C++ Runtime assertion crash in
   Lightroom Classic when the window is narrow).
-- 0294 (local): winewayland: set SWP_NOSENDCHANGING when 0290 applies a stripped-MAXIMIZED configure size;
+- 0905 (local): winewayland: set SWP_NOSENDCHANGING when 0287 applies a stripped-MAXIMIZED configure size;
   flush wl_display and match child-root pointer focus in WAYLAND_SysCommand (SC_MOVE/SC_SIZE); exclude
   WS_EX_TRANSPARENT overlays from floating_panel_parent so Loupe Info stays a subsurface instead of floating
   above other apps.
-- 0295 (local): winewayland: bound wayland_buffer_queue_get_free_buffer() wait to 50 ms instead of blocking
-  forever in wl_display_dispatch_queue() (fixes permanent UI deadlock on COSMIC when drag-resizing holds
-  all 3 SHM buffers while waiting for the main thread to process xdg_toplevel.configure).
-- 0296 (2026-12-25): new; kernelbase version info maps the file as data instead of as an image, which relocated all of
-  Photoshop.exe 144 times per star rating in Lightroom Classic (7 s, now 35 ms).
-- 0297 (2026-12-25): new; winewayland stacks owned popups in their Win32 z-order (Lightroom's Create New Mask menu
-  opened behind the Masks panel).
-- 0298 (2026-12-25): new, needs 0295; winewayland repeats a flush that was skipped for want of a buffer, on the next
-  frame callback instead of the next message.
-- 0299 (2026-12-25): new; winewayland no longer puts a transparent dummy buffer over the contents of a window that is
-  larger than the screen.
-- 0300 (2026-12-25): new; winewayland takes the work area from the size the compositor gives a maximized window. With a
-  panel or dock, 0216 and 0290 treated that window as not maximized, so maximizing needed two clicks. Sizes under 3/4
-  of the monitor are still handled as tiles.
-- 0301 (2026-12-25): new, needs 0298; winewayland keeps the previous contents of a resized toplevel until the new layout
-  is painted (700 ms at most), and new window surfaces start black instead of white.
-- 0302 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it. C: had the serial of the
-  disk listed last, which changed with mounts, so DxO PureRAW 6 saw a new computer and lost its activation.
-- 0303 (2026-12-25): new; winewayland draws a layered subsurface again when it is shown or moved. Drawn while hidden, it
+- 0906 (2026-12-25): new; winewayland draws a layered subsurface again when it is shown or moved. Drawn while hidden, it
   did not appear, or COSMIC showed it at 0,0 (a dark box over Lightroom's title). tests/misc/layeredshow.c.
-- 0304 (2026-12-25): new; win32u draws the line inside the window border and under the title bar in the border colour, not
+- 0907 (2026-12-25): new; win32u draws the line inside the window border and under the title bar in the border colour, not
   the button face (white lines in a dark theme).
-- 0305 (2026-12-25): new; winewayland makes menus, combo box lists, tooltips and menus drawn by the application an
+- 0908 (2026-12-25): new; winewayland makes menus, combo box lists, tooltips and menus drawn by the application an
   xdg_popup (0235), a submenu one of its menu. As subsurfaces COSMIC cut them off at the window's edge (the menu of a
   photo in Lightroom). tests/misc/edgemenu.c.
-- 0306 (2026-12-25): new; winewayland shows the last contents of a layered window at once when it is shown (0303 could
+- 0909 (2026-12-25): new; winewayland shows the last contents of a layered window at once when it is shown (0906 could
   wait forever for a frame callback), and attaches no buffers to a hidden window.
-- 0307 (2026-12-25): new; win32u draws flat menus in a dark palette with round corners, a round highlight, quiet lines
+- 0910 (2026-12-25): new; win32u draws flat menus in a dark palette with round corners, a round highlight, quiet lines
   and more room. Light, 3D and owner-drawn menus are unchanged.
-- 0308 (2026-12-25): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
+- 0911 (2026-12-25): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
   then xdg-open), Wine's explorer window as before without one or with NativeFileManager = "n". tests/misc/hostdlg.c.
-- 0309 (2026-12-25): new; the portal file dialogs of 0060a/b are on by default ("auto"), keep the program responsive,
+- 0912 (2026-12-25): new; the portal file dialogs of 0060a/b are on by default ("auto"), keep the program responsive,
   show real paths, turn places in linked profile folders into C:\users\... paths and add the default extension.
-- 0310 (2026-12-25): new; uxtheme turns the lightness of the theme's images and colours around in a dark palette
+- 0913 (2026-12-25): new; uxtheme turns the lightness of the theme's images and colours around in a dark palette
   (config/dark-colors.reg), and themed tabs use the system text colour. Light palettes look as before.
-- 0311 (2026-12-25): new; a double-buffered list view always fills its background (black area in Lightroom's Export).
-- 0312 (2026-12-25): new; colours that Lightroom computes or fixes for light dialogs follow a dark palette (gdi32,
+- 0914 (2026-12-25): new; a double-buffered list view always fills its background (black area in Lightroom's Export).
+- 0915 (2026-12-25): new; colours that Lightroom computes or fixes for light dialogs follow a dark palette (gdi32,
   gdiplus). Only in lightroom.exe, and only with the bluish dialog colour of config/dark-colors.reg.

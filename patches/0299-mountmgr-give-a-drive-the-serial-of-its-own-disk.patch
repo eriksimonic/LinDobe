@@ -1,0 +1,88 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] mountmgr.sys: give a drive the serial of the disk that holds it.
+
+get_volume_dos_devices looks for the drive letters on a mounted volume, but
+compared st_rdev, which is 0 for every directory. All drive letters matched
+every volume, so C: got the serial number of whichever disk UDisks2 listed
+last. That changes when a disk is mounted or plugged in.
+
+Programs that tie a licence to the serial in Win32_DiskDrive then saw a new
+computer (DxO PureRAW 6). Compare st_dev, the device the directory is on.
+
+On btrfs every subvolume has its own st_dev, so / and /home can differ on one
+disk. If st_dev differs, compare the mounted device from /proc/self/mountinfo.
+---
+--- a/dlls/mountmgr.sys/unixlib.c
++++ b/dlls/mountmgr.sys/unixlib.c
+@@ -442,22 +442,69 @@
+     return status;
+ }
+ 
++/* get the device that is mounted at the given path, e.g. "/dev/sda1" */
++static char *get_mount_source( const char *path )
++{
++    char *source = NULL;
++#if defined(linux) && defined(O_PATH)
++    char name[64], *line = NULL, *p, *end;
++    int fd, id, mnt_id = -1;
++    size_t len = 0;
++    FILE *f;
++
++    if ((fd = open( path, O_PATH | O_CLOEXEC )) == -1) return NULL;
++    snprintf( name, sizeof(name), "/proc/self/fdinfo/%d", fd );
++    if ((f = fopen( name, "r" )))
++    {
++        while (mnt_id == -1 && getline( &line, &len, f ) != -1) sscanf( line, "mnt_id: %d", &mnt_id );
++        fclose( f );
++    }
++    close( fd );
++
++    if (mnt_id != -1 && (f = fopen( "/proc/self/mountinfo", "r" )))
++    {
++        /* id parent major:minor root mount_point options [fields] - fs_type source super_options */
++        while (!source && getline( &line, &len, f ) != -1)
++        {
++            if (sscanf( line, "%d", &id ) != 1 || id != mnt_id) continue;
++            if (!(p = strstr( line, " - " )) || !(p = strchr( p + 3, ' ' ))) break;
++            p++;
++            if ((end = strchr( p, ' ' ))) *end = 0;
++            if (strncmp( p, "/dev/", 5 )) break;
++            source = strdup( p );
++        }
++        fclose( f );
++    }
++    free( line );
++#endif
++    return source;
++}
++
+ static NTSTATUS get_volume_dos_devices( void *args )
+ {
+     const struct get_volume_dos_devices_params *params = args;
+     struct stat dev_st, drive_st;
+-    char *path;
++    char *path, *dev_source, *drive_source;
+     int i;
+ 
+     if (stat( params->mount_point, &dev_st ) == -1) return STATUS_NO_SUCH_DEVICE;
+     if (!(path = get_dosdevices_path( "a:" ))) return STATUS_NO_MEMORY;
+ 
++    dev_source = get_mount_source( params->mount_point );
+     *params->dosdev = 0;
+     for (i = 0; i < 26; i++)
+     {
+         path[strlen(path) - 2] = 'a' + i;
+-        if (stat( path, &drive_st ) != -1 && drive_st.st_rdev == dev_st.st_rdev) *params->dosdev |= 1 << i;
++        if (stat( path, &drive_st ) == -1) continue;
++        if (drive_st.st_dev == dev_st.st_dev) *params->dosdev |= 1 << i;
++        else if (dev_source && (drive_source = get_mount_source( path )))
++        {
++            /* btrfs subvolumes have different device numbers on the same device */
++            if (!strcmp( drive_source, dev_source )) *params->dosdev |= 1 << i;
++            free( drive_source );
++        }
+     }
++    free( dev_source );
+     free( path );
+     return STATUS_SUCCESS;
+ }

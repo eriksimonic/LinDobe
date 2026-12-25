@@ -1,4 +1,4 @@
-/* hostdlg.c: programs' ways to show files in Explorer and to ask for a file, for patches 0308 and 0309.
+/* hostdlg.c: programs' ways to show files in Explorer and to ask for a file, for patches 0911 and 0912.
  *   hostdlg show FILE        SHOpenFolderAndSelectItems
  *   hostdlg select FILE      explorer.exe /select,"FILE"
  *   hostdlg dir FOLDER       ShellExecute "open" on a folder

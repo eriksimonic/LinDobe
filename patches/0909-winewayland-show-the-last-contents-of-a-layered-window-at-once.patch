@@ -1,7 +1,7 @@
 From: Erik Simonic <eriksimonic@users.noreply.github.com>
 Subject: [PATCH] winewayland.drv: show the last contents of a layered window at once.
 
-0303 draws such a window again when it is shown. That flush was skipped when
+0906 draws such a window again when it is shown. That flush was skipped when
 the compositor held every buffer, and the frame callback that repeats it does
 not come for a surface that shows nothing: the position was never sent, and
 COSMIC showed the old picture at 0,0 (Lightroom Classic's right filmstrip

@@ -1,4 +1,4 @@
-From: Erik Simonic
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
 Subject: [PATCH] winewayland: Bound buffer-queue wait and mark stalled queues non-blocking.
 
 wayland_buffer_queue_get_free_buffer() previously called

@@ -1,7 +1,7 @@
 From: Erik Simonic <eriksimonic@users.noreply.github.com>
 Subject: [PATCH] winewayland: repeat flushes that were skipped for want of a buffer.
 
-Since 0295 a flush is skipped when the compositor holds all three buffers. The
+Since 0288 a flush is skipped when the compositor holds all three buffers. The
 window surface stays dirty, but nothing flushed it again until the application
 got its next message: menus and panels could stay incomplete until the mouse
 moved over them.

@@ -201,8 +201,8 @@ for _metric in MenuFont MessageFont CaptionFont SmCaptionFont StatusFont IconFon
 done
 unset _segoe_lf _metric
 # Dark colours for title bars, menus, dialogs and controls (config/dark-colors.reg). The theme images follow them (patch
-# 0310), and so does what Lightroom computes itself (patch 0312). Dialog colours have 2 more blue than red and green on
-# purpose: 0312 tells Lightroom's dialogs from its main window by that.
+# 0913), and so does what Lightroom computes itself (patch 0915). Dialog colours have 2 more blue than red and green on
+# purpose: 0915 tells Lightroom's dialogs from its main window by that.
 wine regedit /S "$LINDOBE_SRC/config/dark-colors.reg"
 touch "$WINEPREFIX/.lindobe-dark"
 wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null
