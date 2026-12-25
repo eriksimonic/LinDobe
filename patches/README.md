@@ -569,3 +569,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0293 (local): user32: reset pellip->under and pellip->after instead of asserting when DT_END_ELLIPSIS
   replaces an earlier DT_PATH_ELLIPSIS on a narrow control (fixes Wine C++ Runtime assertion crash in
   Lightroom Classic when the window is narrow).
+- 0294 (local): winewayland: set SWP_NOSENDCHANGING when 0290 applies a stripped-MAXIMIZED configure size;
+  flush wl_display and match child-root pointer focus in WAYLAND_SysCommand (SC_MOVE/SC_SIZE); exclude
+  WS_EX_TRANSPARENT overlays from floating_panel_parent so Loupe Info stays a subsurface instead of floating
+  above other apps.
