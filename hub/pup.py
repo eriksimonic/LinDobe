@@ -197,11 +197,13 @@ class Pup(Gtk.Widget):
 class Balloon(Gtk.Button):
     """What the pup says: a button in the shape of a speech balloon that points at the pup on its right, which gets a treat
     while the pointer is on it."""
-    CSS = 'button.balloon { background: none; box-shadow: none; padding: 0; min-height: 0; color: #1e1917; }'
+    CSS = ('button.balloon { background: none; box-shadow: none; padding: 0; min-height: 0; color: #1e1917; '
+           'margin-right: -20px; }')                                    # its tip ends just before the pup's ear
 
     def __init__(self, text, pup, action):
         super().__init__(label=text, valign=Gtk.Align.CENTER, margin_bottom=12); self.set_css_classes(['balloon', 'caption-heading'])
         for side, n in (('top', 10), ('bottom', 10), ('start', 12), ('end', 20)): self.get_child().set_property(f'margin-{side}', n)
+        self.get_child().set_justify(Gtk.Justification.CENTER)
         self.set_cursor_from_name('pointer'); self.connect('clicked', lambda *_: action())
         css = Gtk.CssProvider(); css.load_from_string(self.CSS)
         Gtk.StyleContext.add_provider_for_display(self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)

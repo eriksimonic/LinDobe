@@ -311,7 +311,7 @@ class Hub(Adw.ApplicationWindow):
             more.add(r)
         if apps:
             self.page('apps', 'brush', 'Your apps', None, grp, more)
-            self.words.get_parent().insert_child_after(Balloon('Buy me a treat!', self.pup, self.treat), self.words)
+            self.words.get_parent().insert_child_after(Balloon('Buy me\na treat!', self.pup, self.treat), self.words)
         else: self.page('apps', 'idle', 'LinDobe', 'No Adobe app is installed yet: open Creative Cloud and install one '
                         'from its Apps page.', more)
         if not getattr(self, 'watch', None):                         # apps installed in Creative Cloud show up here
