@@ -597,3 +597,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   did not appear, or COSMIC showed it at 0,0 (a dark box over Lightroom's title). tests/misc/layeredshow.c.
 - 0304 (2026-12-25): new; win32u draws the line inside the window border and under the title bar in the border colour, not
   the button face (white lines in a dark theme).
+- 0305 (2026-12-25): new; winewayland makes menus, combo box lists, tooltips and menus drawn by the application an
+  xdg_popup (0235), a submenu one of its menu. As subsurfaces COSMIC cut them off at the window's edge (the menu of a
+  photo in Lightroom). tests/misc/edgemenu.c.
