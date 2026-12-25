@@ -604,3 +604,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   wait forever for a frame callback), and attaches no buffers to a hidden window.
 - 0307 (2026-12-25): new; win32u draws flat menus in a dark palette with round corners, a round highlight, quiet lines
   and more room. Light, 3D and owner-drawn menus are unchanged.
+- 0308 (2026-12-25): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
+  then xdg-open), Wine's explorer window as before without one or with NativeFileManager = "n". tests/misc/hostdlg.c.
+- 0309 (2026-12-25): new; the portal file dialogs of 0060a/b are on by default ("auto"), keep the program responsive,
+  show real paths, turn places in linked profile folders into C:\users\... paths and add the default extension.
