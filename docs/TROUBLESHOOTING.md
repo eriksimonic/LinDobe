@@ -48,6 +48,8 @@ First steps for any problem:
 | MP4/MKV files do not import or play | Install GStreamer plugins: `gst-plugins-good`, `gst-plugins-bad`, `gst-libav` (names vary by distribution) |
 | Premiere/Media Encoder: no CUDA renderer, no hardware export | NVIDIA only: check `/proc/driver/nvidia/version` exists and run `lindobe setup` again (it installs nvidia-libs) |
 | No sound | Wine uses PulseAudio/PipeWire; check the output device in `lindobe winecfg` > Audio |
+| Dialogs are dark and you want them light, or the other way round | In the new look they follow your desktop's light or dark setting at the next start. `lindobe theme light` or `lindobe theme dark` fixes it, `lindobe theme keep` leaves your own colours alone |
+| You want the new look of menus and dialogs, or the old one back | Installations made before 0.8.9 keep their look. `lindobe theme auto` turns the new one on, `lindobe theme classic` brings the old one and your colours back |
 | A disk is missing in the Open/Save dialogs | Disks mounted under /media, /run/media or /mnt get a letter at each app start; `lindobe drives` lists them. Elsewhere: Z:\\ is the whole Linux file system, or add a letter in `lindobe winecfg` > Drives |
 
 ## Closing and crashes

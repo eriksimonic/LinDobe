@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A modern look for menus and dialogs, light or dark like your desktop.** Flat title bars and controls, menus with round corners, and dark dialogs that are dark all the way through. New installations have it from the start. If you already use LinDobe, nothing changes until you want it: `lindobe theme auto` turns it on, `lindobe theme light` or `dark` picks one side, and `lindobe theme classic` brings your old look back. Contributed (#216, patches 0300-0302, 0304, 0306, 0308, 0309); the setting is patch 0311.
+- **Lightroom Classic's dialogs can be scrolled with their scroll bars.** In Export, for example, the bar on the right was two tall buttons that did nothing. The preset list there no longer has a black area either. Contributed (#216, patches 0305 and 0307).
+- **Menus are no longer cut off at the edge of the window in native Wayland mode** on desktops such as COSMIC. Contributed (#216, patch 0303).
 - **Photoshop no longer loses a click or brush stroke about two minutes after it starts.** Adobe's background service then brought an invisible window to the front. Nothing changed on screen, but Photoshop ignored the next click on the picture (patch 0310).
 - **Programs see the serial number of the right disk.** On a PC with more than one disk, `C:` got the serial of whichever disk was listed last, and that could change when a disk was plugged in. DxO PureRAW 6 then took it for a new computer and lost its activation. Photoshop and Lightroom Classic stayed signed in when the serial changed in our test. Contributed (#214, patch 0299).
 

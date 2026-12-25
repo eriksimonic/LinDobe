@@ -586,6 +586,27 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0299 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it: st_dev instead of st_rdev (0
   for every directory), and the mounted device from mountinfo for btrfs subvolumes. `wine wmic diskdrive get
   index,serialnumber`: C: had the serial of the disk listed last, so DxO PureRAW 6 lost its activation.
+- 0300, 0301 (2026-12-25): new; win32u draws caption buttons, the window frame and the line inside it flat, in the colours of
+  the title bar and the border.
+- 0302 (2026-12-25): new; win32u draws flat menus with round corners, a round grey highlight, quiet lines and more room, in
+  light and dark palettes. In a dark menu, separators and arrows of items that a program draws itself are drawn again
+  (Photoshop: white lines, black arrows). 3D menus and menus with a background brush are unchanged.
+- 0303 (2026-12-25): new; winewayland makes menus, combo box lists, tooltips and menus drawn by the application an
+  xdg_popup (0235), a submenu one of its menu. As subsurfaces COSMIC cut them off at the window's edge (the menu of a
+  photo in Lightroom). tests/misc/edgemenu.c.
+- 0304 (2026-12-25): new; uxtheme turns the lightness of the theme's images and colours around in a dark palette
+  (config/dark-colors.reg), and themed tabs use the system text colour. Light palettes look as before.
+- 0305 (2026-12-25): new; a double-buffered list view always fills its background (black area in Lightroom's Export).
+- 0306 (2026-12-25): new; colours that Lightroom computes or fixes for light dialogs follow a dark palette (gdi32,
+  gdiplus). Only in lightroom.exe, and only with the bluish dialog colour of config/dark-colors.reg.
+- 0307 (2026-12-25): new; win32u scroll bar controls keep the direction they were created with. Lightroom Classic clears
+  SBS_VERT later, and its dialogs had horizontal bars in a vertical space. tests/misc/controls.c.
+- 0308 (2026-12-25): new; comctl32 v6 draws a themed drop-down list as one button with an arrow, the focus as a border.
+- 0309 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
+  in a dark palette. Light palettes still use the theme's images.
 - 0310 (2026-12-25): new; server: set_foreground_window refuses a hidden WS_EX_NOACTIVATE window of another process, also of
   a child, unless it has the later user input. Adobe Desktop Service does that about 135 s after Photoshop starts it;
   Photoshop then answered the next WM_MOUSEACTIVATE with MA_NOACTIVATEANDEAT. tests/misc/fgsteal.c: 4 failures before, 0 after.
+- 0311 (2026-12-25): new; what 0300, 0301, 0302, 0304, 0308 and 0309 draw depends on ModernLook in
+  HKCU\Software\Wine\LinDobe, set by config/*-colors.reg (bin/theme.sh). Without it the pictures of menus, lists and
+  winecfg are identical to 0.8.8. 0303, 0305 and 0307 are fixes and always on.

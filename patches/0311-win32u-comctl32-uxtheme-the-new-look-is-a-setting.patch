@@ -1,0 +1,303 @@
+From: LinDobe <LinDobe@users.noreply.github.com>
+Subject: [PATCH] win32u, comctl32, uxtheme: the new look is a setting.
+
+The flat frames, round menus and one-button drop-down lists of 0300, 0301,
+0302 and 0308, and the dark controls of 0304 and 0309, changed the windows of
+everybody. They are drawn only when the string value ModernLook in
+HKCU\Software\Wine\LinDobe starts with Y. Without it windows look as they did
+before these patches: the drawing that 0300 replaced is back beside the new
+one. LinDobe sets the value in new installations and with "lindobe theme".
+
+The fixes in 0303, 0305 and 0307 do not depend on it. 0306 only acts on the
+dialog colour of LinDobe's own dark palette.
+---
+--- a/dlls/comctl32_v6/combo.c
++++ b/dlls/comctl32_v6/combo.c
+@@ -29,6 +29,7 @@
+ #include "winbase.h"
+ #include "wingdi.h"
+ #include "winuser.h"
++#include "winreg.h"
+ #include "commctrl.h"
+ #include "wine/debug.h"
+ 
+@@ -613,10 +614,27 @@
+     return hBkgBrush;
+ }
+ 
++/* the same setting as is_modern_look() in win32u */
++static BOOL is_modern_look(void)
++{
++    static int modern = -1;
++
++    if (modern == -1)
++    {
++        WCHAR value[16];
++        DWORD size = sizeof(value);
++
++        modern = !RegGetValueW(HKEY_CURRENT_USER, L"Software\\Wine\\LinDobe", L"ModernLook", RRF_RT_REG_SZ, NULL,
++                               value, &size) && value[0] == 'Y';
++    }
++    return modern;
++}
++
+ /* A themed drop-down list is one button with an arrow, as on Windows. Owner-drawn ones keep the look of a field. */
+ static BOOL is_button_like(const HEADCOMBO *lphc)
+ {
+-    return CB_GETTYPE(lphc) == CBS_DROPDOWNLIST && !CB_OWNERDRAWN(lphc) && GetWindowTheme(lphc->self);
++    return is_modern_look() && CB_GETTYPE(lphc) == CBS_DROPDOWNLIST && !CB_OWNERDRAWN(lphc) &&
++           GetWindowTheme(lphc->self);
+ }
+ 
+ /* the part that reacts to the pointer */
+--- a/dlls/uxtheme/dark.c
++++ b/dlls/uxtheme/dark.c
+@@ -24,6 +24,7 @@
+ #include "winbase.h"
+ #include "wingdi.h"
+ #include "winuser.h"
++#include "winreg.h"
+ #include "vfwmsgs.h"
+ #include "uxtheme.h"
+ #include "vssym32.h"
+@@ -56,9 +57,25 @@
+     return (GetRValue(color) + GetGValue(color) + GetBValue(color)) / 3;
+ }
+ 
++/* the same setting as is_modern_look() in win32u */
++static BOOL is_modern_look(void)
++{
++    static int modern = -1;
++
++    if (modern == -1)
++    {
++        WCHAR value[16];
++        DWORD size = sizeof(value);
++
++        modern = !RegGetValueW(HKEY_CURRENT_USER, L"Software\\Wine\\LinDobe", L"ModernLook", RRF_RT_REG_SZ, NULL,
++                               value, &size) && value[0] == 'Y';
++    }
++    return modern;
++}
++
+ BOOL UXTHEME_IsDarkPalette(void)
+ {
+-    return get_level( GetSysColor( COLOR_BTNFACE )) < 128 && get_level( GetSysColor( COLOR_WINDOW )) < 128 &&
++    return is_modern_look() && get_level( GetSysColor( COLOR_BTNFACE )) < 128 && get_level( GetSysColor( COLOR_WINDOW )) < 128 &&
+            get_level( GetSysColor( COLOR_BTNTEXT )) >= 128;
+ }
+ 
+--- a/dlls/uxtheme/msstyles.c
++++ b/dlls/uxtheme/msstyles.c
+@@ -1184,12 +1184,11 @@
+  * from white..black to a shade of the window colour..the text colour, the hue stays. */
+ static BOOL get_dark_range( int *white, int *black )
+ {
+-    COLORREF face = GetSysColor( COLOR_BTNFACE ), window = GetSysColor( COLOR_WINDOW ), text = GetSysColor( COLOR_BTNTEXT );
++    COLORREF face = GetSysColor( COLOR_BTNFACE ), text = GetSysColor( COLOR_BTNTEXT );
+     int face_level = (GetRValue(face) + GetGValue(face) + GetBValue(face)) / 3;
+-    int window_level = (GetRValue(window) + GetGValue(window) + GetBValue(window)) / 3;
+     int text_level = (GetRValue(text) + GetGValue(text) + GetBValue(text)) / 3;
+ 
+-    if (face_level >= 128 || window_level >= 128 || text_level < 128) return FALSE;
++    if (!UXTHEME_IsDarkPalette()) return FALSE;
+     *white = min( face_level + 14, 255 ); /* buttons stand out a little from the dialog */
+     *black = text_level;
+     return TRUE;
+--- a/dlls/win32u/defwnd.c
++++ b/dlls/win32u/defwnd.c
+@@ -1126,7 +1126,7 @@
+     if ((style & (WS_BORDER|WS_DLGFRAME)) || (ex_style & WS_EX_DLGMODALFRAME))
+     {
+         /* not the button face: with a dark title bar that was a white line around the window */
+-        const DWORD border = active ? COLOR_ACTIVEBORDER : COLOR_INACTIVEBORDER;
++        const DWORD border = !is_modern_look() ? COLOR_3DFACE : active ? COLOR_ACTIVEBORDER : COLOR_INACTIVEBORDER;
+         DWORD color;
+ 
+         width  = get_system_metrics( SM_CXDLGFRAME ) - get_system_metrics( SM_CXEDGE );
+@@ -1293,6 +1293,128 @@
+     }
+ }
+ 
++/* The flat window frames, menus and controls of patches 0300-0309 are a setting: people who already use LinDobe keep the
++ * look they know until they choose the new one with "lindobe theme". */
++BOOL is_modern_look(void)
++{
++    static int modern = -1;
++
++    if (modern == -1)
++    {
++        char buffer[offsetof(KEY_VALUE_PARTIAL_INFORMATION, Data[16 * sizeof(WCHAR)])];
++        KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;
++        BOOL ret = FALSE;
++        HKEY key;
++
++        if ((key = reg_open_hkcu_key( "Software\\Wine\\LinDobe" )))
++        {
++            if (query_reg_ascii_value( key, "ModernLook", info, sizeof(buffer) ) && info->Type == REG_SZ)
++                ret = *(const WCHAR *)info->Data == 'Y';
++            NtClose( key );
++        }
++        modern = ret;
++    }
++    return modern;
++}
++
++static BOOL draw_push_button( HDC dc, RECT *r, UINT flags )
++{
++    RECT rect = *r;
++    UINT edge;
++
++    if (flags & (DFCS_PUSHED | DFCS_CHECKED | DFCS_FLAT))
++        edge = EDGE_SUNKEN;
++    else
++        edge = EDGE_RAISED;
++
++    if (flags & DFCS_CHECKED)
++    {
++        if (flags & DFCS_MONO)
++            draw_rect_edge( dc, &rect, edge, BF_MONO|BF_RECT|BF_ADJUST, 1 );
++        else
++            draw_rect_edge( dc, &rect, edge, (flags & DFCS_FLAT)|BF_RECT|BF_SOFT|BF_ADJUST, 1 );
++        if (!(flags & DFCS_TRANSPARENT)) draw_checked_rect( dc, &rect );
++    }
++    else
++    {
++        if (flags & DFCS_MONO)
++        {
++            draw_rect_edge( dc, &rect, edge, BF_MONO|BF_RECT|BF_ADJUST, 1 );
++            if (!(flags & DFCS_TRANSPARENT))
++                fill_rect( dc, &rect, get_sys_color_brush( COLOR_BTNFACE ));
++        }
++        else
++        {
++            UINT edge_flags = BF_RECT | BF_SOFT | (flags & DFCS_FLAT);
++            if (!(flags & DFCS_TRANSPARENT)) edge_flags |= BF_MIDDLE;
++            draw_rect_edge( dc, r, edge, edge_flags, 1 );
++        }
++    }
++
++    /* Adjust rectangle if asked */
++    if (flags & DFCS_ADJUSTRECT) InflateRect( r, -2, -2 );
++    return TRUE;
++}
++
++static BOOL draw_classic_frame_caption( HDC dc, RECT *r, UINT flags )
++{
++    RECT rect;
++    int small_diam = make_square_rect( r, &rect ) - 2;
++    HFONT prev_font, font;
++    int color_idx = flags & DFCS_INACTIVE ? COLOR_BTNSHADOW : COLOR_BTNTEXT;
++    int xc = (rect.left + rect.right) / 2;
++    int yc = (rect.top + rect.bottom) / 2;
++    LOGFONTW lf = { 0 };
++    WCHAR str[] = {0, 0};
++    DWORD prev_align, prev_bk;
++    COLORREF prev_color;
++    SIZE size;
++
++    static const WCHAR marlettW[] = {'M','a','r','l','e','t','t',0};
++
++    draw_push_button( dc, r, flags & 0xff00 );
++
++    switch (flags & 0xf)
++    {
++    case DFCS_CAPTIONCLOSE:    str[0] = 0x72; break;
++    case DFCS_CAPTIONHELP:     str[0] = 0x73; break;
++    case DFCS_CAPTIONMIN:      str[0] = 0x30; break;
++    case DFCS_CAPTIONMAX:      str[0] = 0x31; break;
++    case DFCS_CAPTIONRESTORE:  str[0] = 0x32; break;
++    default:
++        WARN( "Invalid caption; flags=0x%04x\n", flags );
++        return FALSE;
++    }
++
++    lf.lfHeight = -small_diam;
++    lf.lfWeight = FW_NORMAL;
++    lf.lfCharSet = SYMBOL_CHARSET;
++    lf.lfPitchAndFamily = FIXED_PITCH | FF_DONTCARE;
++    memcpy( lf.lfFaceName, marlettW, sizeof(marlettW) );
++    font = NtGdiHfontCreate( &lf, sizeof(lf), 0, 0, NULL );
++    NtGdiGetAndSetDCDword( dc, NtGdiSetTextAlign, TA_TOP | TA_LEFT, &prev_align );
++    NtGdiGetAndSetDCDword( dc, NtGdiSetBkMode, TRANSPARENT, &prev_bk );
++    NtGdiGetDCDword( dc, NtGdiGetTextColor, &prev_color );
++    prev_font = NtGdiSelectFont( dc, font );
++    NtGdiGetTextExtentExW( dc, str, 1, 0, NULL, NULL, &size, 0 );
++
++    if (flags & DFCS_INACTIVE)
++    {
++        NtGdiGetAndSetDCDword( dc, NtGdiSetTextColor, get_sys_color(COLOR_BTNHIGHLIGHT), NULL );
++        NtGdiExtTextOutW( dc, xc-size.cx/2+1, yc-size.cy/2+1, 0, NULL, str, 1, NULL, 0 );
++    }
++    NtGdiGetAndSetDCDword( dc, NtGdiSetTextColor, get_sys_color( color_idx ), NULL );
++    NtGdiExtTextOutW( dc, xc-size.cx/2, yc-size.cy/2, 0, NULL, str, 1, NULL, 0 );
++
++    NtGdiSelectFont(dc, prev_font);
++    NtGdiGetAndSetDCDword( dc, NtGdiSetTextColor, prev_color, NULL );
++    NtGdiGetAndSetDCDword( dc, NtGdiSetTextAlign, prev_align, NULL );
++    NtGdiGetAndSetDCDword( dc, NtGdiSetBkMode, prev_bk, NULL );
++    NtGdiDeleteObjectApp( font );
++
++    return TRUE;
++}
++
+ /* The title bar colour behind the caption buttons, the same as draw_caption_bar paints */
+ static int get_caption_bar_index( HWND hwnd )
+ {
+@@ -1319,6 +1441,8 @@
+     HBRUSH brush, prev_brush;
+     HPEN pen, prev_pen;
+ 
++    if (!is_modern_look()) return draw_classic_frame_caption( dc, r, flags );
++
+     if (type != DFCS_CAPTIONCLOSE && type != DFCS_CAPTIONMIN &&
+         type != DFCS_CAPTIONMAX && type != DFCS_CAPTIONRESTORE)
+     {
+@@ -1555,7 +1679,7 @@
+     HPEN prev_pen;
+     HMENU sys_menu;
+     BOOL gradient = FALSE;
+-    UINT pen_color = active ? COLOR_ACTIVEBORDER : COLOR_INACTIVEBORDER;
++    UINT pen_color = !is_modern_look() ? COLOR_3DFACE : active ? COLOR_ACTIVEBORDER : COLOR_INACTIVEBORDER;
+     int len;
+ 
+     if ((ex_style & (WS_EX_STATICEDGE|WS_EX_CLIENTEDGE|WS_EX_DLGMODALFRAME)) == WS_EX_STATICEDGE)
+@@ -1776,9 +1900,15 @@
+ 
+     /* 1 px for a sunken outer edge, 2 px for a raised one, as DrawEdge drew them */
+     if (has_static_outer_frame( ex_style ))
+-        draw_flat_edge( hdc, &rect, active, 1 );
++    {
++        if (is_modern_look()) draw_flat_edge( hdc, &rect, active, 1 );
++        else draw_rect_edge( hdc, &rect, BDR_SUNKENOUTER, BF_RECT | BF_ADJUST, 1 );
++    }
+     else if (has_big_frame( style, ex_style ))
+-        draw_flat_edge( hdc, &rect, active, 2 );
++    {
++        if (is_modern_look()) draw_flat_edge( hdc, &rect, active, 2 );
++        else draw_rect_edge( hdc, &rect, EDGE_RAISED, BF_RECT | BF_ADJUST, 1 );
++    }
+ 
+     draw_nc_frame( hdc, &rect, active, style, ex_style );
+ 
+--- a/dlls/win32u/menu.c
++++ b/dlls/win32u/menu.c
+@@ -2022,7 +2022,7 @@
+ {
+     BOOL flat_menu = FALSE;
+ 
+-    if (menu && menu->hbrBack) return FALSE;
++    if (!is_modern_look() || (menu && menu->hbrBack)) return FALSE;
+     NtUserSystemParametersInfo( SPI_GETFLATMENU, 0, &flat_menu, 0 );
+     return flat_menu;
+ }
+--- a/dlls/win32u/ntuser_private.h
++++ b/dlls/win32u/ntuser_private.h
+@@ -140,6 +140,7 @@
+ };
+ 
+ extern struct user_thread_info *get_user_thread_info(void);
++extern BOOL is_modern_look(void);
+ 
+ struct hook_extra_info
+ {

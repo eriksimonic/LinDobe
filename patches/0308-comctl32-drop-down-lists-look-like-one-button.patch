@@ -1,0 +1,236 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] comctl32: draw a themed drop-down list as one button.
+
+Themed combo boxes were drawn as a field with a boxed arrow button, and a
+focused drop-down list had its text filled with the highlight colour. Windows
+draws a drop-down list with CP_READONLY and an arrow, and the whole control
+reacts to the pointer. The focus shows as the border of a focused field.
+Owner-drawn lists and combo boxes with an edit field are unchanged.
+---
+--- a/dlls/comctl32_v6/combo.c
++++ b/dlls/comctl32_v6/combo.c
+@@ -68,6 +68,8 @@ static UINT	CBitHeight, CBitWidth;
+ 
+ #define COMBO_YBORDERGAP         5
+ #define COMBO_XBORDERSIZE()      2
++/* a little more room before the text of a drop-down list */
++#define COMBO_LISTTEXTPADDING() (GetSystemMetrics(SM_CXEDGE))
+ #define COMBO_YBORDERSIZE()      2
+ #define COMBO_EDITBUTTONSPACE()  0
+ #define EDIT_CONTROL_PADDING()   1
+@@ -611,6 +613,21 @@ static HBRUSH COMBO_PrepareColors(
+     return hBkgBrush;
+ }
+ 
++/* A themed drop-down list is one button with an arrow, as on Windows. Owner-drawn ones keep the look of a field. */
++static BOOL is_button_like(const HEADCOMBO *lphc)
++{
++    return CB_GETTYPE(lphc) == CBS_DROPDOWNLIST && !CB_OWNERDRAWN(lphc) && GetWindowTheme(lphc->self);
++}
++
++/* the part that reacts to the pointer */
++static RECT get_hot_rect(const HEADCOMBO *lphc)
++{
++    RECT rect = lphc->buttonRect;
++
++    if (is_button_like(lphc)) GetClientRect(lphc->self, &rect);
++    return rect;
++}
++
+ /***********************************************************************
+  *           CBPaintText
+  *
+@@ -624,6 +641,14 @@ static void CBPaintText(HEADCOMBO *lphc, HDC hdc_paint)
+ 
+    TRACE("\n");
+ 
++   if (!hdc_paint && is_button_like(lphc))
++   {
++       /* the text has no background of its own */
++       if (!(lphc->wState & CBF_NOREDRAW))
++           RedrawWindow(lphc->self, NULL, 0, RDW_INVALIDATE | RDW_UPDATENOW);
++       return;
++   }
++
+    /* follow Windows combobox that sends a bunch of text
+     * inquiries to its listbox while processing WM_PAINT. */
+ 
+@@ -661,7 +686,7 @@ static void CBPaintText(HEADCOMBO *lphc, HDC hdc_paint)
+ 
+      hBkgBrush = COMBO_PrepareColors( lphc, hdc );
+      hPrevBrush = SelectObject( hdc, hBkgBrush );
+-     FillRect( hdc, &rectEdit, hBkgBrush );
++     if (!is_button_like(lphc)) FillRect( hdc, &rectEdit, hBkgBrush );
+ 
+      if( CB_OWNERDRAWN(lphc) )
+      {
+@@ -696,6 +721,13 @@ static void CBPaintText(HEADCOMBO *lphc, HDC hdc_paint)
+        SelectClipRgn( hdc, clipRegion );
+        if (clipRegion) DeleteObject( clipRegion );
+      }
++     else if (is_button_like(lphc))
++     {
++       SetTextColor( hdc, GetSysColor( CB_DISABLED(lphc) ? COLOR_GRAYTEXT : COLOR_BTNTEXT ));
++       SetBkMode( hdc, TRANSPARENT );
++       ExtTextOutW( hdc, rectEdit.left + 1 + COMBO_LISTTEXTPADDING(), rectEdit.top + 1, ETO_CLIPPED, &rectEdit,
++                    pText ? pText : L"", size, NULL );
++     }
+      else
+      {
+        if ( (lphc->wState & CBF_FOCUSED) &&
+@@ -753,11 +785,67 @@ static void CBPaintBorder(const HEADCOMBO *lphc, HDC hdc)
+   DrawEdge(hdc, &clientRect, EDGE_SUNKEN, BF_RECT);
+ }
+ 
++/* paint a drop-down list as one button with an arrow */
++static void paint_button_like(HTHEME theme, HEADCOMBO *lphc, HDC hdc)
++{
++    HPAINTBUFFER buffer;
++    HDC paint_dc = hdc;
++    RECT frame, inner;
++    int state;
++
++    GetClientRect(lphc->self, &frame);
++
++    if (!IsWindowEnabled(lphc->self))
++        state = CBXS_DISABLED;
++    else if (lphc->wState & (CBF_BUTTONDOWN | CBF_DROPPED))
++        state = CBXS_PRESSED;
++    else if (lphc->wState & CBF_HOT)
++        state = CBXS_HOT;
++    else
++        state = CBXS_NORMAL;
++
++    buffer = BeginBufferedPaint(hdc, &frame, BPBF_COMPATIBLEBITMAP, NULL, &paint_dc);
++    if (!buffer) paint_dc = hdc;
++    /* some parents don't draw their background when asked to: keep what is there around the round corners, or use the
++     * dialog colour where nothing was drawn yet */
++    else if (GetPixel(hdc, 0, 0)) BitBlt(paint_dc, 0, 0, frame.right, frame.bottom, hdc, 0, 0, SRCCOPY);
++    else FillRect(paint_dc, &frame, GetSysColorBrush(COLOR_BTNFACE));
++
++    if (IsThemeBackgroundPartiallyTransparent(theme, CP_READONLY, state))
++        DrawThemeParentBackground(lphc->self, paint_dc, &frame);
++    DrawThemeBackground(theme, paint_dc, CP_READONLY, state, &frame, NULL);
++    if (!IsRectEmpty(&lphc->buttonRect))
++        /* in its normal state this part is only the arrow */
++        DrawThemeBackground(theme, paint_dc, CP_DROPDOWNBUTTONRIGHT,
++                            state == CBXS_DISABLED ? CBXSR_DISABLED : CBXSR_NORMAL, &lphc->buttonRect, NULL);
++    CBPaintText(lphc, paint_dc);
++
++    if ((lphc->wState & CBF_FOCUSED) && !(lphc->wState & CBF_DROPPED))
++    {
++        int saved = SaveDC(paint_dc), width = MulDiv(2, GetDpiForWindow(lphc->self), 96);
++
++        /* only the outline of a focused field */
++        inner = frame;
++        InflateRect(&inner, -width, -width);
++        ExcludeClipRect(paint_dc, inner.left, inner.top, inner.right, inner.bottom);
++        DrawThemeBackground(theme, paint_dc, CP_BORDER, CBB_FOCUSED, &frame, NULL);
++        RestoreDC(paint_dc, saved);
++    }
++
++    if (buffer) EndBufferedPaint(buffer, TRUE);
++}
++
+ static LRESULT COMBO_ThemedPaint(HTHEME theme, HEADCOMBO *lphc, HDC hdc)
+ {
+     int button_state;
+     RECT frame;
+ 
++    if (is_button_like(lphc))
++    {
++        paint_button_like(theme, lphc, hdc);
++        return 0;
++    }
++
+     /* paint border */
+     if (CB_GETTYPE(lphc) != CBS_SIMPLE)
+         GetClientRect(lphc->self, &frame);
+@@ -1055,6 +1143,7 @@ static void CBRollUp( LPHEADCOMBO lphc, BOOL ok, BOOL bButton )
+ 		 rect = lphc->textRect;
+ 
+ 	       bButton = TRUE;
++	       if (is_button_like( lphc )) GetClientRect( lphc->self, &rect );
+ 	   }
+ 
+ 	   if( bButton && !(lphc->wState & CBF_NOREDRAW) )
+@@ -1087,7 +1176,9 @@ BOOL COMBO_FlipListbox( LPHEADCOMBO lphc, BOOL ok, BOOL bRedrawButton )
+  */
+ static void CBRepaintButton( LPHEADCOMBO lphc )
+    {
+-  InvalidateRect(lphc->self, &lphc->buttonRect, TRUE);
++  RECT rect = get_hot_rect( lphc );
++
++  InvalidateRect(lphc->self, &rect, TRUE);
+   UpdateWindow(lphc->self);
+ }
+ 
+@@ -1106,7 +1197,7 @@ static void COMBO_SetFocus( LPHEADCOMBO lphc )
+        /* lphc->wState |= CBF_FOCUSED;  */
+ 
+        if( !(lphc->wState & CBF_EDIT) )
+-	 InvalidateRect(lphc->self, &lphc->textRect, TRUE);
++	 InvalidateRect(lphc->self, is_button_like(lphc) ? NULL : &lphc->textRect, TRUE);
+ 
+        CB_NOTIFY( lphc, CBN_SETFOCUS );
+        lphc->wState |= CBF_FOCUSED;
+@@ -1132,7 +1223,7 @@ static void COMBO_KillFocus( LPHEADCOMBO lphc )
+ 
+            /* redraw text */
+ 	   if( !(lphc->wState & CBF_EDIT) )
+-	     InvalidateRect(lphc->self, &lphc->textRect, TRUE);
++	     InvalidateRect(lphc->self, is_button_like(lphc) ? NULL : &lphc->textRect, TRUE);
+ 
+            CB_NOTIFY( lphc, CBN_KILLFOCUS );
+        }
+@@ -1513,7 +1604,7 @@ static LRESULT COMBO_SelectString( LPHEADCOMBO lphc, INT start, LPARAM pText)
+        CBUpdateEdit( lphc, index );
+      else
+      {
+-       InvalidateRect(lphc->self, &lphc->textRect, TRUE);
++       InvalidateRect(lphc->self, is_button_like(lphc) ? NULL : &lphc->textRect, TRUE);
+      }
+    }
+    return (LRESULT)index;
+@@ -1691,8 +1782,10 @@ static void COMBO_MouseMove( LPHEADCOMBO lphc, WPARAM wParam, LPARAM lParam )
+ 
+ static LRESULT COMBO_MouseLeave(LPHEADCOMBO lphc)
+ {
++    RECT rect = get_hot_rect(lphc);
++
+     lphc->wState &= ~CBF_HOT;
+-    RedrawWindow(lphc->self, &lphc->buttonRect, 0, RDW_INVALIDATE | RDW_UPDATENOW);
++    RedrawWindow(lphc->self, &rect, 0, RDW_INVALIDATE | RDW_UPDATENOW);
+     return 0;
+ }
+ 
+@@ -1939,17 +2032,18 @@ static LRESULT CALLBACK COMBO_WindowProc( HWND hwnd, UINT message, WPARAM wParam
+         if (!IsRectEmpty(&lphc->buttonRect))
+         {
+             TRACKMOUSEEVENT event;
++            RECT hot_rect = get_hot_rect(lphc);
+             POINT pt;
+ 
+             pt.x = (short)LOWORD(lParam);
+             pt.y = (short)HIWORD(lParam);
+ 
+-            if (PtInRect(&lphc->buttonRect, pt))
++            if (PtInRect(&hot_rect, pt))
+             {
+                 if (!(lphc->wState & CBF_HOT))
+                 {
+                     lphc->wState |= CBF_HOT;
+-                    RedrawWindow(hwnd, &lphc->buttonRect, 0, RDW_INVALIDATE | RDW_UPDATENOW);
++                    RedrawWindow(hwnd, &hot_rect, 0, RDW_INVALIDATE | RDW_UPDATENOW);
+ 
+                     event.cbSize = sizeof(TRACKMOUSEEVENT);
+                     event.dwFlags = TME_QUERY;
+@@ -1964,7 +2058,7 @@ static LRESULT CALLBACK COMBO_WindowProc( HWND hwnd, UINT message, WPARAM wParam
+             else if (lphc->wState & CBF_HOT)
+             {
+                 lphc->wState &= ~CBF_HOT;
+-                RedrawWindow(hwnd, &lphc->buttonRect, 0, RDW_INVALIDATE | RDW_UPDATENOW);
++                RedrawWindow(hwnd, &hot_rect, 0, RDW_INVALIDATE | RDW_UPDATENOW);
+             }
+         }
+ 
