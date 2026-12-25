@@ -576,3 +576,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0295 (local): winewayland: bound wayland_buffer_queue_get_free_buffer() wait to 50 ms instead of blocking
   forever in wl_display_dispatch_queue() (fixes permanent UI deadlock on COSMIC when drag-resizing holds
   all 3 SHM buffers while waiting for the main thread to process xdg_toplevel.configure).
+- 0296 (2026-12-25): new; kernelbase version info maps the file as data instead of as an image, which relocated all of
+  Photoshop.exe 144 times per star rating in Lightroom Classic (7 s, now 35 ms).
+- 0297 (2026-12-25): new; winewayland stacks owned popups in their Win32 z-order (Lightroom's Create New Mask menu
+  opened behind the Masks panel).
+- 0298 (2026-12-25): new, needs 0295; winewayland repeats a flush that was skipped for want of a buffer, on the next
+  frame callback instead of the next message.
+- 0299 (2026-12-25): new; winewayland no longer puts a transparent dummy buffer over the contents of a window that is
+  larger than the screen.
