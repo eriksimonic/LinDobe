@@ -160,7 +160,7 @@ PY
   ""|-h|--help)
     sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     printf 'Apps: %s\n' "$(cut -d'|' -f1 "$ADOBE_APP_CATALOG" | paste -sd '|')"
-    echo 'Buy me a coffee! https://ferrarivoz.com/coffee/'
+    echo 'Buy the dogs a treat! https://ferrarivoz.com/treat/'
     exit 0 ;;
   *)
     exe=

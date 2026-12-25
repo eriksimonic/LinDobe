@@ -12,7 +12,7 @@ COLOURS = dict(
     K='#1e1917', N='#4d413d', A='#d8a63f', H='#ffffff', Q='#e58c95',                              # eyes, nose, tongue
     C='#3c3c44', c='#9a9ca6', V='#8a55b5', v='#6a3f8f',                                           # collar and its heart tag
     G='#ffc83d', g='#d99a1c', P='#ff6f9f', B='#a02c63', S='#c9d2dc', b='#dcb685', f='#a87c49', w='#7cc4ff', z='#8f9baa')
-SIZE = 32
+SIZE, SCALE = 32, 4
 
 
 def _mirror(text):
@@ -52,7 +52,7 @@ BODY = _mirror('''
 ......TTTTTTTTT.''')
 TAG = 'VV..VV VVVVVV .VVVV. ..vv..'.split()
 TAILS = ['...mm ..mmm ..mm. .mmm. mmm.. mm...'.split(), '..... ..... ..mmm .mmmm mmm.. mm...'.split(),
-         '.mm.. .mm.. .mm.. .mm.. mmm.. mm...'.split(), []]
+         '.mm.. .mm.. .mm.. .mm.. mmm.. mm...'.split()]
 EYES = dict(open=(['HK', 'KK', 'KK', 'AA'], 10, 20), shut=(['...', 'KKK', '...'], 9, 20), glad=(['.K.', 'K.K', '...'], 9, 20),
             left=(['KK', 'HK', 'KK', 'AA'], 9, 19), right=(['KK', 'KH', 'KK', 'AA'], 11, 21))
 HELMET = ('......GGGGGGGG...... ....GGGGGggGGGGG.... ...GGGGGGggGGGGGG... ..GGGGGGGggGGGGGGG.. ..GGGGGGGggGGGGGGG.. '
@@ -65,8 +65,7 @@ FLAP = 'ff.... bbff.. .bbbff ...bbb'.split()
 PAWS = 'TTTT TTTT tTtT'.split()
 KEY = '.KKKK.......... KGGGGKKKKKKKKKK KGKKGGGGGGGGGGK KggggKKKKgKgKK. .KKKK...KKKKK..'.split()
 BRUSH = '.PP................... PPPSSBBBBBBBBBBBBBBBBB .PPSSBBBBBBBBBBBBBBBB.'.split()
-MUG = 'BBBBBB.. BBBBBBBB BPBPBB.B BPPPBB.B BBPBBBBB BBBBBB.. .BBBB...'.split()
-STEAM = 'z..z.. .z..z. z..z..'.split()
+BONE = '.dd..........dd. dEEddddddddddEEd dEEEEEEEEEEEEEEd .dEEEEEEEEEEEEd. dEEEEEEEEEEEEEEd dEEddddddddddEEd .dd..........dd.'.split()
 HEART = '.P.P. PPPPP .PPP. ..P..'.split()
 DROP = '.w ww ww'.split()
 ZED = 'zzzz ..z. .z.. zzzz'.split()
@@ -100,16 +99,12 @@ def _box(head, eyes='open', tail=0):
                 front=((BOX, 2, 20), (PAWS, 8, 19), (PAWS, 20, 19)))
 
 
-def _coffee(eyes, steam, head=0):
-    return pose(eyes, 3, head, front=((MUG, 24, 25), (['TT', 'TT'], 23, 27), ([r[::steam] for r in STEAM], 24, 21)))
-
-
 def _work(hammer, eyes='open', head=0, tail=0):
     hit = ((HAMMER_DOWN, 25, 26), (SPARK, 28, 21)) if hammer else ((HAMMER_UP, 26, 14),)
     return pose(eyes=eyes, head=head + 1, tail=2, front=((HELMET, 6, 1 + head),) + hit)
 
 
-_brush, _key = ((BRUSH, 4, 18),), ((KEY, 12, 18),)
+_brush, _key, _bone = ((BRUSH, 4, 18),), ((KEY, 12, 18),), ((BONE, 8, 25),)
 MOODS = {
     'idle': [(pose(), 1400), (pose(tail=1), 170), (pose(), 170), (pose(tail=1), 170), (pose(), 900), (pose('shut'), 130),
              (pose(), 1700), (pose('left'), 700), (pose(), 600), (pose('shut'), 130)],
@@ -121,7 +116,7 @@ MOODS = {
             (_box(2), 500), (_box(3), 90), (_box(5, 'shut'), 400)],
     'key': [(pose(front=_key), 1200), (pose('left', front=_key), 600), (pose('shut', front=_key), 130), (pose(front=_key, tail=1), 170),
             (pose(front=_key), 170), (pose(front=_key, tail=1), 170)],
-    'coffee': [(_coffee('right', 1), 420), (_coffee('right', -1), 420), (_coffee('glad', 1, 1), 420), (_coffee('glad', -1, 1), 420)],
+    'treat': [(pose('glad', 0, 1, tongue=True, front=_bone), 150), (pose('glad', 1, tongue=True, front=_bone), 150)],
     'happy': [(pose('glad', 1, tongue=True, front=((HEART, 26, 6),)), 170),
               (pose('glad', up=2, ears=-1, tongue=True, front=((HEART, 26, 3),)), 150),
               (pose('glad', 1, up=3, ears=-1, tongue=True, front=((HEART, 27, 1),)), 170),
@@ -135,10 +130,17 @@ MOODS = {
 }
 
 
+def _grid(widget, y):
+    """-> screen pixels for one drawn pixel, the screen's scale, and how far (0, y) in the widget is off the screen's pixels"""
+    native = widget.get_native(); scale = native.get_surface().get_scale(); left, top = native.get_surface_transform()
+    at = widget.compute_point(native, Graphene.Point().init(0, y))[1]
+    return max(1, round(SCALE * scale)), scale, *((round(v * scale) - v * scale) / scale for v in (at.x + left, at.y + top))
+
+
 class Pup(Gtk.Widget):
     """The pup on screen, four times its size. It only moves while it can be seen and while animations are on in the
     desktop's settings, sleeps when nothing happened for three minutes, and is happy about a click."""
-    SCALE, NAP = 4, 180
+    NAP = 180
 
     def __init__(self, mood='idle', **kw):
         super().__init__(accessible_role=Gtk.AccessibleRole.PRESENTATION, valign=Gtk.Align.END, **kw)
@@ -179,17 +181,38 @@ class Pup(Gtk.Widget):
         self.play(); return False
 
     def do_measure(self, *_):
-        return SIZE * self.SCALE, SIZE * self.SCALE, -1, -1
+        return SIZE * SCALE, SIZE * SCALE, -1, -1
 
     def do_snapshot(self, snapshot):
         # Drawn in the screen's own pixels and on their grid, so it is sharp at 125% and 150% too: GTK draws a scaled
         # texture at 100% first and then stretches that.
-        native = self.get_native(); scale = native.get_surface().get_scale(); k = max(1, round(self.SCALE * scale))
-        left, top = native.get_surface_transform(); n = SIZE * self.SCALE
-        paws = self.compute_point(native, Graphene.Point().init(0, n))[1]
-        x, y = ((round(v * scale) - v * scale) / scale for v in (paws.x + left, paws.y + top))
+        n = SIZE * SCALE; k, scale, x, y = _grid(self, n)
         rows = (b''.join((bytes.fromhex(COLOURS[c][1:]) + b'\xff' if c != '.' else bytes(4)) * k for c in row) * k
                 for row in MOODS[self.mood][self.step][0])
         picture = Gdk.MemoryTexture.new(SIZE * k, SIZE * k, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(b''.join(rows)), SIZE * k * 4)
         size = SIZE * k / scale
         snapshot.append_texture(picture, Graphene.Rect().init(x + (n - size) / 2 // (1 / scale) / scale, y + n - size, size, size))
+
+
+class Balloon(Gtk.Button):
+    """What the pup says: a button in the shape of a speech balloon that points at the pup on its right, which gets a treat
+    while the pointer is on it."""
+    CSS = 'button.balloon { background: none; box-shadow: none; padding: 0; min-height: 0; color: #1e1917; }'
+
+    def __init__(self, text, pup, action):
+        super().__init__(label=text, valign=Gtk.Align.CENTER, margin_bottom=12); self.set_css_classes(['balloon', 'caption-heading'])
+        for side, n in (('top', 10), ('bottom', 10), ('start', 12), ('end', 20)): self.get_child().set_property(f'margin-{side}', n)
+        self.set_cursor_from_name('pointer'); self.connect('clicked', lambda *_: action())
+        css = Gtk.CssProvider(); css.load_from_string(self.CSS)
+        Gtk.StyleContext.add_provider_for_display(self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.over = Gtk.EventControllerMotion(); self.over.connect('enter', lambda *_: (pup.feel('treat', 99), self.queue_draw()))
+        self.over.connect('leave', lambda *_: (pup.feel(pup.usual), self.queue_draw())); self.add_controller(self.over)
+
+    def do_snapshot(self, snapshot):
+        k, scale, x, y = _grid(self, 0); u = k / scale; w, h = round(self.get_width() / u) - 2, round(self.get_height() / u)
+        edge, fill = '#57402f', '#ffe9b8' if self.over.contains_pointer() else '#ffffff'; m = h // 2
+        for colour, a, b, c, d in ((edge, 1, 0, w - 2, h), (edge, 0, 1, w, h - 2), (edge, w, m - 1, 1, 3), (edge, w + 1, m, 1, 1),
+                                   (fill, 1, 1, w - 2, h - 2), (fill, w - 1, m - 1, 1, 3), (fill, w, m, 1, 1)):
+            rgba = Gdk.RGBA(); rgba.parse(colour)
+            snapshot.append_color(rgba, Graphene.Rect().init(x + a * u, y + b * u, c * u, d * u))
+        Gtk.Button.do_snapshot(self, snapshot)

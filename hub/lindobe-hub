@@ -10,7 +10,7 @@ import ctypes, glob, json, os, platform, re, shutil, subprocess, sys, threading,
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
-from pup import Pup
+from pup import Balloon, Pup
 
 SRC = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 AW = os.path.join(SRC, 'bin', 'lindobe')
@@ -23,7 +23,7 @@ STAMP = os.path.join(HOME, 'setup-version')
 REPO = os.environ.get('LINDOBE_REPO', 'le-birnes/LinDobe')
 CC_URL = ('https://prod-rel-ffc-ccm.oobesaas.adobe.com/adobe-ffc-external/core/v1/wam/download'
           '?sapCode=KCCC&productName=Creative%20Cloud&os=win')
-COFFEE = 'https://ferrarivoz.com/coffee/'
+TREAT = 'https://ferrarivoz.com/treat/'
 NEED_GB = 25
 with open(os.path.join(SRC, 'config', 'apps.txt'), encoding='utf-8') as catalog:
     APPS = {cmd: (name.removeprefix('Adobe '), folder, exe)
@@ -311,10 +311,7 @@ class Hub(Adw.ApplicationWindow):
             more.add(r)
         if apps:
             self.page('apps', 'brush', 'Your apps', None, grp, more)
-            tip = Gtk.Label(label=f'<a href="{COFFEE}">Buy me a coffee!</a>', use_markup=True, halign=Gtk.Align.START)
-            tip.add_css_class('caption')
-            over = Gtk.EventControllerMotion(); over.connect('enter', lambda *_: self.pup.feel('coffee', 99))
-            over.connect('leave', lambda *_: self.pup.feel(self.pup.usual)); tip.add_controller(over); self.words.append(tip)
+            self.words.get_parent().insert_child_after(Balloon('Buy me a treat!', self.pup, self.treat), self.words)
         else: self.page('apps', 'idle', 'LinDobe', 'No Adobe app is installed yet: open Creative Cloud and install one '
                         'from its Apps page.', more)
         if not getattr(self, 'watch', None):                         # apps installed in Creative Cloud show up here
@@ -400,6 +397,9 @@ class Hub(Adw.ApplicationWindow):
     def launch(self, cmd):
         subprocess.Popen([AW, cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         self.toast(f'Opening {APPS[cmd][0]}…'); self.pup.feel('happy', 3)
+
+    def treat(self):
+        Gtk.UriLauncher(uri=TREAT).launch(self, None, None)
 
     def menu(self):
         self.run([AW, 'launchers'], lambda s: None,

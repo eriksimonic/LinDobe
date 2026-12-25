@@ -72,7 +72,9 @@ class Hub(unittest.TestCase):
                                                                'Adobe Photoshop 2027/Photoshop.exe'))
         self.installed(cc); self.until(self.open(), 'apps', 'idle')
         self.installed(cc, ps); w = self.open(); self.until(w, 'apps', 'brush')
-        self.assertIn('<a href="https://', w.words.get_last_child().get_label())
+        balloon = w.words.get_next_sibling(); balloon.over.emit('enter', 1.0, 1.0); self.assertEqual(w.pup.mood, 'treat')
+        balloon.over.emit('leave'); self.assertEqual(w.pup.mood, 'brush'); opened = []
+        w.treat = lambda: opened.append(1); w.apps_page(); w.words.get_next_sibling().emit('clicked'); self.assertEqual(opened, [1])
         w.launch('photoshop'); self.assertEqual(w.pup.mood, 'happy'); self.until(w, 'apps', 'brush')
         w.signin_page(); self.until(w, 'signin', 'key')
         w.update_info = dict(latest='9', current='8'); w.update(); self.until(w, 'update', 'worried')

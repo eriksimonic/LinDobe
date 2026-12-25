@@ -116,7 +116,8 @@ built this for my own laptop, with a lot of help from Claude, an AI coding assis
 people want to leave Windows or macOS but keep working with Adobe. Your reports, fixes and criticism are what will
 make it work for everyone else.
 
-LinDobe is free and stays free. If it helps you, you can [buy me a coffee!](https://ferrarivoz.com/coffee/)
+If you like this project and are feeling generous, help me buy some
+[treats for my dogs](https://ferrarivoz.com/treat/) (and some tokens!).
 
 ## Help and feedback
 
