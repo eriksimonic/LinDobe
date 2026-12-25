@@ -227,6 +227,17 @@ fix_flatpak_fonts() {
   if [ "$n" -gt 0 ]; then echo "Fonts: fixed $n registry value(s) that pointed into the Flatpak"; fi
 }
 fix_flatpak_fonts
+# Dark dialogs (config/dark-colors.reg, patches 0310 and 0312) for a prefix from before them. Done once, so colours set
+# later stay; to keep light dialogs, create the file .lindobe-dark in the prefix. Not while Lightroom runs, which would
+# end up half dark.
+apply_dark_colors() {
+  [ -f "$WINEPREFIX/user.reg" ] && [ ! -e "$WINEPREFIX/.lindobe-dark" ] || return 0
+  pgrep -u "$(id -u)" -f 'Lightroom\.exe' >/dev/null && return 0
+  wine regedit /S "$LINDOBE_SRC/config/dark-colors.reg" </dev/null >/dev/null 2>&1 || return 0
+  touch "$WINEPREFIX/.lindobe-dark"
+  echo "Dialogs: switched to dark colours"
+}
+apply_dark_colors
 # The apps' UI scale follows the desktop's: changed in the system settings, it applies at the next start. Only
 # when Wine is not running, since all its programs must share one scale; not after "lindobe setup --dpi N".
 follow_desktop_dpi() {

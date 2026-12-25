@@ -608,3 +608,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   then xdg-open), Wine's explorer window as before without one or with NativeFileManager = "n". tests/misc/hostdlg.c.
 - 0309 (2026-12-25): new; the portal file dialogs of 0060a/b are on by default ("auto"), keep the program responsive,
   show real paths, turn places in linked profile folders into C:\users\... paths and add the default extension.
+- 0310 (2026-12-25): new; uxtheme turns the lightness of the theme's images and colours around in a dark palette
+  (config/dark-colors.reg), and themed tabs use the system text colour. Light palettes look as before.
+- 0311 (2026-12-25): new; a double-buffered list view always fills its background (black area in Lightroom's Export).
+- 0312 (2026-12-25): new; colours that Lightroom computes or fixes for light dialogs follow a dark palette (gdi32,
+  gdiplus). Only in lightroom.exe, and only with the bluish dialog colour of config/dark-colors.reg.

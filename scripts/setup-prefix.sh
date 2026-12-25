@@ -200,22 +200,11 @@ for _metric in MenuFont MessageFont CaptionFont SmCaptionFont StatusFont IconFon
   wine reg add 'HKCU\Control Panel\Desktop\WindowMetrics' /v "$_metric" /t REG_BINARY /d "$_segoe_lf" /f >/dev/null
 done
 unset _segoe_lf _metric
-# Dark title bar, menu and border colours (patch 0286 draws the flat frame in the border colours).
-while read -r name rgb; do
-  wine reg add 'HKCU\Control Panel\Colors' /v "$name" /d "$rgb" /f >/dev/null
-done <<'COLORS'
-ActiveTitle 45 45 45
-GradientActiveTitle 45 45 45
-TitleText 225 225 225
-MenuText 225 225 225
-InactiveTitle 32 32 32
-GradientInactiveTitle 32 32 32
-InactiveTitleText 130 130 130
-Menu 45 45 45
-MenuBar 45 45 45
-ActiveBorder 45 45 45
-InactiveBorder 32 32 32
-COLORS
+# Dark colours for title bars, menus, dialogs and controls (config/dark-colors.reg). The theme images follow them (patch
+# 0310), and so does what Lightroom computes itself (patch 0312). Dialog colours have 2 more blue than red and green on
+# purpose: 0312 tells Lightroom's dialogs from its main window by that.
+wine regedit /S "$LINDOBE_SRC/config/dark-colors.reg"
+touch "$WINEPREFIX/.lindobe-dark"
 wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null
 # HiDPI: Wine draws at 96 DPI unless told otherwise, so on a 2x or 1.5x desktop Adobe's UI is tiny.
 # A scale chosen with --dpi N stays; otherwise each app start follows the desktop's (bin/lindobe, .lindobe-dpi).

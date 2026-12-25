@@ -1,0 +1,235 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] gdi32, gdiplus: Lightroom's own dialog colours in a dark palette.
+
+Lightroom uses the system colours for its dialogs, but computes or fixes some
+colours for light ones: the sections of the Export dialog are the dialog colour
+with 50% white, links are plain blue, scroll bars are 240 grey, and arrows and
+check boxes are pictures for a light background. Adapt these, only in
+lightroom.exe and only if the dialog colour is dark and has 1 or 2 more blue
+than red and green. The main window uses neutral greys, so it is not affected.
+---
+--- a/dlls/gdi32/dc.c
++++ b/dlls/gdi32/dc.c
+@@ -21,6 +21,8 @@
+  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+  */
+ 
++#include <stdlib.h>
++
+ #include "gdi_private.h"
+ #include "ntuser.h"
+ #include "ddrawgdi.h"
+@@ -825,6 +827,7 @@
+     DC_ATTR *dc_attr;
+     COLORREF ret;
+ 
++    color = get_dark_dialog_color( color );
+     if (is_meta_dc( hdc )) return METADC_SetBkColor( hdc, color );
+     if (!(dc_attr = get_dc_attr( hdc ))) return CLR_INVALID;
+     if (dc_attr->emf && !EMFDC_SetBkColor( dc_attr, color )) return CLR_INVALID;
+@@ -892,6 +895,7 @@
+     DC_ATTR *dc_attr;
+     COLORREF ret;
+ 
++    color = get_dark_dialog_text( color );
+     if (is_meta_dc( hdc )) return METADC_SetTextColor( hdc, color );
+     if (!(dc_attr = get_dc_attr( hdc ))) return CLR_INVALID;
+     if (dc_attr->emf && !EMFDC_SetTextColor( dc_attr, color )) return CLR_INVALID;
+@@ -2031,6 +2035,109 @@
+                                 width_src, height_src, color );
+ }
+ 
++/* Lightroom's dialogs in a dark palette. Lightroom takes the system colours for its dialogs but computes some of its
++ * own from them for a light dialog: the sections of the Export dialog are the dialog colour with 50% white, links are
++ * plain blue, and arrows and check boxes are grey pictures for a light background. The palette has slightly more blue
++ * than red and green, which tells dialogs from the main window, where the greys are neutral. */
++static BOOL is_dialog_shade( COLORREF color )
++{
++    int r = GetRValue( color ), b = GetBValue( color );
++    return r < 128 && GetGValue( color ) == r && (b == r + 1 || b == r + 2);
++}
++
++static BOOL is_dark_lightroom(void)
++{
++    static int is_lightroom = -1;
++
++    if (is_lightroom == -1)
++    {
++        WCHAR path[MAX_PATH], *name;
++        DWORD len = GetModuleFileNameW( 0, path, ARRAY_SIZE(path) );
++
++        name = len && len < ARRAY_SIZE(path) ? wcsrchr( path, '\\' ) : NULL;
++        is_lightroom = name && !wcsicmp( name + 1, L"lightroom.exe" );
++    }
++    return is_lightroom && is_dialog_shade( GetSysColor( COLOR_BTNFACE ));
++}
++
++COLORREF get_dark_dialog_color( COLORREF color )
++{
++    COLORREF face;
++    int r;
++
++    /* cheap test first, this is called for every brush */
++    if ((color >> 24) || GetRValue( color ) != GetGValue( color ) || GetBValue( color ) < GetRValue( color ) ||
++        GetBValue( color ) > GetRValue( color ) + 1 || GetRValue( color ) < 128 || !is_dark_lightroom()) return color;
++    face = GetSysColor( COLOR_BTNFACE );
++    r = (GetRValue( face ) + 255) / 2;
++    if (abs( GetRValue( color ) - r ) > 1 || GetBValue( color ) != GetRValue( color ) + 1) return color;
++    return RGB( GetRValue( face ) + 9, GetGValue( face ) + 9, GetBValue( face ) + 9 );
++}
++
++COLORREF get_dark_dialog_text( COLORREF color )
++{
++    if (color != RGB( 0, 0, 255 ) || !is_dark_lightroom()) return color;
++    return GetSysColor( COLOR_HOTLIGHT );
++}
++
++/* Copy a small grey picture with its lightness turned around, 0 if it is something else. */
++static HDC get_dark_picture( HDC hdc_dst, int x_dst, int y_dst, HDC hdc_src, int x_src, int y_src, int width, int height )
++{
++    BITMAPINFO info = {{ sizeof(info.bmiHeader) }};
++    int i, white, black, level, back = -1;
++    COLORREF color;
++    HBITMAP bitmap;
++    DIBSECTION dib;
++    BYTE *p, *bits;
++    HDC hdc;
++
++    if (width <= 0 || height <= 0 || width > 32 || height > 32 || !is_dark_lightroom()) return 0;
++    color = NtGdiGetPixel( hdc_dst, x_dst, y_dst );
++    if (!is_dialog_shade( color )) return 0;
++    if (GetObjectW( GetCurrentObject( hdc_src, OBJ_BITMAP ), sizeof(dib), &dib ) != sizeof(dib)) return 0;
++    /* only whole pictures, uxtheme draws its images in parts and has taken care of them */
++    if (dib.dsBm.bmBitsPixel != 32 || dib.dsBm.bmWidth != width || dib.dsBm.bmHeight != height) return 0;
++
++    info.bmiHeader.biWidth = width;
++    info.bmiHeader.biHeight = height;
++    info.bmiHeader.biPlanes = 1;
++    info.bmiHeader.biBitCount = 32;
++    if (!(hdc = NtGdiCreateCompatibleDC( hdc_dst ))) return 0;
++    if (!(bitmap = CreateDIBSection( hdc, &info, DIB_RGB_COLORS, (void **)&bits, 0, 0 )))
++    {
++        DeleteDC( hdc );
++        return 0;
++    }
++    SelectObject( hdc, bitmap );
++    DeleteObject( bitmap ); /* goes away with the dc */
++    BitBlt( hdc, 0, 0, width, height, hdc_src, x_src, y_src, SRCCOPY );
++    NtGdiFlush();
++
++    for (i = 0, p = bits; i < width * height; i++, p += 4)
++    {
++        if (abs( p[0] - p[1] ) <= 3 && abs( p[1] - p[2] ) <= 3) continue;
++        DeleteDC( hdc );
++        return 0;
++    }
++
++    /* an opaque picture may contain the background it is drawn on */
++    if (bits[3] == 255 && abs( bits[1] - GetGValue( color )) <= 3) back = bits[1];
++    white = GetRValue( GetSysColor( COLOR_BTNFACE )) + 14;
++    black = GetRValue( GetSysColor( COLOR_BTNTEXT ));
++    for (i = 0, p = bits; i < width * height; i++, p += 4)
++    {
++        level = min( p[1], p[3] ); /* premultiplied */
++        if (back > 0)
++        {
++            if (level >= back) continue;
++            level = back + (back - level) * (black - back) / back; /* as dark as before, but light */
++        }
++        else level = (p[3] * black - level * (black - white)) / 255;
++        p[0] = p[1] = p[2] = level;
++    }
++    return hdc;
++}
++
+ /******************************************************************************
+  *           GdiAlphaBlend   (GDI32.@)
+  */
+@@ -2039,8 +2146,17 @@
+                            BLENDFUNCTION blend_function)
+ {
+     DC_ATTR *dc_attr;
++    HDC hdc_dark;
+ 
+     if (!(dc_attr = get_dc_attr( hdc_dst ))) return FALSE;
++    if (blend_function.AlphaFormat == AC_SRC_ALPHA && width_dst == width_src && height_dst == height_src &&
++        (hdc_dark = get_dark_picture( hdc_dst, x_dst, y_dst, hdc_src, x_src, y_src, width_src, height_src )))
++    {
++        BOOL ret = NtGdiAlphaBlend( hdc_dst, x_dst, y_dst, width_dst, height_dst, hdc_dark, 0, 0, width_src, height_src,
++                                    *(DWORD *)&blend_function, 0 );
++        DeleteDC( hdc_dark );
++        return ret;
++    }
+     if (dc_attr->print) print_call_start_page( dc_attr );
+     if (dc_attr->emf && !EMFDC_AlphaBlend( dc_attr, x_dst, y_dst, width_dst, height_dst,
+                                            hdc_src, x_src, y_src, width_src,
+--- a/dlls/gdi32/gdi_private.h
++++ b/dlls/gdi32/gdi_private.h
+@@ -298,4 +298,7 @@
+ 
+ extern HMODULE gdi32_module;
+ 
++extern COLORREF get_dark_dialog_color( COLORREF color );
++extern COLORREF get_dark_dialog_text( COLORREF color );
++
+ #endif /* __WINE_GDI_PRIVATE_H */
+--- a/dlls/gdi32/objects.c
++++ b/dlls/gdi32/objects.c
+@@ -540,7 +540,7 @@
+  */
+ HBRUSH WINAPI CreateSolidBrush( COLORREF color )
+ {
+-    return NtGdiCreateSolidBrush( color, NULL );
++    return NtGdiCreateSolidBrush( get_dark_dialog_color( color ), NULL );
+ }
+ 
+ /***********************************************************************
+--- a/dlls/gdiplus/graphics.c
++++ b/dlls/gdiplus/graphics.c
+@@ -5190,14 +5190,46 @@
+     return GdipFillRectangles(graphics, brush, &rect, 1);
+ }
+ 
++/* Lightroom paints the scroll bars of its dialogs in a fixed light grey. The dark palette for its dialogs has slightly
++ * more blue than red and green, see gdi32. */
++static BOOL is_light_scroll_bar(const GpBrush *brush, INT width, INT height)
++{
++    static int is_lightroom = -1;
++    COLORREF face;
++
++    if (!brush || brush->bt != BrushTypeSolidColor || ((const GpSolidFill *)brush)->color != 0xfff0f0f0) return FALSE;
++    if (min(width, height) > 24 || max(width, height) < 4 * min(width, height)) return FALSE;
++
++    if (is_lightroom == -1)
++    {
++        WCHAR path[MAX_PATH], *name;
++        DWORD len = GetModuleFileNameW(0, path, ARRAY_SIZE(path));
++
++        name = len && len < ARRAY_SIZE(path) ? wcsrchr(path, '\\') : NULL;
++        is_lightroom = name && !wcsicmp(name + 1, L"lightroom.exe");
++    }
++    face = GetSysColor(COLOR_BTNFACE);
++    return is_lightroom && GetRValue(face) < 128 && GetRValue(face) == GetGValue(face) &&
++           GetBValue(face) > GetRValue(face) && GetBValue(face) <= GetRValue(face) + 2;
++}
++
+ GpStatus WINGDIPAPI GdipFillRectangleI(GpGraphics *graphics, GpBrush *brush,
+     INT x, INT y, INT width, INT height)
+ {
++    GpSolidFill dark;
+     GpRectF rect;
+ 
+     TRACE("(%p, %p, %d, %d, %d, %d)\n", graphics, brush, x, y, width, height);
+ 
+     set_rect(&rect, x, y, width, height);
++    if (is_light_scroll_bar(brush, width, height))
++    {
++        COLORREF color = GetSysColor(COLOR_SCROLLBAR);
++
++        dark = *(GpSolidFill *)brush;
++        dark.color = 0xff000000 | (GetRValue(color) << 16) | (GetGValue(color) << 8) | GetBValue(color);
++        brush = &dark.brush;
++    }
+     return GdipFillRectangles(graphics, brush, &rect, 1);
+ }
+ 
