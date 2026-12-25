@@ -583,3 +583,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   for it otherwise. tests/dxcore/dxdev.c with VK_ADD_DRIVER_FILES: adapter 0 was llvmpipe, D3D12CreateDevice 0x887a0002.
 - 0298 (2026-12-25): new; ntdll sets the values of AppDefaults\<exe>\Environment for that program, whether the launcher or
   another program starts it. tests/misc/envshow.c.
+- 0299 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it: st_dev instead of st_rdev (0
+  for every directory), and the mounted device from mountinfo for btrfs subvolumes. `wine wmic diskdrive get
+  index,serialnumber`: C: had the serial of the disk listed last, so DxO PureRAW 6 lost its activation.

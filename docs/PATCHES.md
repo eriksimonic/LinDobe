@@ -255,6 +255,7 @@ to WineHQ; help with that is very welcome.
 | 0296 | dxcore | Answers the memory budget query and accepts memory reservations. Windows ML (DxO PureRAW 6) took "not implemented" as a broken GPU and used the CPU (#212) |
 | 0297 | dxcore | Leaves Mesa's software renderer out of the GPU list when there is a real GPU; Windows ML picked it and fell back to the CPU (#212) |
 | 0298 | ntdll | Environment variables for a single program: `HKCU\Software\Wine\AppDefaults\<exe>\Environment` (#212) |
+| 0299 | mountmgr | Gives a drive the serial number of the disk that holds it. `C:` had the serial of the disk listed last, which changed when a disk was mounted, so DxO PureRAW 6 saw a new computer and lost its activation (#212) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
