@@ -155,6 +155,12 @@ fi
 # zero at launch on that build, so Photoshop alone reports Windows 10.
 wine winecfg /v win11 >/dev/null 2>&1
 wine reg add 'HKCU\Software\Wine\AppDefaults\Photoshop.exe' /v Version /d win10 /f >/dev/null
+# DxO PureRAW 6 (Qt 6), also when Lightroom's plug-in starts it, gets variables of its own (patch 0298). Qt Quick's D3D11
+# swapchain fails under DXVK (white window), so Qt draws with OpenGL. Qt WebEngine with OpenGL then needs
+# WGL_NV_DX_interop, which Wine lacks (crash), so WebEngine renders on the CPU.
+wine reg add 'HKCU\Software\Wine\AppDefaults\PureRAWv6.exe\Environment' /v QSG_RHI_BACKEND /d opengl /f >/dev/null
+wine reg add 'HKCU\Software\Wine\AppDefaults\PureRAWv6.exe\Environment' /v QTWEBENGINE_CHROMIUM_FLAGS \
+  /d '--disable-gpu --disable-gpu-compositing' /f >/dev/null
 # Acrobat's Protected Mode runs it in an AppContainer sandbox Wine does not have ("AppContainer Incompatibility"
 # at start); Acrobat's own Preferences > Security (Enhanced) setting, off
 for v in bProtectedMode bEnableProtectedModeAppContainer; do
