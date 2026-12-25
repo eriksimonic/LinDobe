@@ -1,0 +1,44 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] gdiplus: Use floor/ceil in get_bitmap_sample_size for NearestNeighbor.
+
+resample_bitmap_pixel() for InterpolationModeNearestNeighbor samples
+floorf(point->X + pixel_offset), where pixel_offset is 0.0 for
+PixelOffsetModeHalf / PixelOffsetModeHighQuality and 0.5 for
+PixelOffsetModeNone / PixelOffsetModeHighSpeed.
+
+get_bitmap_sample_size() used gdip_round() for NearestNeighbor (and default,
+which falls through to bilinear). When srcx or srcy has a fractional part
+>= 0.5 (for example Lightroom Classic's 9-slice buttons at 150% DPI, which
+draw srcy=9.67), gdip_round(9.67) set src_rect->Y = 10, while
+floorf(9.67 + 0.0) sampled row 9. sample_bitmap_pixel() then logged
+"out of range pixel requested" (30,722 times in one session) and returned
+the sentinel 0xffcd0084, painting a bright magenta 1px line across Copy,
+Paste, Previous and Reset buttons.
+
+Using floorf/ceilf (matching bilinear) bounds both pixel_offset=0.0 and
+pixel_offset=0.5 (floorf(v) <= floorf(v + 0.5) <= ceilf(v)).
+---
+diff --git a/dlls/gdiplus/graphics.c b/dlls/gdiplus/graphics.c
+--- a/dlls/gdiplus/graphics.c
++++ b/dlls/gdiplus/graphics.c
+@@ -1146,18 +1146,13 @@ static void get_bitmap_sample_size(InterpolationMode interpolation, WrapMode wra
+     /* FIXME: Include a greater range for the prefilter? */
+     case InterpolationModeBicubic:
+     case InterpolationModeBilinear:
++    case InterpolationModeNearestNeighbor:
++    default:
+         left = (INT)(floorf(srcx));
+         top = (INT)(floorf(srcy));
+         right = (INT)(ceilf(srcx+srcwidth));
+         bottom = (INT)(ceilf(srcy+srcheight));
+         break;
+-    case InterpolationModeNearestNeighbor:
+-    default:
+-        left = gdip_round(srcx);
+-        top = gdip_round(srcy);
+-        right = gdip_round(srcx+srcwidth);
+-        bottom = gdip_round(srcy+srcheight);
+-        break;
+     }
+ 
+     if (wrap == WrapModeClamp)
