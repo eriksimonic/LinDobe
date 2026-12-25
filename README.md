@@ -116,6 +116,9 @@ built this for my own laptop, with a lot of help from Claude, an AI coding assis
 people want to leave Windows or macOS but keep working with Adobe. Your reports, fixes and criticism are what will
 make it work for everyone else.
 
+If you like this project and are feeling generous, help me buy some
+[treats for my dogs](https://ferrarivoz.com/treat/) (and some tokens!).
+
 ## Help and feedback
 
 - **Tried it?** Tell us your distribution, graphics card and what happened in a

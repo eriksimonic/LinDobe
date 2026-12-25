@@ -2,7 +2,7 @@
 
 A picture is rows of letters, one letter per pixel; "." is see-through and the other letters are colours (COLOURS). Parts
 are put on a 32 x 32 grid by pose(), and a mood is a list of (picture, milliseconds) that repeats."""
-import time
+import math, time
 import gi
 gi.require_version('Gtk', '4.0')
 from gi.repository import Gtk, Gdk, GLib, Graphene
@@ -12,7 +12,7 @@ COLOURS = dict(
     K='#1e1917', N='#4d413d', A='#d8a63f', H='#ffffff', Q='#e58c95',                              # eyes, nose, tongue
     C='#3c3c44', c='#9a9ca6', V='#8a55b5', v='#6a3f8f',                                           # collar and its heart tag
     G='#ffc83d', g='#d99a1c', P='#ff6f9f', B='#a02c63', S='#c9d2dc', b='#dcb685', f='#a87c49', w='#7cc4ff', z='#8f9baa')
-SIZE = 32
+SIZE, TIMES = 32, 2           # a picture's pixels, and how large each is on screen: 64 x 64 at most, small and quiet
 
 
 def _mirror(text):
@@ -65,6 +65,7 @@ FLAP = 'ff.... bbff.. .bbbff ...bbb'.split()
 PAWS = 'TTTT TTTT tTtT'.split()
 KEY = '.KKKK.......... KGGGGKKKKKKKKKK KGKKGGGGGGGGGGK KggggKKKKgKgKK. .KKKK...KKKKK..'.split()
 BRUSH = '.PP................... PPPSSBBBBBBBBBBBBBBBBB .PPSSBBBBBBBBBBBBBBBB.'.split()
+BONE = '.dd..........dd. dEEddddddddddEEd dEEEEEEEEEEEEEEd .dEEEEEEEEEEEEd. dEEEEEEEEEEEEEEd dEEddddddddddEEd .dd..........dd.'.split()
 HEART = '.P.P. PPPPP .PPP. ..P..'.split()
 DROP = '.w ww ww'.split()
 ZED = 'zzzz ..z. .z.. zzzz'.split()
@@ -103,7 +104,7 @@ def _work(hammer, eyes='open', head=0, tail=0):
     return pose(eyes=eyes, head=head + 1, tail=2, front=((HELMET, 6, 1 + head),) + hit)
 
 
-_brush, _key = ((BRUSH, 4, 18),), ((KEY, 12, 18),)
+_brush, _key, _bone = ((BRUSH, 4, 18),), ((KEY, 12, 18),), ((BONE, 8, 25),)
 MOODS = {
     'idle': [(pose(), 1400), (pose(tail=1), 170), (pose(), 170), (pose(tail=1), 170), (pose(), 900), (pose('shut'), 130),
              (pose(), 1700), (pose('left'), 700), (pose(), 600), (pose('shut'), 130)],
@@ -115,6 +116,7 @@ MOODS = {
             (_box(2), 500), (_box(3), 90), (_box(5, 'shut'), 400)],
     'key': [(pose(front=_key), 1200), (pose('left', front=_key), 600), (pose('shut', front=_key), 130), (pose(front=_key, tail=1), 170),
             (pose(front=_key), 170), (pose(front=_key, tail=1), 170)],
+    'treat': [(pose('glad', 0, 1, tongue=True, front=_bone), 150), (pose('glad', 1, tongue=True, front=_bone), 150)],
     'happy': [(pose('glad', 1, tongue=True, front=((HEART, 26, 6),)), 170),
               (pose('glad', up=2, ears=-1, tongue=True, front=((HEART, 26, 3),)), 150),
               (pose('glad', 1, up=3, ears=-1, tongue=True, front=((HEART, 27, 1),)), 170),
@@ -128,16 +130,42 @@ MOODS = {
 }
 
 
+def style(display):
+    css = Gtk.CssProvider(); css.load_from_string('button.balloon { background: none; box-shadow: none; padding: 0; '
+                                                  'min-height: 0; color: #1e1917; font-size: 75%; margin-right: -16px; }')
+    Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def _cell(widget):
+    """-> screen pixels for one drawn pixel, a whole number, and the screen's scale"""
+    native = widget.get_native(); surface = native and native.get_surface(); scale = surface.get_scale() if surface else 1
+    return max(1, int(TIMES * scale)), scale
+
+
+def _grid(widget, x, y):
+    """-> the same, and how far the point x, y in the widget is off the screen's pixels"""
+    native = widget.get_native(); left, top = native.get_surface_transform(); k, scale = _cell(widget)
+    at = widget.compute_point(native, Graphene.Point().init(x, y))[1]
+    return k, scale, *((round(v * scale) - v * scale) / scale for v in (at.x + left, at.y + top))
+
+
 class Pup(Gtk.Widget):
-    """The pup on screen, four times its size. It only moves while it can be seen and while animations are on in the
+    """The pup on screen, small and in the corner. It only moves while it can be seen and while animations are on in the
     desktop's settings, sleeps when nothing happened for three minutes, and is happy about a click."""
-    SCALE, NAP = 4, 180
+    NAP = 180
 
     def __init__(self, mood='idle', **kw):
         super().__init__(accessible_role=Gtk.AccessibleRole.PRESENTATION, valign=Gtk.Align.END, **kw)
         self.usual = self.mood = mood; self.step = self.timer = self.rounds = 0; self.seen = time.monotonic()
         click = Gtk.GestureClick(); click.connect('pressed', lambda *_: self.feel('happy', 3)); self.add_controller(click)
-        self.connect('map', lambda *_: self.play()); self.connect('unmap', lambda *_: self.stop())
+        self.connect('map', self.shown); self.connect('unmap', self.hidden)
+
+    def shown(self, _):
+        self.surface = self.get_native().get_surface(); self.play()
+        self.scaled = self.surface.connect('notify::scale', lambda *_: self.queue_resize())
+
+    def hidden(self, _):
+        self.surface.disconnect(self.scaled); self.stop()
 
     def moves(self):
         return self.get_settings().get_property('gtk-enable-animations')
@@ -172,17 +200,36 @@ class Pup(Gtk.Widget):
         self.play(); return False
 
     def do_measure(self, *_):
-        return SIZE * self.SCALE, SIZE * self.SCALE, -1, -1
+        k, scale = _cell(self); n = math.ceil(SIZE * k / scale); return n, n, -1, -1
 
     def do_snapshot(self, snapshot):
         # Drawn in the screen's own pixels and on their grid, so it is sharp at 125% and 150% too: GTK draws a scaled
         # texture at 100% first and then stretches that.
-        native = self.get_native(); scale = native.get_surface().get_scale(); k = max(1, round(self.SCALE * scale))
-        left, top = native.get_surface_transform(); n = SIZE * self.SCALE
-        paws = self.compute_point(native, Graphene.Point().init(0, n))[1]
-        x, y = ((round(v * scale) - v * scale) / scale for v in (paws.x + left, paws.y + top))
+        w, h = self.get_width(), self.get_height(); k, scale, x, y = _grid(self, w, h); size = SIZE * k / scale
         rows = (b''.join((bytes.fromhex(COLOURS[c][1:]) + b'\xff' if c != '.' else bytes(4)) * k for c in row) * k
                 for row in MOODS[self.mood][self.step][0])
         picture = Gdk.MemoryTexture.new(SIZE * k, SIZE * k, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(b''.join(rows)), SIZE * k * 4)
-        size = SIZE * k / scale
-        snapshot.append_texture(picture, Graphene.Rect().init(x + (n - size) / 2 // (1 / scale) / scale, y + n - size, size, size))
+        snapshot.append_texture(picture, Graphene.Rect().init(x + w - size, y + h - size, size, size))
+
+
+class Balloon(Gtk.Button):
+    """What the pup says: a button in the shape of a speech balloon that points at the pup on its right, which gets a treat
+    while the pointer is on it."""
+
+    def __init__(self, text, pup, action):
+        super().__init__(label=text, valign=Gtk.Align.CENTER, margin_bottom=12); self.set_css_classes(['balloon', 'caption-heading'])
+        for side, n in (('top', 6), ('bottom', 6), ('start', 9), ('end', 13)): self.get_child().set_property(f'margin-{side}', n)
+        self.get_child().set_justify(Gtk.Justification.CENTER)
+        self.set_cursor_from_name('pointer'); self.connect('clicked', lambda *_: action())
+        self.over = Gtk.EventControllerMotion(); self.over.connect('enter', lambda *_: (pup.feel('treat', 99), self.queue_draw()))
+        self.over.connect('leave', lambda *_: (pup.feel(pup.usual), self.queue_draw())); self.add_controller(self.over)
+
+    def do_snapshot(self, snapshot):
+        end = self.get_width(); k, scale, x, y = _grid(self, end, 0); u = k / scale
+        w, h = round(end / u) - 2, round(self.get_height() / u); x += end - (w + 2) * u      # the tip stays where it is
+        edge, fill = '#57402f', '#ffe9b8' if self.over.contains_pointer() else '#ffffff'; m = h // 2
+        for colour, a, b, c, d in ((edge, 1, 0, w - 2, h), (edge, 0, 1, w, h - 2), (edge, w, m - 1, 1, 3), (edge, w + 1, m, 1, 1),
+                                   (fill, 1, 1, w - 2, h - 2), (fill, w - 1, m - 1, 1, 3), (fill, w, m, 1, 1)):
+            rgba = Gdk.RGBA(); rgba.parse(colour)
+            snapshot.append_color(rgba, Graphene.Rect().init(x + a * u, y + b * u, c * u, d * u))
+        Gtk.Button.do_snapshot(self, snapshot)
