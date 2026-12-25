@@ -241,6 +241,7 @@ to WineHQ; help with that is very welcome.
 | 0282 | imm32, win32u | With an input method active (always so in native Wayland mode) each key reached the app twice, first as VK_PROCESSKEY; Photoshop ignored Ctrl+Enter |
 | 0283 | win32u, winewayland | Native Wayland mode: accents typed with dead keys (á, ã, ô) work, as on Windows and in the default X11 mode |
 | 0284 | comdlg32 | Open and Save dialogs accept paths typed with `/` (`C:/dir/file`, `dir/file`), as on Windows |
+| 0285 | winex11 | Do not manage tooltips/menus (`CS_SAVEBITS`/`CS_DROPSHADOW`, `#32768`) or popups owned by click-through (`WS_EX_TRANSPARENT`) layered windows in `0030`, fixing Lightroom Classic's Loupe Info overlay (`DSC_...`) being forced managed and centered in the middle of the window |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

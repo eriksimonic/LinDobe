@@ -538,6 +538,12 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0274 (2026-12-23): msvcrt: tmpfile() opens the file GetTempFileNameW created instead of deleting and recreating it (two
   threads could share one file); windowscodecs: progressive JPEGs stay in memory up to 256 MB, libjpeg's default is 1 MB.
   Photoshop's Adjustments previews. tests/misc/wicmt.c, 8 threads: up to 168 of 544 decodes wrong before, 0 after.
+- 0285 (2026-12-25): winex11: exclude menus (#32768), CS_SAVEBITS/CS_DROPSHADOW tooltips and click-through
+  WS_EX_TRANSPARENT layered owners from 0030's layered-owner managed rule. MFC's EnableToolTips() creates a hidden
+  tooltips_class32 (ex_style=0, CS_SAVEBITS) owned by Lightroom Classic's WS_EX_LAYERED|WS_EX_TRANSPARENT Loupe Info
+  overlay ("DSC_..."); 0030 matched the tooltip and called make_owner_managed() on the overlay (override-redirect
+  1 -> 0), so Wayland compositors (COSMIC) centered the info label in the middle of Lightroom instead of the top-left
+  of the photo canvas.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
