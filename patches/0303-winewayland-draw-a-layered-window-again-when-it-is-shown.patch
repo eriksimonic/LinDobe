@@ -1,0 +1,30 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland.drv: draw a layered window again when it is shown or moved.
+
+The position of a subsurface is sent with its next flush, and hiding a window
+drops its buffer. A layered window that was drawn before it was shown gets no
+other flush, so it did not appear. COSMIC still had the old picture and put it
+at 0,0: Lightroom Classic's filmstrip shadow was a dark box over the icon and
+the start of the title. Moving such a window did not move it either.
+
+Test: tests/misc/layeredshow.c.
+---
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -653,6 +653,16 @@
+             expose_count = wayland_surface_get_popups(hwnd, expose, ARRAY_SIZE(expose));
+     }
+ 
++    /* The position of a subsurface is sent with its next flush, and its contents are dropped while it is hidden. A
++     * layered window that was drawn before it was shown (Lightroom's filmstrip shadows) is not drawn again, so it
++     * stayed at the top left of its owner, or did not appear. The same goes for one that is only moved. */
++    if (data->wayland_surface && data->wayland_surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE &&
++        data->window_contents && !expose_count &&
++        (data->wayland_surface->content_width ?
++         (old_rect.left != new_rects->window.left || old_rect.top != new_rects->window.top) :
++         !!(NtUserGetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)))
++        expose[expose_count++] = hwnd;
++
+     /* a popup raised or lowered without being drawn again */
+     if (!(swp_flags & SWP_NOZORDER) && owner_surface && data->wayland_surface &&
+         data->wayland_surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE)

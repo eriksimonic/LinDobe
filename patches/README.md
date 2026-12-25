@@ -593,3 +593,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   is painted (700 ms at most), and new window surfaces start black instead of white.
 - 0302 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it. C: had the serial of the
   disk listed last, which changed with mounts, so DxO PureRAW 6 saw a new computer and lost its activation.
+- 0303 (2026-12-25): new; winewayland draws a layered subsurface again when it is shown or moved. Drawn while hidden, it
+  did not appear, or COSMIC showed it at 0,0 (a dark box over Lightroom's title). tests/misc/layeredshow.c.
+- 0304 (2026-12-25): new; win32u draws the line inside the window border and under the title bar in the border colour, not
+  the button face (white lines in a dark theme).
