@@ -605,3 +605,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0309 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
   in a dark palette. Light palettes still use the theme's images.
 ||||||| dbf6580
+- 0310 (2026-12-25): new; server: set_foreground_window refuses a hidden WS_EX_NOACTIVATE window of another process, also of
+  a child, unless it has the later user input. Adobe Desktop Service does that about 135 s after Photoshop starts it;
+  Photoshop then answered the next WM_MOUSEACTIVATE with MA_NOACTIVATEANDEAT. tests/misc/fgsteal.c: 4 failures before, 0 after.

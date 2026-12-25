@@ -267,6 +267,7 @@ to WineHQ; help with that is very welcome.
 | 0308 | comctl32 | A themed drop-down list looks like one button with an arrow, as on Windows; the focus is a border, not a filled selection |
 | 0309 | uxtheme | In a dark palette, buttons, fields, drop-down lists, scroll bars and sliders are flat with round corners |
 ||||||| dbf6580
+| 0310 | server | A hidden window that asks not to be activated can't take the foreground from another program. Adobe Desktop Service did that two minutes after Photoshop started, and Photoshop ignored the next click |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
