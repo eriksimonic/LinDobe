@@ -577,3 +577,4 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   Not tested on KDE, on tiling desktops or with other Adobe apps.
 - 0294 (2026-12-25): new; comctl32 list views with no scroll range forward WM_MOUSEWHEEL with DefWindowProc and return 0,
   once per message. Lightroom Classic's left-panel lists did not scroll the panel around them. tests/misc/lvwheel.c.
+- 0296 (2026-12-25): new; dxcore: AdapterMemoryBudget in QueryState and SetState, for Windows ML (DxO PureRAW 6). Public #212.
