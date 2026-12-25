@@ -1,0 +1,103 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: do not replace drawn contents with a dummy buffer.
+
+wayland_surface_ensure_contents() compared the window's size with the size
+clamped to the buffer. The buffer of a window larger than the screen (such as a
+maximized window with its borders) is clipped to the screen, so the two never
+matched, and every present of a child's swapchain put a transparent buffer in
+place of what the application had drawn. In Lightroom Classic everything but
+the photo and the popups disappeared until it was drawn again.
+
+Remember the window size the buffer was attached for, and use the dummy buffer
+only while the surface has no buffer at all.
+---
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -948,6 +948,8 @@
+     wl_display_flush(process_wayland.wl_display);
+ }
+ 
++static void wayland_surface_update_content_size(struct wayland_surface *surface);
++
+ /**********************************************************************
+  *          wayland_surface_attach_shm
+  *
+@@ -961,7 +963,6 @@
+                                 HRGN surface_damage_region)
+ {
+     RGNDATA *surface_damage;
+-    int win_width, win_height;
+ 
+     TRACE("surface=%p shm_buffer=%p (%dx%d)\n",
+           surface, shm_buffer, shm_buffer->width, shm_buffer->height);
+@@ -990,22 +991,32 @@
+         free(surface_damage);
+     }
+ 
+-    win_width = surface->window.rect.right - surface->window.rect.left;
+-    win_height = surface->window.rect.bottom - surface->window.rect.top;
++    surface->buffer_width = shm_buffer->width;
++    surface->buffer_height = shm_buffer->height;
++    wayland_surface_update_content_size(surface);
++}
++
++/* shows the part of the attached buffer that the window covers */
++static void wayland_surface_update_content_size(struct wayland_surface *surface)
++{
++    int win_width = surface->window.rect.right - surface->window.rect.left;
++    int win_height = surface->window.rect.bottom - surface->window.rect.top;
++
++    /* The window's size, not the clamped one: a window larger than the screen (a maximized one with its borders)
++     * has a buffer clipped to the screen, and is up to date all the same. */
++    surface->content_width = win_width;
++    surface->content_height = win_height;
+ 
+     /* It is an error to specify a wp_viewporter source rectangle that
+      * is partially or completely outside of the wl_buffe.
+      * 0 is also an invalid width / height value so use 1x1 instead.
+      */
+-    win_width = max(1, min(win_width, shm_buffer->width));
+-    win_height = max(1, min(win_height, shm_buffer->height));
++    win_width = max(1, min(win_width, surface->buffer_width));
++    win_height = max(1, min(win_height, surface->buffer_height));
+ 
+     wp_viewport_set_source(surface->wp_viewport, 0, 0,
+                            wl_fixed_from_int(win_width),
+                            wl_fixed_from_int(win_height));
+-
+-    surface->content_width = win_width;
+-    surface->content_height = win_height;
+ }
+ 
+ /**********************************************************************
+@@ -2425,6 +2436,18 @@
+ 
+     if (!needs_contents) return;
+ 
++    /* The window was resized since its buffer was attached. Keep that buffer: a transparent one in its place hid
++     * everything the application had drawn, until it happened to draw again. */
++    if (surface->content_width && surface->content_height)
++    {
++        if (wayland_surface_reconfigure(surface))
++        {
++            wayland_surface_update_content_size(surface);
++            wl_surface_commit(surface->wl_surface);
++        }
++        return;
++    }
++
+     /* Create a transparent dummy buffer. */
+     dummy_shm_buffer = wayland_shm_buffer_create(width, height, WL_SHM_FORMAT_ARGB8888);
+     if (!dummy_shm_buffer)
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -332,7 +332,8 @@
+     struct wayland_surface_config pending, requested, processing, current;
+     BOOL resizing;
+     struct wayland_window_config window;
+-    int content_width, content_height;
++    int content_width, content_height;   /* window size the attached buffer was last shown at, 0 without a buffer */
++    int buffer_width, buffer_height;     /* size of the attached buffer */
+     struct wl_callback *flush_callback;   /* wakes the window's thread to repeat a skipped flush */
+     HCURSOR hcursor;
+     /* wl11: GDI overlays of a toplevel (see wayland_surface_restack_clients) */

@@ -1,0 +1,121 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: stack owned popups in their Win32 z-order.
+
+Owned popups are subsurfaces of their owner's toplevel. Each time one was
+reconfigured it was placed right above the owner's client surfaces, which put
+it below every other popup: Lightroom Classic's "Create New Mask" menu opened
+behind the Masks panel, and the panel was drawn behind the Loupe Info text.
+
+Place all popups of the toplevel from the bottom of the Win32 z-order up, also
+when one is raised or lowered without being drawn again.
+---
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -848,6 +848,7 @@
+     wayland_surface_init_fractional_scale(surface, owner->window.scale);
+ 
+     surface->role = WAYLAND_SURFACE_ROLE_SUBSURFACE;
++    surface->owner_wl_surface = owner->wl_surface;
+     surface->owner_hwnd = owner->hwnd;
+ 
+     /* Present contents independently of the owner surface. */
+@@ -917,6 +918,7 @@
+             surface->wl_subsurface = NULL;
+         }
+ 
++        surface->owner_wl_surface = NULL;
+         surface->owner_hwnd = NULL;
+         break;
+ 
+@@ -1630,6 +1632,42 @@
+ }
+ 
+ /**********************************************************************
++ *          wayland_surface_restack_popups
++ *
++ * Puts the owned popups of a toplevel that are its subsurfaces above every client surface of it (panels of child
++ * windows included), in their Win32 z-order. Placing only the popup being updated right above the client surfaces
++ * put it below all the others: Lightroom's "Create New Mask" menu opened behind the Masks panel, and that behind
++ * the Loupe Info text. Takes effect with the next commit of owner_surface.
++ */
++void wayland_surface_restack_popups(struct wayland_surface *owner_surface)
++{
++    struct wl_surface *below = wayland_surface_top_client(owner_surface);
++    HWND *list;
++    int i, count;
++
++    if (!below) below = owner_surface->wl_surface;
++    if (!(list = build_hwnd_list(0, FALSE, &count))) return;
++
++    for (i = count - 1; i >= 0; i--)   /* bottom of the z-order up */
++    {
++        struct wayland_win_data *data = wayland_win_data_get(list[i]);
++        struct wayland_surface *surface;
++
++        if (!data) continue;
++        if ((surface = data->wayland_surface) && surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE &&
++            surface->wl_subsurface && surface->owner_hwnd == owner_surface->hwnd &&
++            surface->owner_wl_surface == owner_surface->wl_surface)
++        {
++            wl_subsurface_place_above(surface->wl_subsurface, below);
++            below = surface->wl_surface;
++        }
++        wayland_win_data_release(data);
++    }
++
++    free(list);
++}
++
++/**********************************************************************
+  *          wayland_surface_reconfigure_subsurface
+  *
+  * Reconfigures the subsurface as needed to match the latest requested
+@@ -1653,11 +1691,7 @@
+         TRACE("hwnd=%p rect=%s\n", surface->hwnd, wine_dbgstr_rect(&rect));
+ 
+         wl_subsurface_set_position(surface->wl_subsurface, rect.left, rect.top);
+-        {
+-            /* above every client surface of the owner (panels of child windows included) */
+-            struct wl_surface *top = wayland_surface_top_client(owner_surface);
+-            wl_subsurface_place_above(surface->wl_subsurface, top ? top : owner_surface->wl_surface);
+-        }
++        wayland_surface_restack_popups(owner_surface);
+         wl_surface_commit(owner_surface->wl_surface);
+ 
+         memset(&surface->processing, 0, sizeof(surface->processing));
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -311,6 +311,7 @@
+         struct
+         {
+             struct wl_subsurface *wl_subsurface;
++            struct wl_surface *owner_wl_surface;   /* the parent wl_subsurface was made for */
+             HWND owner_hwnd;
+         };
+     };
+@@ -400,6 +401,7 @@
+                                      HRGN damage_region);
+ void wayland_surface_invalidate_overlays(HWND toplevel);
+ void wayland_surface_ensure_contents(struct wayland_surface *surface);
++void wayland_surface_restack_popups(struct wayland_surface *owner_surface);
+ void wayland_surface_set_title(struct wayland_surface *surface, LPCWSTR title);
+ void wayland_surface_assign_icon(struct wayland_surface *surface);
+ void wayland_surface_set_icon_buffer(struct wayland_surface *surface, UINT type, const ICONINFO *ii);
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -641,6 +641,15 @@
+             expose_count = wayland_surface_get_popups(hwnd, expose, ARRAY_SIZE(expose));
+     }
+ 
++    /* a popup raised or lowered without being drawn again */
++    if (!(swp_flags & SWP_NOZORDER) && owner_surface && data->wayland_surface &&
++        data->wayland_surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE)
++    {
++        wayland_surface_restack_popups(owner_surface);
++        wl_surface_commit(owner_surface->wl_surface);
++        wl_display_flush(process_wayland.wl_display);
++    }
++
+     start_app_move(data, hwnd, &old_rect, &new_rects->window, swp_flags, focused, button_serial);
+ 
+     if (owner_data) wayland_win_data_release(owner_data);
