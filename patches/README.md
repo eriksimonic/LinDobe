@@ -586,3 +586,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0299 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it: st_dev instead of st_rdev (0
   for every directory), and the mounted device from mountinfo for btrfs subvolumes. `wine wmic diskdrive get
   index,serialnumber`: C: had the serial of the disk listed last, so DxO PureRAW 6 lost its activation.
+- 0310 (2026-12-25): new; server: set_foreground_window refuses a hidden WS_EX_NOACTIVATE window of another process, also of
+  a child, unless it has the later user input. Adobe Desktop Service does that about 135 s after Photoshop starts it;
+  Photoshop then answered the next WM_MOUSEACTIVATE with MA_NOACTIVATEANDEAT. tests/misc/fgsteal.c: 4 failures before, 0 after.

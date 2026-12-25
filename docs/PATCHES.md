@@ -256,6 +256,7 @@ to WineHQ; help with that is very welcome.
 | 0297 | dxcore | Leaves Mesa's software renderer out of the GPU list when there is a real GPU; Windows ML picked it and fell back to the CPU (#212) |
 | 0298 | ntdll | Environment variables for a single program: `HKCU\Software\Wine\AppDefaults\<exe>\Environment` (#212) |
 | 0299 | mountmgr | Gives a drive the serial number of the disk that holds it. `C:` had the serial of the disk listed last, which changed when a disk was mounted, so DxO PureRAW 6 saw a new computer and lost its activation (#212) |
+| 0310 | server | A hidden window that asks not to be activated can't take the foreground from another program. Adobe Desktop Service did that two minutes after Photoshop started, and Photoshop ignored the next click |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
