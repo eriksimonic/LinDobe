@@ -1,0 +1,146 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] ntdll, server: thread pool workers with pending I/O don't exit.
+
+Idle workers of a thread pool exit after 5 seconds, and the I/O that a
+callback has started on them is canceled with the thread. Qt starts the next
+read of a pipe in such a callback: with more than one worker, a connection
+that was silent for 5 seconds broke with ERROR_OPERATION_ABORTED. DxO PureRAW
+lost its helper process while a photo was processed. Windows keeps such a
+worker. Implement ThreadIsIoPending and check it before a worker exits.
+---
+--- a/dlls/ntdll/threadpool.c
++++ b/dlls/ntdll/threadpool.c
+@@ -2434,6 +2434,14 @@
+     }
+ }
+ 
++/* I/O that a callback has started is canceled when its thread exits. As on Windows, a worker with pending I/O stays. */
++static BOOL worker_has_pending_io(void)
++{
++    BOOL pending = FALSE;
++
++    return !NtQueryInformationThread( GetCurrentThread(), ThreadIsIoPending, &pending, sizeof(pending), NULL ) && pending;
++}
++
+ /***********************************************************************
+  *           threadpool_worker_proc    (internal)
+  */
+@@ -2480,7 +2488,7 @@
+         timeout.QuadPart = (ULONGLONG)THREADPOOL_WORKER_TIMEOUT * -10000;
+         if (RtlSleepConditionVariableCS( &pool->update_event, &pool->cs, &timeout ) == STATUS_TIMEOUT &&
+             !threadpool_get_next_item( pool ) && (pool->num_workers > max( pool->min_workers, 1 ) ||
+-            (!pool->min_workers && !pool->objcount)))
++            (!pool->min_workers && !pool->objcount)) && !worker_has_pending_io())
+         {
+             break;
+         }
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -2338,12 +2338,25 @@
+     }
+ 
+     case ThreadIsIoPending:
+-        FIXME( "ThreadIsIoPending info class not supported yet\n" );
++    {
++        BOOL pending = FALSE;
++
+         if (length != sizeof(BOOL)) return STATUS_INFO_LENGTH_MISMATCH;
+         if (!data) return STATUS_ACCESS_DENIED;
+-        *(BOOL*)data = FALSE;
+-        if (ret_len) *ret_len = sizeof(BOOL);
+-        return STATUS_SUCCESS;
++        SERVER_START_REQ( get_thread_info )
++        {
++            req->handle = wine_server_obj_handle( handle );
++            req->access = THREAD_QUERY_INFORMATION;
++            if (!(status = wine_server_call( req ))) pending = !!(reply->flags & GET_THREAD_INFO_FLAG_IO_PENDING);
++        }
++        SERVER_END_REQ;
++        if (!status)
++        {
++            *(BOOL *)data = pending;
++            if (ret_len) *ret_len = sizeof(BOOL);
++        }
++        return status;
++    }
+ 
+     case ThreadIsTerminated:
+     {
+--- a/include/wine/server_protocol.h
++++ b/include/wine/server_protocol.h
+@@ -1422,6 +1422,7 @@
+ #define GET_THREAD_INFO_FLAG_TERMINATED    0x02
+ #define GET_THREAD_INFO_FLAG_LAST          0x04
+ #define GET_THREAD_INFO_FLAG_DISABLE_BOOST 0x08
++#define GET_THREAD_INFO_FLAG_IO_PENDING    0x10
+ 
+ 
+ 
+--- a/server/async.c
++++ b/server/async.c
+@@ -758,6 +758,23 @@
+     return 1;
+ }
+ 
++/* whether an async would be canceled when its thread terminates */
++static int is_thread_bound_async( const struct async *async, const struct thread *thread )
++{
++    if (async->thread != thread || async->terminated || async->canceled) return 0;
++    if (async->completion && async->data.apc_context && !async->event) return 0;
++    return !async->is_system;
++}
++
++int thread_has_pending_asyncs( struct thread *thread )
++{
++    struct async *async;
++
++    LIST_FOR_EACH_ENTRY( async, &thread->process->asyncs, struct async, process_entry )
++        if (is_thread_bound_async( async, thread )) return 1;
++    return 0;
++}
++
+ void cancel_terminating_thread_asyncs( struct thread *thread )
+ {
+     struct process *process = thread->process;
+@@ -766,9 +783,7 @@
+ restart:
+     LIST_FOR_EACH_ENTRY( async, &process->asyncs, struct async, process_entry )
+     {
+-        if (async->thread != thread || async->terminated || async->canceled) continue;
+-        if (async->completion && async->data.apc_context && !async->event) continue;
+-        if (async->is_system) continue;
++        if (!is_thread_bound_async( async, thread )) continue;
+         cancel_async( async );
+         goto restart;
+     }
+--- a/server/file.h
++++ b/server/file.h
+@@ -271,6 +271,7 @@
+ extern struct async *find_pending_async( struct async_queue *queue );
+ extern void cancel_terminating_process_asyncs( struct process *process );
+ extern void cancel_terminating_thread_asyncs( struct thread *thread );
++extern int thread_has_pending_asyncs( struct thread *thread );
+ extern int async_close_obj_handle( struct object *obj, struct process *process, obj_handle_t handle );
+ 
+ static inline void init_async_queue( struct async_queue *queue )
+--- a/server/protocol.def
++++ b/server/protocol.def
+@@ -1345,6 +1345,7 @@
+ #define GET_THREAD_INFO_FLAG_TERMINATED    0x02
+ #define GET_THREAD_INFO_FLAG_LAST          0x04
+ #define GET_THREAD_INFO_FLAG_DISABLE_BOOST 0x08
++#define GET_THREAD_INFO_FLAG_IO_PENDING    0x10
+ 
+ 
+ /* Retrieve information about thread times */
+--- a/server/thread.c
++++ b/server/thread.c
+@@ -1846,6 +1846,8 @@
+             reply->flags |= GET_THREAD_INFO_FLAG_LAST;
+         if (thread->disable_boost)
+             reply->flags |= GET_THREAD_INFO_FLAG_DISABLE_BOOST;
++        if (thread_has_pending_asyncs( thread ))
++            reply->flags |= GET_THREAD_INFO_FLAG_IO_PENDING;
+ 
+         if (thread->desc && get_reply_max_size())
+         {
