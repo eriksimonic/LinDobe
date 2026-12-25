@@ -583,6 +583,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   for it otherwise. tests/dxcore/dxdev.c with VK_ADD_DRIVER_FILES: adapter 0 was llvmpipe, D3D12CreateDevice 0x887a0002.
 - 0298 (2026-12-25): new; ntdll sets the values of AppDefaults\<exe>\Environment for that program, whether the launcher or
   another program starts it. tests/misc/envshow.c.
+- 0299 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it: st_dev instead of st_rdev (0
+  for every directory), and the mounted device from mountinfo for btrfs subvolumes. `wine wmic diskdrive get
+  index,serialnumber`: C: had the serial of the disk listed last, so DxO PureRAW 6 lost its activation.
 - 0300, 0301 (2026-12-25): new; win32u draws caption buttons, the window frame and the line inside it flat, in the colours of
   the title bar and the border.
 - 0302 (2026-12-25): new; win32u draws flat menus with round corners, a round grey highlight, quiet lines and more room, in
@@ -601,3 +604,4 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0308 (2026-12-25): new; comctl32 v6 draws a themed drop-down list as one button with an arrow, the focus as a border.
 - 0309 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
   in a dark palette. Light palettes still use the theme's images.
+||||||| dbf6580
