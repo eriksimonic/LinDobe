@@ -583,3 +583,21 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   for it otherwise. tests/dxcore/dxdev.c with VK_ADD_DRIVER_FILES: adapter 0 was llvmpipe, D3D12CreateDevice 0x887a0002.
 - 0298 (2026-12-25): new; ntdll sets the values of AppDefaults\<exe>\Environment for that program, whether the launcher or
   another program starts it. tests/misc/envshow.c.
+- 0300, 0301 (2026-12-25): new; win32u draws caption buttons, the window frame and the line inside it flat, in the colours of
+  the title bar and the border.
+- 0302 (2026-12-25): new; win32u draws flat menus with round corners, a round grey highlight, quiet lines and more room, in
+  light and dark palettes. In a dark menu, separators and arrows of items that a program draws itself are drawn again
+  (Photoshop: white lines, black arrows). 3D menus and menus with a background brush are unchanged.
+- 0303 (2026-12-25): new; winewayland makes menus, combo box lists, tooltips and menus drawn by the application an
+  xdg_popup (0235), a submenu one of its menu. As subsurfaces COSMIC cut them off at the window's edge (the menu of a
+  photo in Lightroom). tests/misc/edgemenu.c.
+- 0304 (2026-12-25): new; uxtheme turns the lightness of the theme's images and colours around in a dark palette
+  (config/dark-colors.reg), and themed tabs use the system text colour. Light palettes look as before.
+- 0305 (2026-12-25): new; a double-buffered list view always fills its background (black area in Lightroom's Export).
+- 0306 (2026-12-25): new; colours that Lightroom computes or fixes for light dialogs follow a dark palette (gdi32,
+  gdiplus). Only in lightroom.exe, and only with the bluish dialog colour of config/dark-colors.reg.
+- 0307 (2026-12-25): new; win32u scroll bar controls keep the direction they were created with. Lightroom Classic clears
+  SBS_VERT later, and its dialogs had horizontal bars in a vertical space. tests/misc/controls.c.
+- 0308 (2026-12-25): new; comctl32 v6 draws a themed drop-down list as one button with an arrow, the focus as a border.
+- 0309 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
+  in a dark palette. Light palettes still use the theme's images.

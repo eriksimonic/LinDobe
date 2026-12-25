@@ -1,0 +1,23 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] comctl32: a double-buffered list view fills its background.
+
+Without an erase the list view copied its old contents into the buffer. If the
+program handles WM_ERASEBKGND itself and draws nothing, these are whatever the
+window held: the empty part of the preset list in Lightroom's Export dialog was
+black. Fill the background of the part that is painted, all of it is drawn
+again anyway.
+---
+--- a/dlls/comctl32/listview.c
++++ b/dlls/comctl32/listview.c
+@@ -5253,6 +5253,11 @@
+ 
+     if (prcErase) {
+         LISTVIEW_FillBkgnd(infoPtr, hdc, prcErase);
++    } else if ((infoPtr->dwLvExStyle & LVS_EX_DOUBLEBUFFER) && infoPtr->clrBk != CLR_NONE &&
++               GetClipBox(hdc, &rcClient) != ERROR) {
++        /* All of the clip box is drawn again below. A parent or subclass may have handled WM_ERASEBKGND without
++         * drawing, then the old contents can be anything, as native fill the background. */
++        LISTVIEW_FillBkgnd(infoPtr, hdc, &rcClient);
+     } else if (infoPtr->dwLvExStyle & LVS_EX_DOUBLEBUFFER) {
+         /* If no erasing was done (usually because RedrawWindow was called
+          * with RDW_INVALIDATE only) we need to copy the old contents into

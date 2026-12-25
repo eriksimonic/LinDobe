@@ -9,6 +9,7 @@
 #   lindobe report [--note "..."]           send a problem report (you see it first)
 #   lindobe winecfg|regedit|shell           Wine tools for this prefix
 #   lindobe drives [on|off]                 drive letters for your other disks (D:, E:, ...)
+#   lindobe theme [auto|dark|light|keep]    colours of dialogs and menus (auto: like your desktop)
 #   lindobe update [--yes|--check]          install LinDobe's newest release
 #   lindobe mcp [setup|status|serve|watch|call|run|uninstall] [APP...]  let AI assistants work in the Adobe apps (docs/MCP.md)
 #   lindobe pipe PROGRAM [ARGS]   run a Windows program with stdin and stdout connected (for scripts)
@@ -17,6 +18,7 @@ source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/app-catalog.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 source "$LINDOBE_SRC/bin/drives.sh"
+source "$LINDOBE_SRC/bin/theme.sh"
 source "$LINDOBE_SRC/bin/fonts.sh"
 use_ie_licensing() {  # Adobe's Chromium licensing window draws nothing under Wine; without it Adobe uses the IE one
   local f r=1
@@ -63,6 +65,7 @@ case "$cmd" in
       *)   echo "usage: lindobe drives [on|off]" >&2; exit 2 ;;
     esac
     aw_list_drives; exit 0 ;;
+  theme)       aw_theme "$@"; exit $? ;;
   mcp)
     # every Adobe app: tools/mcp (docs/MCP.md). "aftereffects" keeps its own commands from LinDobe 0.7 and 0.8.
     [ "${1:-}" = aftereffects ] || exec "$LINDOBE_SRC/tools/mcp/mcp.sh" "$@"
@@ -208,6 +211,7 @@ follow_desktop_dpi() {
   echo "UI scale now follows your desktop: $(( want * 100 / 96 ))%$note (was $(( have * 100 / 96 ))%). To keep a fixed scale: lindobe setup --dpi N"
 }
 follow_desktop_dpi
+aw_follow_theme
 aw_map_drives
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.
 [ -n "$(old_lindobe_menu_entries)" ] &&

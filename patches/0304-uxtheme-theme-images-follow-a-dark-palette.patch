@@ -1,0 +1,158 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] uxtheme, comctl32: theme images follow a dark palette.
+
+The theme is drawn for light windows, so dark system colours gave white
+buttons, frames and check boxes on dark dialogs, with light text. If the dialog
+and window colours are dark and the text is light, turn the lightness of the
+theme's images and colours around: white becomes a shade a little lighter than
+the dialog, black the text colour, the hue stays. With light colours nothing
+changes. Themed tab labels and texts on themed tab pages set no text colour and
+were always black, give them the system colour.
+---
+--- a/dlls/comctl32/tab.c
++++ b/dlls/comctl32/tab.c
+@@ -1704,6 +1704,8 @@
+     else
+       SetTextColor(hdc, comctl32_color.clrBtnText);
+   }
++  else
++    SetTextColor(hdc, comctl32_color.clrBtnText);
+ 
+   /*
+    * if owner draw, tell the owner to draw
+--- a/dlls/uxtheme/dialog.c
++++ b/dlls/uxtheme/dialog.c
+@@ -178,6 +178,7 @@
+             return DefWindowProcW(hwnd, msg, wp, lp);
+ 
+         hdc = (HDC)wp;
++        SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+         SetBkColor(hdc, GetSysColor(COLOR_BTNFACE));
+         SetBkMode(hdc, TRANSPARENT);
+ 
+--- a/dlls/uxtheme/msstyles.c
++++ b/dlls/uxtheme/msstyles.c
+@@ -1180,6 +1180,82 @@
+     return NULL;
+ }
+ 
++/* The theme is drawn for light windows. With a dark palette its colours are turned around: the lightness is mapped
++ * from white..black to a shade of the window colour..the text colour, the hue stays. */
++static BOOL get_dark_range( int *white, int *black )
++{
++    COLORREF face = GetSysColor( COLOR_BTNFACE ), window = GetSysColor( COLOR_WINDOW ), text = GetSysColor( COLOR_BTNTEXT );
++    int face_level = (GetRValue(face) + GetGValue(face) + GetBValue(face)) / 3;
++    int window_level = (GetRValue(window) + GetGValue(window) + GetBValue(window)) / 3;
++    int text_level = (GetRValue(text) + GetGValue(text) + GetBValue(text)) / 3;
++
++    if (face_level >= 128 || window_level >= 128 || text_level < 128) return FALSE;
++    *white = min( face_level + 14, 255 ); /* buttons stand out a little from the dialog */
++    *black = text_level;
++    return TRUE;
++}
++
++/* alpha is the largest value of a premultiplied channel */
++static void darken_pixel( BYTE *p, int alpha, int white, int black )
++{
++    int lo = min( p[0], min( p[1], p[2] )), hi = max( p[0], max( p[1], p[2] ));
++    int level = (lo + hi) / 2, diff, i;
++
++    diff = (alpha * black - level * (black - white)) / 255 - level;
++    for (i = 0; i < 3; i++) p[i] = max( 0, min( alpha, p[i] + diff ));
++}
++
++COLORREF MSSTYLES_GetDarkColor( COLORREF color )
++{
++    BYTE p[3] = { GetRValue(color), GetGValue(color), GetBValue(color) };
++    int white, black;
++
++    if (!get_dark_range( &white, &black )) return color;
++    darken_pixel( p, 255, white, black );
++    return RGB( p[0], p[1], p[2] );
++}
++
++static void darken_bitmap( HBITMAP bmp, BOOL has_alpha )
++{
++    int x, y, stride, white, black, bytes;
++    DIBSECTION dib;
++    BYTE *p;
++
++    if (!bmp || !get_dark_range( &white, &black )) return;
++    if (GetObjectW( bmp, sizeof(dib), &dib ) != sizeof(dib)) return;
++
++    if (dib.dsBm.bmBitsPixel <= 8)
++    {
++        RGBQUAD colors[256];
++        HDC hdc = CreateCompatibleDC( NULL );
++        HBITMAP prev = SelectObject( hdc, bmp );
++        UINT i, count = GetDIBColorTable( hdc, 0, 256, colors );
++
++        for (i = 0; i < count; i++)
++        {
++            if (RGB( colors[i].rgbRed, colors[i].rgbGreen, colors[i].rgbBlue ) == DEFAULT_TRANSPARENT_COLOR) continue;
++            darken_pixel( (BYTE *)&colors[i], 255, white, black );
++        }
++        SetDIBColorTable( hdc, 0, count, colors );
++        SelectObject( hdc, prev );
++        DeleteDC( hdc );
++        return;
++    }
++
++    if (dib.dsBmih.biCompression != BI_RGB || dib.dsBm.bmBitsPixel < 24) return;
++    bytes = dib.dsBm.bmBitsPixel / 8;
++    stride = (dib.dsBm.bmWidth * bytes + 3) & ~3;
++    for (y = 0; y < dib.dsBm.bmHeight; y++)
++    {
++        p = (BYTE *)dib.dsBm.bmBits + y * stride;
++        for (x = 0; x < dib.dsBm.bmWidth; x++, p += bytes)
++        {
++            if (RGB( p[0], p[1], p[2] ) == DEFAULT_TRANSPARENT_COLOR) continue;
++            darken_pixel( p, has_alpha ? p[3] : 255, white, black );
++        }
++    }
++}
++
+ /* Prepare a bitmap to be used for alpha blending */
+ static BOOL prepare_alpha (HBITMAP bmp, BOOL* hasAlpha, BOOL *hasDefaultTransparentColour)
+ {
+@@ -1339,6 +1415,7 @@
+     img = malloc(sizeof(*img));
+     img->image = LoadImageW(tc->hTheme, szFile, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
+     prepare_alpha (img->image, hasAlpha, &has_default);
++    darken_bitmap (img->image, *hasAlpha);
+     img->hasAlpha = *hasAlpha;
+     img->hasDefaultTransparentColour = has_default;
+     if (hasDefaultTransparentColour)
+--- a/dlls/uxtheme/msstyles.h
++++ b/dlls/uxtheme/msstyles.h
+@@ -108,6 +108,7 @@
+ 
+ HRESULT MSSTYLES_GetPropertyBool(PTHEME_PROPERTY tp, BOOL *pfVal);
+ HRESULT MSSTYLES_GetPropertyColor(PTHEME_PROPERTY tp, COLORREF *pColor);
++COLORREF MSSTYLES_GetDarkColor(COLORREF color);
+ HRESULT MSSTYLES_GetPropertyFont(PTHEME_PROPERTY tp, HDC hdc, LOGFONTW *pFont);
+ HRESULT MSSTYLES_GetPropertyInt(PTHEME_PROPERTY tp, int *piVal);
+ HRESULT MSSTYLES_GetPropertyIntList(PTHEME_PROPERTY tp, INTLIST *pIntList);
+--- a/dlls/uxtheme/property.c
++++ b/dlls/uxtheme/property.c
+@@ -58,6 +58,7 @@
+                              int iPropId, COLORREF *pColor)
+ {
+     PTHEME_PROPERTY tp;
++    HRESULT hr;
+ 
+     TRACE("(%d, %d, %d)\n", iPartId, iStateId, iPropId);
+     if(!hTheme)
+@@ -65,7 +66,11 @@
+ 
+     if(!(tp = MSSTYLES_FindProperty(hTheme, iPartId, iStateId, TMT_COLOR, iPropId)))
+         return E_PROP_ID_UNSUPPORTED;
+-    return MSSTYLES_GetPropertyColor(tp, pColor);
++    hr = MSSTYLES_GetPropertyColor(tp, pColor);
++    /* transparent colours are keys for the images, not something to see */
++    if(SUCCEEDED(hr) && iPropId != TMT_TRANSPARENTCOLOR && iPropId != TMT_GLYPHTRANSPARENTCOLOR)
++        *pColor = MSSTYLES_GetDarkColor(*pColor);
++    return hr;
+ }
+ 
+ /***********************************************************************

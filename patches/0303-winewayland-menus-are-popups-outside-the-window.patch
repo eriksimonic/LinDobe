@@ -1,0 +1,328 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland.drv: menus, lists and tooltips are xdg_popups.
+
+They were subsurfaces, which are part of the window they belong to. COSMIC
+clips windows to their geometry (its default), so the menu of a photo in
+Lightroom Classic was cut off at the edge of the main window. They now use the
+xdg_popup role of the floating panels (0235). A submenu is a popup of the menu
+that opened it, because GNOME dismisses a popup that does not touch its parent.
+The compositor may slide a menu to keep it on the screen. The same goes for
+menus drawn by the application: owned, topmost tool windows without a frame.
+
+Test: tests/misc/edgemenu.c.
+---
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -450,8 +450,11 @@
+  */
+ static struct list popup_list = LIST_INIT(popup_list);
+ 
++static void popups_lose_parent(HWND parent);
++
+ static void popup_destroy_objects(struct wayland_surface *surface)
+ {
++    popups_lose_parent(surface->hwnd);   /* the submenu of a menu: a popup must go before its parent */
+     if (surface->xdg_popup)
+     {
+         xdg_popup_destroy(surface->xdg_popup);
+@@ -478,8 +481,9 @@
+ {
+     struct wayland_surface *surface;
+     struct wayland_win_data *data;
+-    HWND hwnd = private;
++    HWND hwnd = private, submenus[4];
+     BOOL expose = FALSE;
++    int count = 0;
+ 
+     TRACE("hwnd=%p serial=%u\n", hwnd, serial);
+ 
+@@ -492,6 +496,7 @@
+             /* the initial configure: acked by the next flush (wayland_surface_reconfigure_popup) */
+             surface->requested.serial = serial;
+             expose = TRUE;
++            count = wayland_surface_get_popups(hwnd, submenus, ARRAY_SIZE(submenus));
+         }
+         else
+         {
+@@ -506,6 +511,7 @@
+     wayland_win_data_release(data);
+ 
+     if (expose) NtUserExposeWindowSurface(hwnd, 0, NULL);
++    while (count) NtUserExposeWindowSurface(submenus[--count], 0, NULL);
+ }
+ 
+ static const struct xdg_surface_listener xdg_popup_surface_listener =
+@@ -584,7 +590,7 @@
+     return rect;
+ }
+ 
+-static struct xdg_positioner *popup_positioner(struct wayland_surface *parent, const RECT *rect)
++static struct xdg_positioner *popup_positioner(struct wayland_surface *parent, const RECT *rect, BOOL menu)
+ {
+     struct xdg_positioner *positioner;
+     RECT parent_rect;
+@@ -594,7 +600,8 @@
+ 
+     /* The anchor point is kept inside the parent's window geometry and the rest goes into the offset: the
+      * panel may sit partly or wholly outside the main window. No constraint adjustment: the compositor must not
+-     * slide or flip it away from the Win32 position. */
++     * slide or flip it away from the Win32 position. A menu may be moved: Win32 kept it on the monitor, but for a
++     * position of the main window that may not be the real one, which Wayland does not tell. */
+     SetRect(&parent_rect, 0, 0, parent->window.rect.right - parent->window.rect.left,
+             parent->window.rect.bottom - parent->window.rect.top);
+     parent_rect = map_rect_to_surface(parent, parent_rect);
+@@ -605,7 +612,9 @@
+     xdg_positioner_set_anchor_rect(positioner, ax, ay, 1, 1);
+     xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+     xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+-    xdg_positioner_set_constraint_adjustment(positioner, XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_NONE);
++    xdg_positioner_set_constraint_adjustment(positioner, menu ? XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
++                                             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y :
++                                             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_NONE);
+     xdg_positioner_set_offset(positioner, rect->left - ax, rect->top - ay);
+     return positioner;
+ }
+@@ -621,7 +630,7 @@
+         goto err;
+     xdg_surface_add_listener(surface->xdg_surface, &xdg_popup_surface_listener, surface->hwnd);
+ 
+-    if (!(positioner = popup_positioner(parent, &rect))) goto err;
++    if (!(positioner = popup_positioner(parent, &rect, surface->popup_menu))) goto err;
+     surface->xdg_popup = xdg_surface_get_popup(surface->xdg_surface, parent->xdg_surface, positioner);
+     xdg_positioner_destroy(positioner);
+     if (!surface->xdg_popup) goto err;
+@@ -638,7 +647,7 @@
+     popup_destroy_objects(surface);
+ }
+ 
+-/* The popups of a toplevel lose their parent: they are made again on the next flush once it has one. */
++/* The popups of a toplevel, or the submenu of a menu, lose their parent: they are made again on the next flush once it has one. */
+ static void popups_lose_parent(HWND parent)
+ {
+     struct wayland_surface *popup;
+@@ -652,13 +661,14 @@
+  *
+  * Gives the xdg_popup role to a plain wayland surface, on the toplevel surface parent.
+  */
+-void wayland_surface_make_popup(struct wayland_surface *surface, struct wayland_surface *parent)
++void wayland_surface_make_popup(struct wayland_surface *surface, struct wayland_surface *parent, BOOL menu)
+ {
+     assert(!surface->role || surface->role == WAYLAND_SURFACE_ROLE_POPUP);
+ 
+     /* the xdg_popup itself is made by the next flush (wayland_surface_reconfigure_popup), once the window
+      * config has the panel's position */
+     surface->popup_dismissed = FALSE;
++    surface->popup_menu = menu;
+     if (surface->role == WAYLAND_SURFACE_ROLE_POPUP && surface->popup_parent == parent->hwnd) return;
+ 
+     wayland_surface_clear_role(surface);
+@@ -675,14 +685,15 @@
+  * The screen (Win32) position of a popup's surface origin where the compositor has it now: the parent's Win32
+  * position plus the offset of the last configure. While the app moves a panel, its Win32 rect is ahead of the
+  * surface the pointer is on; pointer coordinates taken against the Win32 rect overshot and the panel lagged
+- * behind the pointer. Called with win_data locked. FALSE: not placed yet, use the Win32 rect.
++ * behind the pointer. Called with win_data locked. FALSE: not placed yet, or a menu (the application does not know
++ * that the compositor moved it, so the pointer is where it is in the menu's Win32 rect): use the Win32 rect.
+  */
+ BOOL wayland_surface_popup_origin(struct wayland_surface *surface, POINT *origin)
+ {
+     struct wayland_win_data *parent_data;
+     BOOL ret = FALSE;
+ 
+-    if (surface->role != WAYLAND_SURFACE_ROLE_POPUP || !surface->popup_pos_valid) return FALSE;
++    if (surface->role != WAYLAND_SURFACE_ROLE_POPUP || !surface->popup_pos_valid || surface->popup_menu) return FALSE;
+     if (!(parent_data = wayland_win_data_get(surface->popup_parent))) return FALSE;
+     if (parent_data->wayland_surface)
+     {
+@@ -711,6 +722,34 @@
+ }
+ 
+ /**********************************************************************
++ *          wayland_surface_get_open_menu
++ *
++ * The menu that opens hwnd as its submenu: the last one shown for the same owner (called with win_data locked).
++ */
++HWND wayland_surface_get_open_menu(HWND hwnd)
++{
++    HWND owner = NtUserGetWindowRelative(hwnd, GW_OWNER);
++    struct wayland_surface *popup;
++
++    LIST_FOR_EACH_ENTRY(popup, &popup_list, struct wayland_surface, popup_link)
++    {
++        struct wayland_win_data *data;
++        BOOL valid;
++
++        if (popup->hwnd != hwnd) continue;   /* shown already: it keeps its parent */
++        if (!popup->popup_menu || !(data = wayland_win_data_get(popup->popup_parent))) return 0;
++        valid = data->wayland_surface && data->wayland_surface->role;
++        wayland_win_data_release(data);
++        return valid ? popup->popup_parent : 0;
++    }
++
++    LIST_FOR_EACH_ENTRY(popup, &popup_list, struct wayland_surface, popup_link)
++        if (popup->popup_menu && NtUserGetClassLongW(popup->hwnd, GCW_ATOM) == 32768 &&
++            NtUserGetWindowRelative(popup->hwnd, GW_OWNER) == owner) return popup->hwnd;
++    return 0;
++}
++
++/**********************************************************************
+  *          wayland_surface_reconfigure_popup
+  *
+  * Acks the popup's configure and moves it to its Win32 offset from its parent. FALSE: not configured yet.
+@@ -724,7 +763,10 @@
+     RECT rect;
+ 
+     if (!(parent_data = wayland_win_data_get(surface->popup_parent))) return FALSE;
+-    if (!(parent = parent_data->wayland_surface) || !wayland_surface_is_toplevel(parent)) goto done;
++    if (!(parent = parent_data->wayland_surface)) goto done;
++    /* a menu that opened a submenu must be there first */
++    if (!wayland_surface_is_toplevel(parent) &&
++        (parent->role != WAYLAND_SURFACE_ROLE_POPUP || !parent->xdg_popup || !parent->current.serial)) goto done;
+ 
+     if (!surface->xdg_popup)
+     {
+@@ -748,7 +790,7 @@
+               wine_dbgstr_rect(&rect));
+         if (xdg_popup_get_version(surface->xdg_popup) >= XDG_POPUP_REPOSITION_SINCE_VERSION)
+         {
+-            if ((positioner = popup_positioner(parent, &rect)))
++            if ((positioner = popup_positioner(parent, &rect, surface->popup_menu)))
+             {
+                 xdg_popup_reposition(surface->xdg_popup, positioner, ++surface->popup_token);
+                 xdg_positioner_destroy(positioner);
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -90,7 +90,7 @@
+     WAYLAND_SURFACE_ROLE_NONE,
+     WAYLAND_SURFACE_ROLE_TOPLEVEL,
+     WAYLAND_SURFACE_ROLE_SUBSURFACE,
+-    WAYLAND_SURFACE_ROLE_POPUP,   /* 0235: a floating panel, an xdg_popup of its owner's toplevel */
++    WAYLAND_SURFACE_ROLE_POPUP,   /* 0235: a floating panel or a menu, an xdg_popup of its owner's toplevel */
+ };
+ 
+ struct wayland_keyboard
+@@ -325,6 +325,7 @@
+     RECT popup_rect;
+     uint32_t popup_token;
+     BOOL popup_dismissed;
++    BOOL popup_menu;          /* a menu, list or tooltip: the compositor may move it to keep it on the screen */
+     POINT popup_pos;          /* where the compositor placed it (xdg_popup.configure), parent surface coordinates */
+     BOOL popup_pos_valid;
+     struct list popup_link;
+@@ -387,9 +388,10 @@
+ void wayland_surface_make_toplevel(struct wayland_surface *surface);
+ void wayland_surface_make_subsurface(struct wayland_surface *surface,
+                                      struct wayland_surface *parent);
+-void wayland_surface_make_popup(struct wayland_surface *surface, struct wayland_surface *parent);
++void wayland_surface_make_popup(struct wayland_surface *surface, struct wayland_surface *parent, BOOL menu);
+ BOOL wayland_surface_popup_origin(struct wayland_surface *surface, POINT *origin);
+ int wayland_surface_get_popups(HWND parent, HWND *hwnds, int max);
++HWND wayland_surface_get_open_menu(HWND hwnd);
+ void wayland_surface_clear_role(struct wayland_surface *surface);
+ void wayland_surface_attach_shm(struct wayland_surface *surface,
+                                 struct wayland_shm_buffer *shm_buffer,
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -232,8 +232,47 @@
+     return parent;
+ }
+ 
++/* A menu, the list of a combo box, a tooltip or a menu drawn by the application (a topmost tool window with an
++ * owner, as Lightroom's Create New Mask menu) may reach outside the window it belongs to. A subsurface is part of
++ * that window, and a compositor that clips windows to their geometry (COSMIC, with its default settings) cut it off
++ * at the window's edge. These are an xdg_popup of the nearest toplevel too, and a submenu is one of the menu that
++ * opened it: a popup must touch its parent (GNOME dismisses it otherwise). Returns that parent, or NULL. Called
++ * with win_data unlocked. */
++static HWND menu_parent(HWND hwnd, HWND owner)
++{
++    static const WCHAR combolboxW[] = {'C','o','m','b','o','L','B','o','x',0};
++    static const WCHAR tooltipsW[] = {'t','o','o','l','t','i','p','s','_','c','l','a','s','s','3','2',0};
++    WCHAR buffer[32];
++    UNICODE_STRING name = {.Buffer = buffer, .MaximumLength = sizeof(buffer)};
++    struct wayland_win_data *owner_data;
++    HWND parent = NULL, menu;
++    BOOL is_menu = NtUserGetClassLongW(hwnd, GCW_ATOM) == 32768;
++    DWORD style = NtUserGetWindowLongW(hwnd, GWL_STYLE), ex_style = NtUserGetWindowLongW(hwnd, GWL_EXSTYLE);
++    BOOL app_menu = (style & WS_POPUP) && !(style & (WS_CHILD | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU)) &&
++                    (ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT)) ==
++                    (WS_EX_TOOLWINDOW | WS_EX_TOPMOST) && NtUserGetWindowRelative(hwnd, GW_OWNER);
++
++    if (!is_menu && !app_menu)
++    {
++        if (!NtUserGetClassName(hwnd, FALSE, &name)) return NULL;
++        if (wcsicmp(buffer, combolboxW) && wcsicmp(buffer, tooltipsW)) return NULL;
++    }
++
++    for (; owner && owner != hwnd && !parent; owner = NtUserGetWindowRelative(owner, GW_OWNER))
++    {
++        if (!(owner_data = wayland_win_data_get(owner))) continue;
++        if (owner_data->wayland_surface && wayland_surface_is_toplevel(owner_data->wayland_surface))
++        {
++            parent = owner;
++            if (is_menu && (menu = wayland_surface_get_open_menu(hwnd))) parent = menu;
++        }
++        wayland_win_data_release(owner_data);
++    }
++    return parent;
++}
++
+ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *data, struct wayland_surface *owner_surface,
+-                                                    BOOL popup)
++                                                    BOOL popup, BOOL menu)
+ {
+     struct wayland_surface *surface;
+     enum wayland_surface_role role;
+@@ -247,7 +286,8 @@
+                (!(exstyle & WS_EX_LAYERED) || data->layered_attribs_set);
+ 
+     if (!visible) role = WAYLAND_SURFACE_ROLE_NONE;
+-    else if (popup && owner_surface && wayland_surface_is_toplevel(owner_surface)) role = WAYLAND_SURFACE_ROLE_POPUP;
++    else if (popup && owner_surface && (wayland_surface_is_toplevel(owner_surface) ||
++                                        owner_surface->role == WAYLAND_SURFACE_ROLE_POPUP)) role = WAYLAND_SURFACE_ROLE_POPUP;
+     else if (owner_surface) role = WAYLAND_SURFACE_ROLE_SUBSURFACE;
+     else role = WAYLAND_SURFACE_ROLE_TOPLEVEL;
+ 
+@@ -288,7 +328,7 @@
+         wayland_surface_make_subsurface(surface, owner_surface);
+         break;
+     case WAYLAND_SURFACE_ROLE_POPUP:
+-        wayland_surface_make_popup(surface, owner_surface);
++        wayland_surface_make_popup(surface, owner_surface, menu);
+         break;
+     }
+ 
+@@ -589,7 +629,7 @@
+     HWND owner = NtUserGetAncestor(hwnd, GA_ROOT);
+     struct wayland_surface *owner_surface;
+     struct wayland_win_data *data, *owner_data;
+-    BOOL managed, fullscreen = swp_flags & WINE_SWP_FULLSCREEN;
++    BOOL managed, menu = FALSE, fullscreen = swp_flags & WINE_SWP_FULLSCREEN;
+     struct wayland_pointer *pointer = &process_wayland.pointer;
+     uint32_t button_serial;
+     RECT old_rect;
+@@ -602,7 +642,15 @@
+      * may need to query win_data information about other HWNDs and thus
+      * acquire the lock itself internally. */
+     if (!(managed = is_window_managed(hwnd, swp_flags, fullscreen)) && surface) owner = owner_hint;
+-    if (!managed && surface && (panel_parent = floating_panel_parent(hwnd, fullscreen))) owner = panel_parent;
++    if (!managed && surface)
++    {
++        if ((panel_parent = floating_panel_parent(hwnd, fullscreen))) owner = panel_parent;
++        else if ((panel_parent = menu_parent(hwnd, owner_hint)))
++        {
++            owner = panel_parent;
++            menu = TRUE;
++        }
++    }
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     focused = pointer->focused_hwnd;
+@@ -639,7 +687,7 @@
+             data->wayland_surface = NULL;
+         }
+     }
+-    else if (wayland_win_data_create_wayland_surface(data, owner_surface, panel_parent != NULL))
++    else if (wayland_win_data_create_wayland_surface(data, owner_surface, panel_parent != NULL, menu))
+     {
+         wayland_win_data_update_wayland_state(data);
+     }

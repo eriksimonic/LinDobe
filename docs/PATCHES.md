@@ -255,6 +255,16 @@ to WineHQ; help with that is very welcome.
 | 0296 | dxcore | Answers the memory budget query and accepts memory reservations. Windows ML (DxO PureRAW 6) took "not implemented" as a broken GPU and used the CPU (#212) |
 | 0297 | dxcore | Leaves Mesa's software renderer out of the GPU list when there is a real GPU; Windows ML picked it and fell back to the CPU (#212) |
 | 0298 | ntdll | Environment variables for a single program: `HKCU\Software\Wine\AppDefaults\<exe>\Environment` (#212) |
+| 0300 | win32u | Title bar buttons and the window frame are flat, in the title bar's and border's colours |
+| 0301 | win32u | The line inside the window border and under the title bar has the border colour, not the button's (white lines in a dark palette) |
+| 0302 | win32u | Flat menus look as in Windows 11: round corners, a grey highlight, thin lines, more room. In a dark menu, Photoshop's white separators and black submenu arrows are drawn again to match |
+| 0303 | winewayland | Native Wayland mode: menus, drop-down lists and tooltips are popups of their own, so desktops that clip windows (COSMIC) don't cut them off at the window's edge |
+| 0304 | uxtheme, comctl32 | The theme's images and colours follow a dark palette; light palettes look as before |
+| 0305 | comctl32 | A double-buffered list view always fills its background. Lightroom Classic's preset list in Export had a black area |
+| 0306 | gdi32, gdiplus | Lightroom Classic only: colours that it computes for light dialogs follow a dark palette |
+| 0307 | win32u | Scroll bar controls keep the direction they were created with, as on Windows. Lightroom Classic's dialogs had two tall bars that did nothing instead of a scroll bar |
+| 0308 | comctl32 | A themed drop-down list looks like one button with an arrow, as on Windows; the focus is a border, not a filled selection |
+| 0309 | uxtheme | In a dark palette, buttons, fields, drop-down lists, scroll bars and sliders are flat with round corners |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
