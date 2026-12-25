@@ -557,3 +557,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0289 (local): winex11: exclude menus, CS_SAVEBITS/CS_DROPSHADOW tooltips, and WS_EX_TRANSPARENT owners from
   0030's layered-owner managed rule (fixes Lightroom Classic's "DSC_..." Loupe Info overlay getting forced managed
   by its hidden MFC tooltip and centered in the middle of the window on Wayland compositors).
+- 0290 (local): winewayland: keep configured width/height when 0216 clears MAXIMIZED on floating compositors
+  (COSMIC/KDE/GNOME send MAXIMIZED without TILED; clearing MAXIMIZED made state==0 and discarded the resize).
