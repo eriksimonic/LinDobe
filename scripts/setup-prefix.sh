@@ -193,6 +193,13 @@ wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothing /d 2 /f >/dev/null
 wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothingType /t REG_DWORD /d 2 /f >/dev/null
 wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothingGamma /t REG_DWORD /d 1400 /f >/dev/null
 wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothingOrientation /t REG_DWORD /d 1 /f >/dev/null
+# Snappy menus + Windows 10/11 Segoe UI (9pt) for Win32 menus/dialogs instead of Wine's thin Tahoma.
+wine reg add 'HKCU\Control Panel\Desktop' /v MenuShowDelay /d 0 /f >/dev/null
+_segoe_lf="f4ffffff0000000000000000000000009001000000000001000000005300650067006f006500200055004900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+for _metric in MenuFont MessageFont CaptionFont SmCaptionFont StatusFont IconFont; do
+  wine reg add 'HKCU\Control Panel\Desktop\WindowMetrics' /v "$_metric" /t REG_BINARY /d "$_segoe_lf" /f >/dev/null
+done
+unset _segoe_lf _metric
 # Dark title bar, menu and border colours (patch 0286 draws the flat frame in the border colours).
 while read -r name rgb; do
   wine reg add 'HKCU\Control Panel\Colors' /v "$name" /d "$rgb" /f >/dev/null
