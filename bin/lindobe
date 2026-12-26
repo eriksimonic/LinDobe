@@ -21,6 +21,7 @@ source "$LINDOBE_SRC/bin/drives.sh"
 source "$LINDOBE_SRC/bin/theme.sh"
 source "$LINDOBE_SRC/bin/pureraw.sh"
 source "$LINDOBE_SRC/bin/fonts.sh"
+source "$LINDOBE_SRC/bin/gpu-retry.sh"
 use_ie_licensing() {  # Adobe's Chromium licensing window draws nothing under Wine; without it Adobe uses the IE one
   local f r=1
   for f in "$WINEPREFIX/drive_c/Program Files"*"/Common Files/Adobe/Adobe Desktop Common/NGL/adobe_licensing_wf.exe"; do
@@ -221,6 +222,8 @@ follow_desktop_dpi() {
 }
 follow_desktop_dpi
 aw_follow_theme
+aw_fix_flatpak_fonts
+[ "$(aw_server_state)" = none ] && aw_retry_gpu
 aw_pureraw_settings
 aw_map_drives
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.

@@ -29,6 +29,7 @@ First steps for any problem:
 | Symptom | What to do |
 |---|---|
 | Black or empty windows, nothing renders | Check `vulkaninfo --summary` lists your GPU; on hybrid laptops try `LINDOBE_NVIDIA_OFFLOAD=1` |
+| Lightroom Classic or Camera Raw says the graphics card is not available, after it worked before | One failed test turns it off for good. LinDobe has it tested again at the next start, at most once a day. `LINDOBE_RETRY_GPU=0` leaves Adobe's decision alone |
 | Photoshop's home screen stays blank and frozen, or its menu bar is missing or white | Segoe UI is missing from the prefix: close the Adobe apps and run `lindobe setup` once (LinDobe after 0.8.6 includes a stand-in font). With 0.8.6 or older, install the Selawik fonts first, or use `lindobe setup --windows-fonts <your Windows Fonts folder>` |
 | Text in some dialogs is blank | Same as above: add your Windows fonts |
 | A panel draws only after resizing | Please report it with `lindobe report`; resizing the window is the workaround |
