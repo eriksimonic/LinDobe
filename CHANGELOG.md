@@ -11,6 +11,7 @@
 - **LinDobe also works without a `Z:` drive.** If you had removed that letter, which gives Windows programs all of your Linux files, `lindobe theme` did nothing and files opened from the file manager weren't found (#219).
 - **The first app starts about 3 seconds sooner.** One of Adobe's background services asked for Windows' security service while it was starting itself, and Wine waited for nothing each time. Contributed (#228, patch 0318).
 - **Creative Cloud works in native Wayland mode.** Its window stayed black, and its icon was in a small window of its own in the middle of the screen. The window draws now, and the icons of Windows programs sit in your desktop's panel, with their messages as normal notifications. X11 mode, the default, doesn't change. Contributed (#229, patches 0319 and 0320).
+- **DxO PureRAW 6 no longer loses a photo that takes longer than 5 seconds.** Its window lost contact with the helper that does the processing, so the photo never came back, not even to Lightroom Classic. Other programs that wait quietly for an answer in the same way are helped too. Contributed (#230, patch 0321).
 
 ## 0.8.9 - 2026-12-25
 
