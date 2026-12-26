@@ -1,0 +1,69 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland.drv: draw a layered window again when it is shown or moved.
+
+The position of a subsurface is sent with its next flush, and hiding a window
+drops its buffer. A layered window that was drawn before it was shown gets no
+other flush, so it did not appear. COSMIC still had the old picture and put it
+at 0,0: Lightroom Classic's filmstrip shadow was a dark box over the icon and
+the start of the title. Moving such a window did not move it either.
+
+Attach the last contents when the window is shown, without waiting for a free
+buffer: the frame callback that repeats a skipped flush does not come for a
+surface that shows nothing. Do not give the compositor the buffers of a hidden
+window either, or none is left to draw with once it is shown.
+
+Test: tests/misc/layeredshow.c.
+---
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -706,6 +706,35 @@ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UIN
+             expose_count = wayland_surface_get_popups(hwnd, expose, ARRAY_SIZE(expose));
+     }
+ 
++    /* The position of a subsurface is sent with its next flush, and its contents are dropped while it is hidden. A
++     * layered window that was drawn before it was shown (Lightroom's filmstrip shadows) is not drawn again, so it
++     * stayed at the top left of its owner, or did not appear. The same goes for one that is only moved. */
++    if (data->wayland_surface && data->wayland_surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE &&
++        data->window_contents && !expose_count)
++    {
++        if (data->wayland_surface->content_width)
++        {
++            if (old_rect.left != new_rects->window.left || old_rect.top != new_rects->window.top)
++                expose[expose_count++] = hwnd;
++        }
++        else if (NtUserGetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)
++        {
++            /* Show the last contents now: a flush may find no free buffer, and the frame callback that repeats it
++             * does not come for a surface that shows nothing. */
++            struct wayland_shm_buffer *contents = data->window_contents;
++            HRGN damage = NtGdiCreateRectRgn(0, 0, contents->width, contents->height);
++
++            if (damage && wayland_surface_reconfigure(data->wayland_surface))
++            {
++                wayland_surface_attach_shm(data->wayland_surface, contents, damage);
++                wl_surface_commit(data->wayland_surface->wl_surface);
++                wl_display_flush(process_wayland.wl_display);
++            }
++            if (damage) NtGdiDeleteObjectApp(damage);
++            expose[expose_count++] = hwnd;   /* and what was drawn since */
++        }
++    }
++
+     /* a popup raised or lowered without being drawn again */
+     if (!(swp_flags & SWP_NOZORDER) && owner_surface && data->wayland_surface &&
+         data->wayland_surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE)
+@@ -1289,7 +1318,13 @@ BOOL set_window_surface_contents(HWND hwnd, struct wayland_shm_buffer *shm_buffe
+ 
+     if ((wayland_surface = data->wayland_surface))
+     {
+-        if (wayland_surface_reconfigure(wayland_surface))
++        if (!wayland_surface->role)
++        {
++            /* Hidden: only keep the contents for when it is shown. Attached here, the compositor held the buffers of
++             * a surface it did not show, and none was left to draw with once it was shown. */
++            committed = TRUE;
++        }
++        else if (wayland_surface_reconfigure(wayland_surface))
+         {
+             wayland_surface_attach_shm(wayland_surface, shm_buffer, damage_region);
+             /* wl11: GDI overlays copy their part of this buffer and apply with the commit below */
