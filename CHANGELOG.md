@@ -13,6 +13,8 @@
 - **Creative Cloud works in native Wayland mode.** Its window stayed black, and its icon was in a small window of its own in the middle of the screen. The window draws now, and the icons of Windows programs sit in your desktop's panel, with their messages as normal notifications. X11 mode, the default, doesn't change. Contributed (#229, patches 0319 and 0320).
 - **DxO PureRAW 6 no longer loses a photo that takes longer than 5 seconds.** Its window lost contact with the helper that does the processing, so the photo never came back, not even to Lightroom Classic. Other programs that wait quietly for an answer in the same way are helped too. Contributed (#230, patch 0321).
 - **A minimized window stays minimized in native Wayland mode.** It came straight back on KDE, GNOME and COSMIC, a maximized Lightroom Classic or Creative Cloud for example. A click in the panel or dock brings it back as it was. Contributed (#231, patch 0322).
+- **Lightroom Classic in native Wayland mode: no dark box over the title any more,** and the photo's info text is a part of the window instead of floating above everything. Contributed (#234, patches 0325 and 0327).
+- **No crash when a window gets too narrow for a file name.** It happened with names shortened in the middle and at the end, in Lightroom Classic for example. Contributed (#234, patch 0326).
 
 ## 0.8.9 - 2026-12-25
 
