@@ -1,0 +1,121 @@
+win32u: Title bars show changes that were made while redrawing was off.
+
+On Windows the desktop draws the title bar, so it always shows the current text. Here the window draws it when it gets
+WM_SETTEXT, and programs switch that off for a moment, with WM_SETREDRAW or by taking WS_VISIBLE away. Nothing made up for it
+later. Lightroom Classic said "Library" in its title bar while Develop was open, always one module behind. The same happened to
+a new icon, and to the colors of a window that got or lost the focus in the meantime.
+
+The change is noted now, and the window gets a WM_NCPAINT when it is drawn again. It is a message to the window, because
+programs with a frame of their own do this to keep the default one away. Windows sends none, it has no need to.
+
+Tests: tests/misc/caption.c, where Wine draws the title bars (Decorated=N): 7 of 9 cases wrong before, none after, as on
+Windows 11.
+
+--- a/dlls/win32u/defwnd.c
++++ b/dlls/win32u/defwnd.c
+@@ -1867,6 +1867,7 @@
+     style = win->dwStyle;
+     ex_style = win->dwExStyle;
+     flags = win->flags;
++    if (clip == (HRGN)1 && (style & WS_VISIBLE)) win->flags &= ~WIN_CAPTION_CHANGED;
+     release_win_ptr( win );
+ 
+     active = flags & WIN_NCACTIVATED;
+@@ -1981,6 +1982,24 @@
+     return 0;
+ }
+ 
++/* repaint the caption after its text or icon has changed */
++static void update_caption( HWND hwnd )
++{
++    DWORD style = get_window_long( hwnd, GWL_STYLE );
++
++    if ((style & WS_CAPTION) != WS_CAPTION) return;
++    if (style & WS_VISIBLE) handle_nc_paint( hwnd, (HRGN)1 );
++    else win_set_flags( hwnd, WIN_CAPTION_CHANGED, 0 );  /* repaint_changed_caption() makes up for it */
++}
++
++/* Programs switch redrawing off to change the title, with WM_SETREDRAW or by taking WS_VISIBLE away for the moment. On Windows
++ * the desktop draws the title bar, it always shows the current text. The message goes to the window, because programs with a
++ * frame of their own do this to keep the default one away. */
++void repaint_changed_caption( HWND hwnd )
++{
++    if (win_set_flags( hwnd, 0, WIN_CAPTION_CHANGED ) & WIN_CAPTION_CHANGED) send_message( hwnd, WM_NCPAINT, 1, 0 );
++}
++
+ static LRESULT handle_nc_activate( HWND hwnd, WPARAM wparam, LPARAM lparam )
+ {
+     /* Lotus Notes draws menu descriptions in the caption of its main
+@@ -1996,7 +2015,8 @@
+      */
+     if (lparam != -1)
+     {
+-        nc_paint( hwnd, (HRGN)1 );
++        if (get_window_long( hwnd, GWL_STYLE ) & WS_VISIBLE) nc_paint( hwnd, (HRGN)1 );
++        else win_set_flags( hwnd, WIN_CAPTION_CHANGED, 0 );
+ 
+         if (NtUserGetAncestor( hwnd, GA_PARENT ) == get_desktop_window())
+             NtUserPostMessage( get_desktop_window(), WM_PARENTNOTIFY, WM_NCACTIVATE, (LPARAM)hwnd );
+@@ -2700,7 +2720,11 @@
+         return 0;
+ 
+     case WM_SETREDRAW:
+-        if (wparam) set_window_style_bits( hwnd, WS_VISIBLE, 0 );
++        if (wparam)
++        {
++            set_window_style_bits( hwnd, WS_VISIBLE, 0 );
++            repaint_changed_caption( hwnd );
++        }
+         else
+         {
+             NtUserRedrawWindow( hwnd, NULL, 0, RDW_ALLCHILDREN | RDW_VALIDATE );
+@@ -2768,8 +2792,7 @@
+         result = set_window_text( hwnd, (void *)lparam, ansi );
+         if (result)
+             NtUserNotifyWinEvent( EVENT_OBJECT_NAMECHANGE, hwnd, OBJID_WINDOW, CHILDID_SELF );
+-        if (result && (get_window_long( hwnd, GWL_STYLE ) & WS_CAPTION) == WS_CAPTION)
+-            handle_nc_paint( hwnd , (HRGN)1 );  /* repaint caption */
++        if (result) update_caption( hwnd );
+         break;
+ 
+     case WM_GETTEXTLENGTH:
+@@ -2822,8 +2845,7 @@
+ 
+     case WM_SETICON:
+         result = (LRESULT)set_window_icon( hwnd, wparam, (HICON)lparam );
+-        if ((get_window_long( hwnd, GWL_STYLE ) & WS_CAPTION) == WS_CAPTION)
+-            handle_nc_paint( hwnd , (HRGN)1 );  /* repaint caption */
++        update_caption( hwnd );
+         break;
+ 
+     case WM_GETICON:
+--- a/dlls/win32u/ntuser_private.h
++++ b/dlls/win32u/ntuser_private.h
+@@ -85,6 +85,7 @@
+ #define WIN_CHILDREN_MOVED        0x0040 /* children may have moved, ignore stored positions */
+ #define WIN_HAS_IME_WIN           0x0080 /* the window has been registered with imm32 */
+ #define WIN_LAYERED_CHILDREN      0x0100 /* descendant GDI surfaces require composition */
++#define WIN_CAPTION_CHANGED       0x0200 /* the caption changed while the window wasn't redrawn */
+ 
+ #define WND_OTHER_PROCESS ((WND *)1)  /* returned by get_win_ptr on unknown window handles */
+ #define WND_DESKTOP       ((WND *)2)  /* returned by get_win_ptr on the desktop window */
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -77,6 +77,7 @@
+ extern void fill_rect( HDC dc, const RECT *rect, HBRUSH hbrush );
+ extern void get_sys_popup_pos( HWND hwnd, RECT *rect );
+ extern LRESULT handle_nc_hit_test( HWND hwnd, POINT pt );
++extern void repaint_changed_caption( HWND hwnd );
+ 
+ /* hook.c */
+ extern LRESULT call_current_hook( HHOOK hhook, INT code, WPARAM wparam, LPARAM lparam );
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -2069,6 +2069,7 @@
+         user_driver->pSetWindowStyle( hwnd, offset, &style );
+         if (layered || (made_visible && !plain_child_window( hwnd ))) update_window_state( hwnd );
+         send_message( hwnd, WM_STYLECHANGED, offset, (LPARAM)&style );
++        if (offset == GWL_STYLE && made_visible) repaint_changed_caption( hwnd );
+     }
+ 
+     if (offset == GWLP_WNDPROC) return (ULONG_PTR)get_window_proc( (WNDPROC)retval, old_ansi, ansi );

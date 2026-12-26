@@ -683,3 +683,14 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   owner's owner that is gone. tests/misc/unlinked.c: 0.8.9's server hangs in it at 100% of a core. tests/misc/treestress.c in four
   prefixes at once, on a server built with AddressSanitizer that checks the whole tree after every request that can change it:
   8.4 million checks without an error.
+- 0334 (2026-12-26): new; winex11.drv notes a window's states while its WM_STATE request is pending, and requests them when the
+  window is mapped, after the hints that allow it to grow. When _NET_WM_STATE changes but none of the states does, the request is
+  repeated once. A window that is still minimized isn't taken for the active one. tests/misc/showmax.c, sequences with a wrong
+  end: KDE Plasma and Mutter 3 of 8 before, 0 after; Muffin 4 and 1. Bridge opened maximized in 3 of 3 starts.
+- 0335 (2026-12-26): new; win32u remembers what changed in the title bar (WM_SETTEXT, WM_SETICON, WM_NCACTIVATE) while the window
+  wasn't drawn, and sends WM_NCPAINT when WM_SETREDRAW or SetWindowLong switches that on again. tests/misc/caption.c: 7 of 9 cases
+  wrong before, 0 after, as on Windows 11. Lightroom Classic's title follows the module. Wine's user32 tests msg, win, dialog
+  and menu fail in the same lines before and after.
+- 0336 (2026-12-26): new; more ranges in dwrite's list of fallback fonts, with DejaVu and GNU FreeFont as second choices.
+  tests/dwrite/fallback.c: 9354 of 58118 characters had no font before, 1069 after, most of them emoji. Audition's status line
+  shows its signs. Wine's dwrite tests analyzer, font and layout: no failures, one todo done.
