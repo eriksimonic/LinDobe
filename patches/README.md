@@ -627,3 +627,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0317 (2026-12-25): new; dwrite: whitespace at line ends, trimming, underlines through objects, caret positions, points in
   right-to-left text and HitTestTextRange() like native. A text layout of spaces only crashed. Replaces the right-to-left
   search of 0017. tests/dwrite/caret.c: 360 of 375 texts as on Windows 11 (left: tabs, a zero width space, another font).
+- 0318 (2026-12-25): new; services.exe starts SamSs before the first automatic Win32 service, and StartService on a running
+  service answers without the startup lock. AGMService loads secur32, which starts SamSs, and waited 3 s for that lock.
