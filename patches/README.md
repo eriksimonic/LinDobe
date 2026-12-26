@@ -625,3 +625,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0317 (2026-12-25): new; dwrite: whitespace at line ends, trimming, underlines through objects, caret positions, points in
   right-to-left text and HitTestTextRange() like native. A text layout of spaces only crashed. Replaces the right-to-left
   search of 0017. tests/dwrite/caret.c: 360 of 375 texts as on Windows 11 (left: tabs, a zero width space, another font).
+- 0319 (2026-12-25): new; winewayland.drv exports tray icons as StatusNotifierItem over D-Bus, with a menu for double and
+  right click. Creative Cloud's icon was in a small window of its own. tests/misc/trayicon.c.
+- 0320 (2026-12-25): new; winewayland.drv makes the menu of a hidden owner a toplevel. As its subsurface it was never shown.
