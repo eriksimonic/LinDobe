@@ -1,0 +1,77 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] services: start the security service before other services.
+
+Adobe's AGMService starts automatically and loads secur32, which starts SamSs
+(lsass.exe) on demand. The startup lock is held until AGMService is running,
+so the request waited its full 3 seconds and failed ("Failed to start SamSs
+service"), at every start of Wine. On Windows SamSs always runs before other
+services. Start it before the first automatic Win32 service, and answer a
+request to start a running service without waiting for the lock.
+---
+--- a/programs/services/rpc.c
++++ b/programs/services/rpc.c
+@@ -1279,6 +1279,7 @@
+     LPCWSTR *lpServiceArgVectors)
+ {
+     struct sc_service_handle *service;
++    BOOL running;
+     DWORD err;
+ 
+     WINE_TRACE("(%p, %ld, %p)\n", hService, dwNumServiceArgs, lpServiceArgVectors);
+@@ -1289,6 +1290,13 @@
+     if (service->service_entry->config.dwStartType == SERVICE_DISABLED)
+         return ERROR_SERVICE_DISABLED;
+ 
++    /* don't wait for other services that are starting only to find that this one is running */
++    service_lock(service->service_entry);
++    running = service->service_entry->process && service->service_entry->status.dwCurrentState == SERVICE_RUNNING &&
++              WaitForSingleObject(service->service_entry->process->process, 0) == WAIT_TIMEOUT;
++    service_unlock(service->service_entry);
++    if (running) return ERROR_SERVICE_ALREADY_RUNNING;
++
+     if (!scmdatabase_lock_startup(service->service_entry->db, 3000))
+         return ERROR_SERVICE_DATABASE_LOCKED;
+ 
+--- a/programs/services/services.c
++++ b/programs/services/services.c
+@@ -406,8 +406,27 @@
+     return FALSE;
+ }
+ 
++/* On Windows the security service always runs before other services start. Here secur32 starts it on demand, which
++ * cannot work in a service that is being auto-started: the startup lock is held until that service is running. */
++static void start_security_service(struct scmdatabase *db)
++{
++    struct service_entry *service;
++    DWORD err;
++
++    scmdatabase_lock(db);
++    if ((service = scmdatabase_find_service(db, L"SamSs"))) grab_service(service);
++    scmdatabase_unlock(db);
++    if (!service) return;
++
++    if (service->config.dwStartType != SERVICE_DISABLED &&
++        (err = service_start(service, 0, NULL)) && err != ERROR_SERVICE_ALREADY_RUNNING)
++        WINE_WARN("Failed to start SamSs: %ld\n", err);
++    release_service(service);
++}
++
+ static void scmdatabase_autostart_services(struct scmdatabase *db)
+ {
++    BOOL security_started = FALSE;
+     struct service_entry **services_list;
+     unsigned int i = 0;
+     unsigned int size = 32;
+@@ -459,6 +478,12 @@
+             services_list[delayed_cnt++] = service;
+             continue;
+         }
++        if (!security_started && service->config.dwStartType == SERVICE_AUTO_START &&
++            (service->config.dwServiceType & SERVICE_WIN32))
++        {
++            start_security_service(db);
++            security_started = TRUE;
++        }
+         err = service_start(service, 0, NULL);
+         if (err != ERROR_SUCCESS)
+             WINE_FIXME("Auto-start service %s failed to start: %ld\n",

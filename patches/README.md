@@ -630,3 +630,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0319 (2026-12-25): new; winewayland.drv exports tray icons as StatusNotifierItem over D-Bus, with a menu for double and
   right click. Creative Cloud's icon was in a small window of its own. tests/misc/trayicon.c.
 - 0320 (2026-12-25): new; winewayland.drv makes the menu of a hidden owner a toplevel. As its subsurface it was never shown.
+- 0318 (2026-12-25): new; services.exe starts SamSs before the first automatic Win32 service, and StartService on a running
+  service answers without the startup lock. AGMService loads secur32, which starts SamSs, and waited 3 s for that lock.
