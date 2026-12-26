@@ -1,0 +1,353 @@
+winewayland: Minimized windows come back, with their picture.
+
+Follow-up to 0322. A window that calls SetWindowPos() when it is activated (Lightroom Classic does) sent the minimize request
+again before the configure event that restores it was handled. A click in the panel showed it for a moment, then it was
+minimized again.
+
+- The request is sent once.
+- The activation that restores a window is noted when its event arrives, so a later event doesn't hide it.
+- Only activations after the compositor has seen the request count. A window that was shown and minimized at once came back in
+  one of three runs, by the activation from showing it.
+- A minimized window keeps its last picture. Its Win32 size is 160x31 then, and it was drawn with that: the previews of the
+  panel and the first moment after a restore showed a title bar only.
+- The pointer can be on the window when it comes back. Its position is sent again then, clicks went to the place of minimized
+  windows before.
+- Compositors without minimized windows (Sway and Hyprland, they say so since version 5 of xdg_wm_base) ignore the request, but
+  the window was minimized for Win32 and nothing in it worked. It is restored at once there. With a compositor that is older
+  than that, a click on the window restores it.
+
+Tests: tests/misc/minstart.c, tests/misc/showmax.c. Lightroom Classic and Creative Cloud on KDE Plasma, the tests also on
+Mutter and Sway.
+
+--- a/dlls/winewayland.drv/wayland.c
++++ b/dlls/winewayland.drv/wayland.c
+@@ -122,10 +122,11 @@
+     {
+         /* Bind version 2 so that compositors (e.g., sway) can properly send tiled
+          * states, instead of falling back to (ab)using the maximized state.
+-         * Version 3 adds xdg_popup.reposition (0235: floating panels move). */
++         * Version 3 adds xdg_popup.reposition (0235: floating panels move).
++         * Version 5 tells whether the compositor can minimize a window. */
+         process_wayland.xdg_wm_base =
+             wl_registry_bind(registry, id, &xdg_wm_base_interface,
+-                             version < 3 ? version : 3);
++                             version < 5 ? version : 5);
+         xdg_wm_base_add_listener(process_wayland.xdg_wm_base, &xdg_wm_base_listener, NULL);
+     }
+     else if (strcmp(interface, "wl_shm") == 0)
+--- a/dlls/winewayland.drv/wayland_pointer.c
++++ b/dlls/winewayland.drv/wayland_pointer.c
+@@ -160,6 +160,8 @@
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     button_held = pointer->button_serial != 0;
++    pointer->last_x = sx;
++    pointer->last_y = sy;
+     pthread_mutex_unlock(&pointer->mutex);
+ 
+     if (!(hwnd = wayland_pointer_get_focused_hwnd())) return;
+@@ -170,6 +172,14 @@
+         return;
+     }
+ 
++    /* The pointer enters a minimized window as soon as the compositor shows it again. Its Win32 position is still the
++     * one of minimized windows then: wayland_pointer_window_restored sends the motion when it is back. */
++    if (surface->window.minimized)
++    {
++        wayland_win_data_release(data);
++        return;
++    }
++
+     window_rect = &surface->window.rect;
+ 
+     screen = map_point_from_surface(surface, screen);
+@@ -212,6 +222,25 @@
+     pointer_end_app_move(FALSE);
+ }
+ 
++/* tells the application where the pointer is on a window that is no longer minimized */
++void wayland_pointer_window_restored(HWND hwnd)
++{
++    static const INPUT flush = { .type = INPUT_MOUSE, .mi.dwFlags = MOUSEEVENTF_MOVE_NOCOALESCE };
++    struct wayland_pointer *pointer = &process_wayland.pointer;
++    wl_fixed_t x, y;
++    BOOL focused;
++
++    pthread_mutex_lock(&pointer->mutex);
++    focused = pointer->focused_hwnd == hwnd && !pointer->relative_mode;
++    x = pointer->last_x;
++    y = pointer->last_y;
++    pthread_mutex_unlock(&pointer->mutex);
++
++    if (!focused) return;
++    pointer_handle_motion_internal(x, y);
++    NtUserSendHardwareInput(NULL, SEND_HWMSG_RAWINPUT, &flush, 0); /* win32u accumulates motion by thread */
++}
++
+ static void pointer_handle_motion(void *data, struct wl_pointer *wl_pointer,
+                                   uint32_t time, wl_fixed_t sx, wl_fixed_t sy)
+ {
+@@ -279,6 +308,7 @@
+                                   uint32_t state)
+ {
+     struct wayland_pointer *pointer = &process_wayland.pointer;
++    struct wayland_win_data *win_data;
+     INPUT input = {0};
+     HWND hwnd;
+ 
+@@ -286,6 +316,20 @@
+ 
+     if (!(hwnd = wayland_pointer_get_focused_hwnd())) return;
+ 
++    /* a window that can be clicked is not minimized for the compositor: it ignored the request */
++    if (state == WL_POINTER_BUTTON_STATE_PRESSED && (win_data = wayland_win_data_get(hwnd)))
++    {
++        BOOL minimized = win_data->wayland_surface && win_data->wayland_surface->window.minimized;
++
++        wayland_win_data_release(win_data);
++        if (minimized)
++        {
++            TRACE("hwnd=%p restoring from minimize\n", hwnd);
++            NtUserPostMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
++            return;
++        }
++    }
++
+     input.type = INPUT_MOUSE;
+ 
+     switch (button)
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -215,7 +215,9 @@
+         SetRect(&surface->pending.rect, 0, 0, width, height);
+         surface->pending.state = config_state;
+         surface->activated = activated;
+-        if (!activated) surface->minimize_inactive = TRUE;
++        if (surface->minimize_callback) TRACE("hwnd=%p the minimize request is still on its way\n", hwnd);
++        else if (!activated) surface->minimize_inactive = TRUE;
++        else if (surface->minimize_requested && surface->minimize_inactive) surface->minimize_restore = TRUE;
+     }
+ 
+     wayland_win_data_release(data);
+@@ -226,10 +228,44 @@
+     NtUserPostMessage((HWND)data, WM_SYSCOMMAND, SC_CLOSE, 0);
+ }
+ 
++static void xdg_toplevel_handle_configure_bounds(void *data, struct xdg_toplevel *xdg_toplevel,
++                                                 int32_t width, int32_t height)
++{
++}
++
++static void xdg_toplevel_handle_wm_capabilities(void *private, struct xdg_toplevel *xdg_toplevel,
++                                                struct wl_array *capabilities)
++{
++    BOOL no_minimize = TRUE, restore = FALSE;
++    struct wayland_surface *surface;
++    struct wayland_win_data *data;
++    HWND hwnd = private;
++    uint32_t *capability;
++
++    wl_array_for_each(capability, capabilities)
++        if (*capability == XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE) no_minimize = FALSE;
++
++    TRACE("hwnd=%p no_minimize=%d\n", hwnd, no_minimize);
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++
++    if ((surface = data->wayland_surface) && surface->xdg_toplevel == xdg_toplevel)
++    {
++        surface->no_minimize = no_minimize;
++        restore = no_minimize && surface->minimize_requested;  /* a window that started minimized */
++    }
++
++    wayland_win_data_release(data);
++
++    if (restore) NtUserPostMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
++}
++
+ static const struct xdg_toplevel_listener xdg_toplevel_listener =
+ {
+     xdg_toplevel_handle_configure,
+-    xdg_toplevel_handle_close
++    xdg_toplevel_handle_close,
++    xdg_toplevel_handle_configure_bounds,
++    xdg_toplevel_handle_wm_capabilities
+ };
+ 
+ /* Render scale for a compositor scale (LinDobe). With WINE_WAYLAND_SCALE_UP=1, windows render at the next
+@@ -351,6 +387,45 @@
+     return NULL;
+ }
+ 
++static void minimize_callback_done(void *private, struct wl_callback *callback, uint32_t serial)
++{
++    struct wayland_win_data *data;
++
++    if (!(data = wayland_win_data_get(private))) return;
++    /* otherwise it was destroyed with the toplevel */
++    if (data->wayland_surface && data->wayland_surface->minimize_callback == callback)
++    {
++        wl_callback_destroy(callback);
++        data->wayland_surface->minimize_callback = NULL;
++        /* an inactive window comes back with the next activation, an active one has to lose it first */
++        data->wayland_surface->minimize_inactive = !data->wayland_surface->activated;
++    }
++    wayland_win_data_release(data);
++}
++
++static const struct wl_callback_listener minimize_callback_listener = { minimize_callback_done };
++
++/**********************************************************************
++ *          wayland_surface_set_minimized
++ *
++ * Minimizes the window. It is restored when the compositor activates it, but the activation of a window that has just been
++ * shown can still be on its way. Only what comes after the compositor has seen the request counts.
++ */
++void wayland_surface_set_minimized(struct wayland_surface *surface)
++{
++    struct wl_display *wrapper;
++
++    if (surface->minimize_callback) wl_callback_destroy(surface->minimize_callback);
++    surface->minimize_callback = NULL;
++    xdg_toplevel_set_minimized(surface->xdg_toplevel);
++
++    if (!(wrapper = wl_proxy_create_wrapper(process_wayland.wl_display))) return;
++    wl_proxy_set_queue((struct wl_proxy *)wrapper, process_wayland.wl_event_queue);
++    if ((surface->minimize_callback = wl_display_sync(wrapper)))
++        wl_callback_add_listener(surface->minimize_callback, &minimize_callback_listener, surface->hwnd);
++    wl_proxy_wrapper_destroy(wrapper);
++}
++
+ /**********************************************************************
+  *          wayland_surface_destroy
+  *
+@@ -992,6 +1067,9 @@
+ 
+     surface->content_width = 0;
+     surface->content_height = 0;
++    surface->activated = surface->minimize_requested = surface->minimize_restore = surface->no_minimize = FALSE;
++    if (surface->minimize_callback) wl_callback_destroy(surface->minimize_callback);
++    surface->minimize_callback = NULL;
+ 
+     wl_display_flush(process_wayland.wl_display);
+ }
+@@ -1899,6 +1977,7 @@
+         break;
+     case WAYLAND_SURFACE_ROLE_TOPLEVEL:
+         if (!surface->xdg_surface) break; /* surface role has been cleared */
++        if (wayland_surface_keeps_contents(surface)) return FALSE;
+         if (!wayland_surface_reconfigure_xdg(surface, rect)) return FALSE;
+         break;
+     case WAYLAND_SURFACE_ROLE_SUBSURFACE:
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -131,6 +131,7 @@
+     struct wayland_cursor cursor;
+     double accum_x;
+     double accum_y;
++    wl_fixed_t last_x, last_y; /* last position on the focused surface */
+     pthread_mutex_t mutex;
+ };
+ 
+@@ -334,8 +335,11 @@
+     struct wayland_surface_config pending, requested, processing, current;
+     BOOL resizing;
+     BOOL activated;           /* in the last configure */
+-    BOOL minimize_requested;
++    BOOL minimize_requested;  /* sent, not repeated until the window is restored */
+     BOOL minimize_inactive;   /* not active at some point since the minimize */
++    BOOL minimize_restore;    /* activated after that */
++    BOOL no_minimize;         /* the compositor has no minimized windows */
++    struct wl_callback *minimize_callback;  /* the compositor hasn't seen the request yet */
+     struct wayland_window_config window;
+     int content_width, content_height;   /* window size the attached buffer was last shown at, 0 without a buffer */
+     int buffer_width, buffer_height;     /* size of the attached buffer */
+@@ -389,6 +393,7 @@
+ 
+ struct wayland_surface *wayland_surface_create(HWND hwnd);
+ void wayland_surface_destroy(struct wayland_surface *surface);
++void wayland_surface_set_minimized(struct wayland_surface *surface);
+ void wayland_surface_make_toplevel(struct wayland_surface *surface);
+ void wayland_surface_make_subsurface(struct wayland_surface *surface,
+                                      struct wayland_surface *parent);
+@@ -430,6 +435,13 @@
+     return surface->role == WAYLAND_SURFACE_ROLE_TOPLEVEL && surface->xdg_toplevel;
+ }
+ 
++/* A minimized window keeps its last picture, for the preview in the panel and the moment before it is drawn again. Its
++ * window is a title bar of 160x31 then. One that started minimized has nothing else to show. */
++static inline BOOL wayland_surface_keeps_contents(struct wayland_surface *surface)
++{
++    return wayland_surface_is_toplevel(surface) && surface->window.minimized && surface->content_width;
++}
++
+ /**********************************************************************
+  *          Wayland SHM buffer
+  */
+@@ -495,6 +507,7 @@
+ void wayland_pointer_init(struct wl_pointer *wl_pointer);
+ void wayland_pointer_deinit(void);
+ void wayland_pointer_clear_constraint(void);
++void wayland_pointer_window_restored(HWND hwnd);
+ 
+ /**********************************************************************
+  *          Wayland text input
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -385,14 +385,17 @@
+         {
+             xdg_toplevel_set_fullscreen(surface->xdg_toplevel, NULL);
+         }
+-        if (surface->window.minimized)
++        if (!surface->window.minimized) surface->minimize_requested = FALSE;
++        else if (!surface->minimize_requested)
+         {
+-            /* an inactive window comes back with the next activation, an active one has to lose it first */
+-            if (!surface->minimize_requested) surface->minimize_inactive = !surface->activated;
++            /* Only once: Lightroom Classic changes its frame when it is activated, before the configure that restores
++             * it is handled. Another request then minimized the window again at every click in the panel. */
+             surface->minimize_requested = TRUE;
+-            xdg_toplevel_set_minimized(surface->xdg_toplevel);
++            surface->minimize_restore = FALSE;
++            /* Tiling compositors ignore the request. The window stayed on the screen, and nothing in it worked. */
++            if (surface->no_minimize) NtUserPostMessage(surface->hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
++            else wayland_surface_set_minimized(surface);
+         }
+-        else surface->minimize_requested = FALSE;
+     }
+     else
+     {
+@@ -955,15 +958,20 @@
+                               surface->window.minimized;
+     if (restoring_from_minimize)
+     {
+-        BOOL restore = surface->activated && surface->minimize_inactive;
++        BOOL restore = surface->minimize_restore;
+ 
+         TRACE("hwnd=%p %s\n", hwnd, restore ? "restoring from minimize" : "stays minimized");
++        surface->minimize_restore = FALSE;
+         surface->current = surface->processing;
+         memset(&surface->processing, 0, sizeof(surface->processing));
+         xdg_surface_ack_configure(surface->xdg_surface,
+                                   surface->current.serial);
+         wayland_win_data_release(data);
+-        if (restore) send_message(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
++        if (restore)
++        {
++            send_message(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
++            wayland_pointer_window_restored(hwnd);
++        }
+         return;
+     }
+ 
+@@ -1334,6 +1342,10 @@
+              * a surface it did not show, and none was left to draw with once it was shown. */
+             committed = TRUE;
+         }
++        else if (wayland_surface_keeps_contents(wayland_surface))
++        {
++            committed = TRUE;
++        }
+         else if (wayland_surface_reconfigure(wayland_surface))
+         {
+             wayland_surface_attach_shm(wayland_surface, shm_buffer, damage_region);

@@ -284,6 +284,9 @@ to WineHQ; help with that is very welcome.
 | 0325 | winewayland | Native Wayland mode: a layered window that was drawn before it was shown appears, and moves. On COSMIC Lightroom Classic's filmstrip shadow was a dark box over the title |
 | 0326 | user32 | Text shortened in the middle and then at the end no longer ends the program when nothing fits (Lightroom Classic in a narrow window) |
 | 0327 | winewayland | Native Wayland mode: a click-through overlay such as Lightroom Classic's Loupe Info is a part of its window, not a popup |
+| 0330 | winewayland | Native Wayland mode: a minimized window comes back with one click in the panel, with its picture and the right mouse position. Lightroom Classic was minimized again at once. On desktops without minimized windows (Sway, Hyprland) the window stays usable |
+| 0331 | comdlg32 | The desktop's file dialogs give the program the chosen file type and the right name, belong to its window where the desktop can do that, and Wine's dialog steps in when the portal ends |
+| 0332 | winewayland | Native Wayland mode: windows that cover the whole screen, as without a panel, can be maximized and restored with their buttons, a double click and the desktop's shortcuts |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
