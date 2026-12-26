@@ -640,3 +640,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   had for ThreadIsIoPending is gone. poolread.c on Windows 11: still pending after 9 s, as with the patch.
 - 0322 (2026-12-26): new; winewayland.drv restores a minimized window only when the compositor activates it. Every
   configure event did it, and COSMIC sends one when it minimizes a maximized window. tests/misc/minmax.c.
+  Checked before the merge: KDE Plasma came back 3 of 3 before and 0 of 3 after, and its task bar restores the window
+  maximized; GNOME's Mutter 51 2 of 3 and 0 of 3; Creative Cloud on KDE.
