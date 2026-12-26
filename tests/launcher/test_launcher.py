@@ -27,6 +27,10 @@ if name == 'wine' and args == ['tasklist']:
     counter.write_text(str(count))
     if os.environ.get('TEST_RUNNING') == '1' and count <= int(os.environ.get('TEST_EXIT_AFTER', '100')):
         print(os.environ.get('TEST_EXE', 'Photoshop.exe') + ' 1234 Console')
+elif name == 'wine' and args[:1] == ['tasklist'] and os.environ.get('TEST_LEFTOVER') == '1':
+    if os.fork() == 0:   # a process that Wine's end left behind keeps the output open
+        os.setsid()
+        os.execv('/usr/bin/sleep', ['sleep', '12'])
 elif name == 'wine' and args[:2] == ['reg', 'query']:
     if args[2:] != [r'HKCU\\Software\\Wine\\Drivers', '/v', 'Graphics']:
         sys.exit(1)
@@ -204,6 +208,11 @@ class LauncherTests(unittest.TestCase):
         self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
+
+    def test_leftover_of_wine_does_not_hold_the_launcher(self):
+        self.env['TEST_LEFTOVER'] = '1'
+        self.run_script('bin/lindobe', 'photoshop', self.file)   # gives up after 10 s
+        self.assertEqual(len(self.launches()), 1)
 
     def test_multiple_files_keep_argument_boundaries(self):
         other = self.root / 'Another file.psd'

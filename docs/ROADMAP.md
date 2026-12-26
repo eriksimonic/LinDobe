@@ -122,7 +122,7 @@ Dates after M2 depend on what the checklists show.
 
 - **AMD and Intel GPUs:** the biggest gap. Run `lindobe report` and send a
   [compatibility report](../../../issues/new?template=compatibility.yml), even if "it starts
-  and crashes" is all there is to say.
+  and crashes" is all there is to say. [What to try with a Radeon](https://github.com/le-birnes/LinDobe/issues/224).
 - **Other distributions and Wayland sessions:** try `CCINSTALLER.flatpak` and use its "Report a problem" button;
   a report tells us more than you think.
 - **Your real workflow:** if you use an app daily, tell us what you do in it and what breaks.
