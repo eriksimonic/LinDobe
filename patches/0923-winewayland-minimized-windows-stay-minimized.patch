@@ -1,0 +1,105 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: a minimized window comes back only when it is activated.
+
+With an app-initiated minimize, every configure event that followed was taken for a restore. Compositors also
+send one because of the minimize itself: the window is no longer active, and COSMIC takes a maximized window out
+of its maximized state first. A maximized Lightroom or Creative Cloud came back about 6 ms after a click on its
+minimize button. GNOME did the same with every window.
+
+Restore only when the compositor activates the window, after it was inactive at some point since the minimize.
+Other configure events are acked and change nothing.
+
+Test: tests/misc/minmax.c
+---
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -333,6 +333,9 @@
+ 
+     struct wayland_surface_config pending, requested, processing, current;
+     BOOL resizing;
++    BOOL activated;           /* in the last configure */
++    BOOL minimize_requested;
++    BOOL minimize_inactive;   /* not active at some point since the minimize */
+     struct wayland_window_config window;
+     int content_width, content_height;   /* window size the attached buffer was last shown at, 0 without a buffer */
+     int buffer_width, buffer_height;     /* size of the attached buffer */
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -177,6 +177,7 @@
+     uint32_t *state;
+     enum wayland_surface_config_state config_state = 0;
+     struct wayland_win_data *data;
++    BOOL activated = FALSE;
+ 
+     wl_array_for_each(state, states)
+     {
+@@ -197,12 +198,15 @@
+         case XDG_TOPLEVEL_STATE_FULLSCREEN:
+             config_state |= WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN;
+             break;
++        case XDG_TOPLEVEL_STATE_ACTIVATED:
++            activated = TRUE;
++            break;
+         default:
+             break;
+         }
+     }
+ 
+-    TRACE("hwnd=%p %dx%d,%#x\n", hwnd, width, height, config_state);
++    TRACE("hwnd=%p %dx%d,%#x activated %d\n", hwnd, width, height, config_state, activated);
+ 
+     if (!(data = wayland_win_data_get(hwnd))) return;
+ 
+@@ -210,6 +214,8 @@
+     {
+         SetRect(&surface->pending.rect, 0, 0, width, height);
+         surface->pending.state = config_state;
++        surface->activated = activated;
++        if (!activated) surface->minimize_inactive = TRUE;
+     }
+ 
+     wayland_win_data_release(data);
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -387,8 +387,12 @@
+         }
+         if (surface->window.minimized)
+         {
++            /* an inactive window comes back with the next activation, an active one has to lose it first */
++            if (!surface->minimize_requested) surface->minimize_inactive = !surface->activated;
++            surface->minimize_requested = TRUE;
+             xdg_toplevel_set_minimized(surface->xdg_toplevel);
+         }
++        else surface->minimize_requested = FALSE;
+     }
+     else
+     {
+@@ -941,19 +945,25 @@
+      * the configure to avoid a protocol violation and send SC_RESTORE so
+      * Win32 runs the full restore sequence (clearing WS_MINIMIZE, restoring
+      * position/size, sending WM_SIZE, etc.), which triggers a new configure
+-     * cycle. */
++     * cycle.
++     * Compositors also send a configure because of the minimize itself: the
++     * window is no longer active, and COSMIC takes a maximized window out of
++     * its maximized state first. Only a window that becomes active again is
++     * being restored, any other configure is just acked. */
+     restoring_from_minimize = surface->window.rect.left <= -32000 &&
+                               surface->window.rect.top  <= -32000 &&
+                               surface->window.minimized;
+     if (restoring_from_minimize)
+     {
+-        TRACE("hwnd=%p restoring from minimize\n", hwnd);
++        BOOL restore = surface->activated && surface->minimize_inactive;
++
++        TRACE("hwnd=%p %s\n", hwnd, restore ? "restoring from minimize" : "stays minimized");
+         surface->current = surface->processing;
+         memset(&surface->processing, 0, sizeof(surface->processing));
+         xdg_surface_ack_configure(surface->xdg_surface,
+                                   surface->current.serial);
+         wayland_win_data_release(data);
+-        send_message(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
++        if (restore) send_message(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
+         return;
+     }
+ 

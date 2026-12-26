@@ -656,3 +656,4 @@ Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe
 - 0920 (2026-12-25): new; winewayland.drv shows tray icons in the desktop's panel (StatusNotifierItem over D-Bus) and balloons as notifications.
 - 0921 (2026-12-25): new; winewayland.drv shows the menu of a program that has no visible window.
 - 0922 (2026-12-25): new; idle thread pool workers with pending I/O don't exit, which canceled that I/O after 5 seconds (DxO PureRAW lost its helper process while processing a photo).
+- 0923 (2026-12-26): new; winewayland.drv restores a minimized window only when the compositor activates it. Every configure event did it, and COSMIC sends one when it minimizes a maximized window: Lightroom and Creative Cloud came back at once. tests/misc/minmax.c.
