@@ -642,6 +642,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   configure event did it, and COSMIC sends one when it minimizes a maximized window. tests/misc/minmax.c.
   Checked before the merge: KDE Plasma came back 3 of 3 before and 0 of 3 after, and its task bar restores the window
   maximized; GNOME's Mutter 51 2 of 3 and 0 of 3; Creative Cloud on KDE.
+- 0323 (2026-12-26): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
+  then xdg-open) with NativeFileManager = "y", Wine's explorer window without one or without it. tests/misc/hostdlg.c.
+- 0324 (2026-12-26): new; the portal file dialogs of 0060a/b keep the program responsive,
+  show real paths, turn places in linked profile folders into C:\users\... paths and add the default extension.
+  Both are off in Wine. setup-prefix.sh turns them on in a new prefix, `lindobe files` (bin/files.sh) in any.
 - 0325 (2026-12-26): new; winewayland attaches the last contents of a layered subsurface when it is shown, draws it again
   when it is moved, and attaches nothing to a hidden one. tests/misc/layeredshow.c: 4 of 4 cases wrong before on COSMIC.
   Checked before the merge: 4 wrong before and 4 right after on KDE Plasma and on Sway 1.12, too.
