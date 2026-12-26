@@ -638,3 +638,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   pending. Its exit canceled that I/O (ERROR_OPERATION_ABORTED) after 5 s. tests/misc/poolread.c fails before and passes
   after, tests/misc/pipeping.c counts lost messages. Added before the merge: the todo that Wine's kernel32 thread test
   had for ThreadIsIoPending is gone. poolread.c on Windows 11: still pending after 9 s, as with the patch.
+- 0322 (2026-12-26): new; winewayland.drv restores a minimized window only when the compositor activates it. Every
+  configure event did it, and COSMIC sends one when it minimizes a maximized window. tests/misc/minmax.c.
