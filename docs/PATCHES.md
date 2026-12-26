@@ -282,6 +282,8 @@ to WineHQ; help with that is very welcome.
 | 0325 | winewayland | Native Wayland mode: a layered window that was drawn before it was shown appears, and moves. On COSMIC Lightroom Classic's filmstrip shadow was a dark box over the title |
 | 0326 | user32 | Text shortened in the middle and then at the end no longer ends the program when nothing fits (Lightroom Classic in a narrow window) |
 | 0327 | winewayland | Native Wayland mode: a click-through overlay such as Lightroom Classic's Loupe Info is a part of its window, not a popup |
+| 0328 | server, win32u | Parent, owner, children and neighbours of a window are in shared memory, so `GetWindow` needs no call to the server. Lightroom Classic walks its windows tens of thousands of times a second |
+| 0329 | win32u, winewayland | A window's picture is sent again only when its shape changed, not after every move of a child window, and only the changed part of the shape is copied |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

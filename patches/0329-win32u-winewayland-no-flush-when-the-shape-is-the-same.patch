@@ -1,0 +1,75 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] win32u/winewayland: Skip redundant shape flushes and full-surface shape copies.
+
+1. set_window_surface_shape() (called on every SetWindowPos via
+   update_surface_region()) previously called window_surface_flush()
+   unconditionally even when the window shape did not change, causing
+   synchronous Wayland SHM copies and 3-buffer VSync stalls during
+   bursts of child-window SetWindowPos calls. Only flush when the shape
+   actually changed.
+2. wayland_window_surface_flush() passed the full surface rect instead
+   of dirty to wayland_shm_buffer_copy_shape(), scanning all pixels
+   (e.g. 3840x2160) on every small damage update even when the shape
+   had not changed. Pass dirty when !shape_changed and the previous
+   buffer already had the same format.
+---
+--- a/dlls/win32u/dce.c
++++ b/dlls/win32u/dce.c
+@@ -910,6 +910,8 @@
+ 
+ static void set_window_surface_shape( struct window_surface *surface, HRGN shape_region, BOOL flush )
+ {
++    BOOL changed = FALSE;
++
+     window_surface_lock( surface );
+ 
+     if (!shape_region && surface->shape_region)
+@@ -917,17 +919,19 @@
+         NtGdiDeleteObjectApp( surface->shape_region );
+         surface->shape_region = 0;
+         surface->bounds = surface->rect;
++        changed = TRUE;
+     }
+     else if (shape_region && !NtGdiEqualRgn( shape_region, surface->shape_region ))
+     {
+         if (!surface->shape_region) surface->shape_region = NtGdiCreateRectRgn( 0, 0, 0, 0 );
+         NtGdiCombineRgn( surface->shape_region, shape_region, 0, RGN_COPY );
+         surface->bounds = surface->rect;
++        changed = TRUE;
+     }
+ 
+     window_surface_unlock( surface );
+ 
+-    if (flush) window_surface_flush( surface );
++    if (flush && changed) window_surface_flush( surface );
+ }
+ 
+ void window_surface_set_shape( struct window_surface *surface, HRGN shape_region )
+--- a/dlls/winewayland.drv/window_surface.c
++++ b/dlls/winewayland.drv/window_surface.c
+@@ -375,7 +375,7 @@
+     RECT surface_rect = {.right = color_info->bmiHeader.biWidth, .bottom = abs(color_info->bmiHeader.biHeight)};
+     struct wayland_window_surface *wws = wayland_window_surface_cast(window_surface);
+     struct wayland_shm_buffer *shm_buffer = NULL, *latest_buffer;
+-    BOOL flushed = FALSE;
++    BOOL flushed = FALSE, full_shape = TRUE;
+     HRGN surface_damage_region = NULL;
+     HRGN copy_from_window_region;
+     uint32_t buffer_format;
+@@ -429,6 +429,7 @@
+         /* ... and use the window_surface as the source of pixel data contained
+          * in the flush bounds. */
+         copy_from_window_region = surface_damage_region;
++        if (!shape_changed && latest_buffer->format == shm_buffer->format) full_shape = FALSE;
+         wayland_shm_buffer_unref(latest_buffer);
+     }
+     else
+@@ -441,7 +442,7 @@
+ 
+     wayland_shm_buffer_copy_data(shm_buffer, color_bits, &surface_rect, copy_from_window_region,
+                                  shape_bits && !wws->layered);
+-    if (shape_bits) wayland_shm_buffer_copy_shape(shm_buffer, rect, shape_info, shape_bits);
++    if (shape_bits) wayland_shm_buffer_copy_shape(shm_buffer, full_shape ? rect : dirty, shape_info, shape_bits);
+ 
+     NtGdiSetRectRgn(shm_buffer->damage_region, 0, 0, 0, 0);
+ 

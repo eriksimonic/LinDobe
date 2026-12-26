@@ -651,3 +651,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0327 (2026-12-26): new; winewayland's floating_panel_parent (0235) leaves out WS_EX_TRANSPARENT windows.
   tests/misc/wloverlay.c.
   Checked with Lightroom Classic on KDE: the Loupe Info text, menus above it, a change of module, minimize and restore.
+- 0328 (2026-12-26): new; window_shm_t has parent, owner, first and last child, next and previous sibling, and
+  get_window_relative reads them (3.3 us before, 0.05 us after). Server protocol 973. tests/misc/wintree.c also compares
+  the order with EnumChildWindows while windows are moved, hidden, reparented and destroyed.
+- 0329 (2026-12-26): new; set_window_surface_shape flushes only when the shape changed, and winewayland copies the shape
+  only for the dirty rectangle then. SetWindowPos of a child in a shaped window: 317 us before, 55 us after (wintree.c).
