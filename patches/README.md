@@ -586,10 +586,50 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0299 (2026-12-25): new; mountmgr gives a drive the serial number of the disk that holds it: st_dev instead of st_rdev (0
   for every directory), and the mounted device from mountinfo for btrfs subvolumes. `wine wmic diskdrive get
   index,serialnumber`: C: had the serial of the disk listed last, so DxO PureRAW 6 lost its activation.
+- 0300, 0301 (2026-12-25): new; win32u draws caption buttons, the window frame and the line inside it flat, in the colours of
+  the title bar and the border.
+- 0302 (2026-12-25): new; win32u draws flat menus with round corners, a round grey highlight, quiet lines and more room, in
+  light and dark palettes. In a dark menu, separators and arrows of items that a program draws itself are drawn again
+  (Photoshop: white lines, black arrows). 3D menus and menus with a background brush are unchanged.
+- 0303 (2026-12-25): new; winewayland makes menus, combo box lists, tooltips and menus drawn by the application an
+  xdg_popup (0235), a submenu one of its menu. As subsurfaces COSMIC cut them off at the window's edge (the menu of a
+  photo in Lightroom). tests/misc/edgemenu.c.
+- 0304 (2026-12-25): new; uxtheme turns the lightness of the theme's images and colours around in a dark palette
+  (config/dark-colors.reg), and themed tabs use the system text colour. Light palettes look as before.
+- 0305 (2026-12-25): new; a double-buffered list view always fills its background (black area in Lightroom's Export).
+- 0306 (2026-12-25): new; colours that Lightroom computes or fixes for light dialogs follow a dark palette (gdi32,
+  gdiplus). Only in lightroom.exe, and only with the bluish dialog colour of config/dark-colors.reg.
+- 0307 (2026-12-25): new; win32u scroll bar controls keep the direction they were created with. Lightroom Classic clears
+  SBS_VERT later, and its dialogs had horizontal bars in a vertical space. tests/misc/controls.c.
+- 0308 (2026-12-25): new; comctl32 v6 draws a themed drop-down list as one button with an arrow, the focus as a border.
+- 0309 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
+  in a dark palette. Light palettes still use the theme's images.
+- 0310 (2026-12-25): new; server: set_foreground_window refuses a hidden WS_EX_NOACTIVATE window of another process, also of
+  a child, unless it has the later user input. Adobe Desktop Service does that about 135 s after Photoshop starts it;
+  Photoshop then answered the next WM_MOUSEACTIVATE with MA_NOACTIVATEANDEAT. tests/misc/fgsteal.c: 4 failures before, 0 after.
+- 0311 (2026-12-25): new; what 0300, 0301, 0302, 0304, 0308 and 0309 draw depends on ModernLook in
+  HKCU\Software\Wine\LinDobe, set by config/*-colors.reg (bin/theme.sh). Without it the pictures of menus, lists and
+  winecfg are identical to 0.8.8. 0303, 0305 and 0307 are fixes and always on.
+- 0312 (2026-12-25): new library; reports success for MddBootstrapInitialize, so DxO PureRAW 6 uses the runtime DLLs in its
+  own folder. Contributed (#212). Only PureRAWv6.exe prefers it to its own copy (config/pureraw.reg, bin/pureraw.sh).
+- 0313 (2026-12-25): new; winhttp spells the names of 34 known response headers like Windows in the raw headers
+  (`content-encoding` becomes `Content-Encoding`), others stay as received. Creative Cloud compares with exact case: it
+  took its compressed product list (FFC v6) for invalid and used the saved one forever. tests/winhttp/headercase.c: 48
+  lines different from Windows 11 before, 1 after (Windows drops spaces at the end of a value).
+- 0314 (2026-12-25): new; server, shell32: deleting or renaming a symbolic link acts on the link, as Windows does with a
+  junction, not on the folder or file behind it. RemoveDirectory on a link removed the real folder, SHFileOperation emptied
+  it. tests/misc/linkdir.c (linkdir.ps1 and linkdir.sh make the links): as Windows 11, except that links to nothing are invisible.
+- 0315 (2026-12-25): new; dwrite: lines break around inline objects like native, and objects are measured again after every
+  setting call. Photoshop's Adjustments panel had "Presets" and "Single adjustments" on top of each other.
+  tests/dwrite/inlinebreak.c (104 of 134 lines different before, 4 of 141 now) and inlinesize.c (1 of 49).
+- 0316 (2026-12-25): new; win32u scroll bar controls are invalidated when the mouse gets to another part or leaves, and not
+  drawn at once. Photoshop paints its own in WM_PAINT; they turned white. tests/misc/scrollpaint.c.
+- 0317 (2026-12-25): new; dwrite: whitespace at line ends, trimming, underlines through objects, caret positions, points in
+  right-to-left text and HitTestTextRange() like native. A text layout of spaces only crashed. Replaces the right-to-left
+  search of 0017. tests/dwrite/caret.c: 360 of 375 texts as on Windows 11 (left: tabs, a zero width space, another font).
 
 Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe patches never take their numbers.
 
-- 0901 (local): win32u: flat caption buttons and window frame in the dark border colours.
 - 0902 (local): win32u/server: cache window tree handles (parent, owner, first_child, last_child, next_sibling,
   prev_sibling) in window_shm_t so get_window_relative (GetWindow) reads shared memory lock-free instead of
   making a REQ_get_window_tree wineserver round-trip per call (~120k context switches/sec in Lightroom).
@@ -606,30 +646,12 @@ Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe
   above other apps.
 - 0906 (2026-12-25): new; winewayland draws a layered subsurface again when it is shown or moved. Drawn while hidden, it
   did not appear, or COSMIC showed it at 0,0 (a dark box over Lightroom's title). tests/misc/layeredshow.c.
-- 0907 (2026-12-25): new; win32u draws the line inside the window border and under the title bar in the border colour, not
-  the button face (white lines in a dark theme).
-- 0908 (2026-12-25): new; winewayland makes menus, combo box lists, tooltips and menus drawn by the application an
-  xdg_popup (0235), a submenu one of its menu. As subsurfaces COSMIC cut them off at the window's edge (the menu of a
-  photo in Lightroom). tests/misc/edgemenu.c.
 - 0909 (2026-12-25): new; winewayland shows the last contents of a layered window at once when it is shown (0906 could
   wait forever for a frame callback), and attaches no buffers to a hidden window.
-- 0910 (2026-12-25): new; win32u draws flat menus with round corners, a round grey highlight, quiet lines and more room, in
-  light and dark palettes. In a dark menu, separators and arrows of items that a program draws itself are drawn again
-  (Photoshop: white lines, black arrows). 3D menus and menus with a background brush are unchanged.
 - 0911 (2026-12-25): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
   then xdg-open), Wine's explorer window as before without one or with NativeFileManager = "n". tests/misc/hostdlg.c.
 - 0912 (2026-12-25): new; the portal file dialogs of 0060a/b are on by default ("auto"), keep the program responsive,
   show real paths, turn places in linked profile folders into C:\users\... paths and add the default extension.
-- 0913 (2026-12-25): new; uxtheme turns the lightness of the theme's images and colours around in a dark palette
-  (config/dark-colors.reg), and themed tabs use the system text colour. Light palettes look as before.
-- 0914 (2026-12-25): new; a double-buffered list view always fills its background (black area in Lightroom's Export).
-- 0915 (2026-12-25): new; colours that Lightroom computes or fixes for light dialogs follow a dark palette (gdi32,
-  gdiplus). Only in lightroom.exe, and only with the bluish dialog colour of config/dark-colors.reg.
-- 0916 (2026-12-25): new; win32u scroll bar controls keep the direction they were created with. Lightroom Classic clears
-  SBS_VERT later, and its dialogs had horizontal bars in a vertical space. tests/misc/controls.c.
-- 0917 (2026-12-25): new; comctl32 v6 draws a themed drop-down list as one button with an arrow, the focus as a border.
-- 0918 (2026-12-25): new; uxtheme draws buttons, fields, drop-down lists, scroll bars and sliders flat with round corners
-  in a dark palette. Light palettes still use the theme's images.
 - 0919 (2026-12-25): new; services.exe starts SamSs before other automatic services, so Adobe's AGMService no longer holds up every start of Wine for 3 seconds.
 - 0920 (2026-12-25): new; winewayland.drv shows tray icons in the desktop's panel (StatusNotifierItem over D-Bus) and balloons as notifications.
 - 0921 (2026-12-25): new; winewayland.drv shows the menu of a program that has no visible window.

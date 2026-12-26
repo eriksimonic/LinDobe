@@ -1,0 +1,402 @@
+dwrite: Break lines around inline objects, and measure these again, like native does.
+
+Adobe's newer panels (UXP) put every box of their layout into a text layout as an inline object, and move the boxes to where
+it draws them. Two differences left the labels "Presets" and "Single adjustments" of Photoshop's Adjustments panel on top of
+each other:
+
+- A line could not break between two objects, or between an object and text, unless both sides asked for it. Native combines
+  the conditions of both neighbours like this: "must break" always wins, then "may not break", then "can break", and
+  neutral next to neutral allows a break. There are no breaks inside of the text that an object replaces.
+- Objects were measured once. Native measures them again after every successful call that sets something, and an object that
+  got its text in the meantime has another size by then.
+
+Also: a line break character is one in a cluster of any length, an empty last line takes its height from the text or object
+in front of it, and DetermineMinWidth() gives the right number when called again.
+
+Tests: tests/dwrite/inlinebreak.c (104 of 134 lines differed from Windows 11, now 4 of 141: soft hyphens and the width of
+an emoji) and tests/dwrite/inlinesize.c (1 of 49 differs, SetFontAxisValues() is not implemented).
+
+--- a/dlls/dwrite/layout.c
++++ b/dlls/dwrite/layout.c
+@@ -437,6 +437,7 @@
+         return newbreak == DWRITE_BREAK_CONDITION_NEUTRAL ? existingbreak : newbreak;
+     /* let's keep stronger conditions as is */
+     case DWRITE_BREAK_CONDITION_MAY_NOT_BREAK:
++        return newbreak == DWRITE_BREAK_CONDITION_MUST_BREAK ? newbreak : existingbreak;
+     case DWRITE_BREAK_CONDITION_MUST_BREAK:
+         break;
+     default:
+@@ -451,6 +452,7 @@
+         UINT32 start, UINT32 length)
+ {
+     DWRITE_BREAK_CONDITION before, after;
++    DWRITE_LINE_BREAKPOINT *bp;
+ 
+     if (FAILED(IDWriteInlineObject_GetBreakConditions(object, &before, &after)))
+         after = before = DWRITE_BREAK_CONDITION_NEUTRAL;
+@@ -462,37 +464,27 @@
+         memcpy(layout->actual_breakpoints, layout->nominal_breakpoints, sizeof(DWRITE_LINE_BREAKPOINT)*layout->length);
+     }
+ 
++    /* There are no breaks inside of the range. */
+     for (UINT32 i = start; i < length + start; i++)
+     {
+-        /* For the first codepoint check if there's anything before it and update accordingly */
+-        if (i == start)
+-        {
+-            if (i > 0)
+-                layout->actual_breakpoints[i].breakConditionBefore = layout->actual_breakpoints[i-1].breakConditionAfter =
+-                    override_break_condition(layout->actual_breakpoints[i-1].breakConditionAfter, before);
+-            else
+-                layout->actual_breakpoints[i].breakConditionBefore = before;
+-            layout->actual_breakpoints[i].breakConditionAfter = DWRITE_BREAK_CONDITION_MAY_NOT_BREAK;
+-        }
+-        /* similar check for the last codepoint */
+-        else if (i == start + length - 1)
+-        {
+-            if (i == layout->length - 1)
+-                layout->actual_breakpoints[i].breakConditionAfter = after;
+-            else
+-                layout->actual_breakpoints[i].breakConditionAfter = layout->actual_breakpoints[i+1].breakConditionBefore =
+-                    override_break_condition(layout->actual_breakpoints[i+1].breakConditionBefore, after);
+-            layout->actual_breakpoints[i].breakConditionBefore = DWRITE_BREAK_CONDITION_MAY_NOT_BREAK;
+-        }
+-        /* for all positions within a range disable breaks */
+-        else {
++        if (i > start)
+             layout->actual_breakpoints[i].breakConditionBefore = DWRITE_BREAK_CONDITION_MAY_NOT_BREAK;
++        if (i < start + length - 1)
+             layout->actual_breakpoints[i].breakConditionAfter = DWRITE_BREAK_CONDITION_MAY_NOT_BREAK;
+-        }
+-
+         layout->actual_breakpoints[i].isSoftHyphen = 0;
+     }
+ 
++    /* The object's conditions are combined with the ones of the text, on both sides of the range. */
++    bp = &layout->actual_breakpoints[start];
++    bp->breakConditionBefore = override_break_condition(bp->breakConditionBefore, before);
++    if (start)
++        bp[-1].breakConditionAfter = bp->breakConditionBefore;
++
++    bp = &layout->actual_breakpoints[start + length - 1];
++    bp->breakConditionAfter = override_break_condition(bp->breakConditionAfter, after);
++    if (start + length < layout->length)
++        bp[1].breakConditionBefore = bp->breakConditionAfter;
++
+     return S_OK;
+ }
+ 
+@@ -557,15 +549,16 @@
+ 
+     metrics->canWrapLineAfter = breakcondition == DWRITE_BREAK_CONDITION_CAN_BREAK ||
+                                 breakcondition == DWRITE_BREAK_CONDITION_MUST_BREAK;
++    /* Newline characters, or an inline object that follows and has to start a line. */
++    metrics->isNewline = breakcondition == DWRITE_BREAK_CONDITION_MUST_BREAK;
+     if (metrics->length == 1) {
+         DWRITE_LINE_BREAKPOINT bp = get_effective_breakpoint(layout, position);
+         metrics->isWhitespace = bp.isWhitespace;
+-        metrics->isNewline = metrics->canWrapLineAfter && lb_is_newline_char(layout->text[position]);
++        metrics->isNewline |= metrics->canWrapLineAfter && lb_is_newline_char(layout->text[position]);
+         metrics->isSoftHyphen = bp.isSoftHyphen;
+     }
+     else {
+         metrics->isWhitespace = 0;
+-        metrics->isNewline = 0;
+         metrics->isSoftHyphen = 0;
+     }
+     metrics->isRightToLeft = run->run.bidiLevel & 1;
+@@ -1362,12 +1355,15 @@
+             DWRITE_CLUSTER_METRICS *metrics = &layout->clustermetrics[cluster];
+             struct layout_cluster *c = &layout->clusters[cluster];
+             DWRITE_INLINE_OBJECT_METRICS inlinemetrics;
++            DWRITE_BREAK_CONDITION after;
++
++            after = get_effective_breakpoint(layout, r->start_position + r->u.object.length - 1).breakConditionAfter;
+ 
+             metrics->width = 0.0f;
+             metrics->length = r->u.object.length;
+-            metrics->canWrapLineAfter = 0;
++            metrics->canWrapLineAfter = after == DWRITE_BREAK_CONDITION_CAN_BREAK || after == DWRITE_BREAK_CONDITION_MUST_BREAK;
+             metrics->isWhitespace = bp.isWhitespace;
+-            metrics->isNewline = 0;
++            metrics->isNewline = after == DWRITE_BREAK_CONDITION_MUST_BREAK;
+             metrics->isSoftHyphen = 0;
+             metrics->isRightToLeft = r->u.object.bidi_level & 1;
+             metrics->padding = 0;
+@@ -1385,8 +1381,6 @@
+             r->baseline = inlinemetrics.baseline;
+             r->height = inlinemetrics.height;
+ 
+-            /* FIXME: use resolved breakpoints in this case too */
+-
+             continue;
+         }
+ 
+@@ -2019,17 +2013,6 @@
+     return S_OK;
+ }
+ 
+-static inline struct regular_layout_run * layout_get_last_run(const struct dwrite_textlayout *layout)
+-{
+-    struct layout_run *r;
+-    struct list *e;
+-
+-    if (!(e = list_tail(&layout->runs))) return NULL;
+-    r = LIST_ENTRY(e, struct layout_run, entry);
+-    if (r->kind != LAYOUT_RUN_REGULAR) return NULL;
+-    return &r->u.regular;
+-}
+-
+ /* Adds a dummy line if:
+    - there's no text, metrics come from first range in this case;
+    - last ended with a mandatory break, metrics come from last text position.
+@@ -2038,34 +2021,31 @@
+ {
+     DWRITE_LINE_METRICS1 metrics = { 0 };
+     DWRITE_FONT_METRICS fontmetrics;
+-    struct regular_layout_run *run;
++    const struct layout_run *run;
+     IDWriteFontFace *fontface;
+     struct layout_line *line;
+     float size;
+     HRESULT hr;
+ 
+-    if (layout->cluster_count && !layout->clustermetrics[layout->cluster_count - 1].isNewline)
+-        return S_OK;
+-
+-    if (!layout->cluster_count)
++    if (layout->cluster_count)
+     {
+-        if (FAILED(hr = layout_run_get_last_resort_font(layout, get_layout_range_by_pos(layout, 0), &fontface, &size)))
+-            return hr;
+-    }
+-    else if (!(run = layout_get_last_run(layout)))
+-    {
+-        return S_OK;
++        if (!layout->clustermetrics[layout->cluster_count - 1].isNewline)
++            return S_OK;
++
++        /* The last run is either text or an inline object. */
++        run = layout->clusters[layout->cluster_count - 1].run;
++        metrics.baseline = run->baseline;
++        metrics.height = run->height;
+     }
+     else
+     {
+-        fontface = run->run.fontFace;
+-        IDWriteFontFace_AddRef(fontface);
+-        size = run->run.fontEmSize;
+-    }
++        if (FAILED(hr = layout_run_get_last_resort_font(layout, get_layout_range_by_pos(layout, 0), &fontface, &size)))
++            return hr;
+ 
+-    layout_get_font_metrics(layout, fontface, size, &fontmetrics);
+-    layout_get_font_height(size, &fontmetrics, &metrics.baseline, &metrics.height);
+-    IDWriteFontFace_Release(fontface);
++        layout_get_font_metrics(layout, fontface, size, &fontmetrics);
++        layout_get_font_height(size, &fontmetrics, &metrics.baseline, &metrics.height);
++        IDWriteFontFace_Release(fontface);
++    }
+ 
+     if (SUCCEEDED(hr = layout_new_line(layout, &line)))
+         layout_set_line_metrics(layout, line, &metrics);
+@@ -2519,7 +2499,6 @@
+         width = 0.0f;
+         for (end_cluster = start_cluster; end_cluster < layout->cluster_count; ++end_cluster)
+         {
+-            if (layout->clustermetrics[end_cluster].isNewline) break;
+             width += layout->clustermetrics[end_cluster].width;
+             /* Whitespace hangs past the layout width instead of forcing a break, and allow
+              * for float rounding: apps measure a string and lay it out again at exactly the
+@@ -2535,6 +2514,7 @@
+ 
+             if (layout->clustermetrics[end_cluster].canWrapLineAfter)
+                 break_cluster = end_cluster;
++            if (layout->clustermetrics[end_cluster].isNewline) break;
+         }
+         end_cluster = min(end_cluster, layout->cluster_count - 1);
+ 
+@@ -3091,6 +3071,22 @@
+ }
+ 
+ /* Sets attribute value for given range, does all needed splitting/merging of existing ranges. */
++/* The metrics of an inline object can change at any time. Native asks for them again after every successful setter call,
++   even when the value stays the same, and applications rely on that instead of calling InvalidateLayout(). */
++static void layout_invalidate_inline_objects(struct dwrite_textlayout *layout)
++{
++    const struct layout_range *range;
++
++    LIST_FOR_EACH_ENTRY(range, &layout->ranges, struct layout_range, h.entry)
++    {
++        if (range->object)
++        {
++            layout->recompute = RECOMPUTE_EVERYTHING;
++            break;
++        }
++    }
++}
++
+ static HRESULT set_layout_range_attr(struct dwrite_textlayout *layout, enum layout_range_attr_kind attr, struct layout_range_attr_value *value)
+ {
+     struct layout_range_header *cur, *right, *left, *outer;
+@@ -3105,6 +3101,8 @@
+     if (~0u - value->range.startPosition < value->range.length)
+         return E_INVALIDARG;
+ 
++    layout_invalidate_inline_objects(layout);
++
+     /* select from ranges lists */
+     switch (attr)
+     {
+@@ -3558,7 +3556,10 @@
+     layout->metrics.layoutWidth = maxWidth;
+ 
+     if (changed)
++    {
+         layout->recompute |= RECOMPUTE_LINES_AND_OVERHANGS;
++        layout_invalidate_inline_objects(layout);
++    }
+     return S_OK;
+ }
+ 
+@@ -3576,7 +3577,10 @@
+     layout->metrics.layoutHeight = maxHeight;
+ 
+     if (changed)
++    {
+         layout->recompute |= RECOMPUTE_LINES_AND_OVERHANGS;
++        layout_invalidate_inline_objects(layout);
++    }
+     return S_OK;
+ }
+ 
+@@ -4341,7 +4345,7 @@
+     if (!(layout->recompute & RECOMPUTE_MINIMAL_WIDTH))
+         goto width_done;
+ 
+-    *min_width = 0.0f;
++    *min_width = layout->minwidth = 0.0f;
+     hr = layout_compute(layout);
+     if (FAILED(hr))
+         return hr;
+@@ -4734,6 +4738,7 @@
+ 
+     if (changed)
+         layout->recompute = RECOMPUTE_EVERYTHING;
++    layout_invalidate_inline_objects(layout);
+ 
+     return S_OK;
+ }
+@@ -4797,10 +4802,14 @@
+ static HRESULT WINAPI dwritetextlayout2_SetFontFallback(IDWriteTextLayout4 *iface, IDWriteFontFallback *fallback)
+ {
+     struct dwrite_textlayout *layout = impl_from_IDWriteTextLayout4(iface);
++    HRESULT hr;
+ 
+     TRACE("%p, %p.\n", iface, fallback);
+ 
+-    return format_set_fontfallback(&layout->format, fallback);
++    if (SUCCEEDED(hr = format_set_fontfallback(&layout->format, fallback)))
++        layout_invalidate_inline_objects(layout);
++
++    return hr;
+ }
+ 
+ static HRESULT WINAPI dwritetextlayout2_GetFontFallback(IDWriteTextLayout4 *iface, IDWriteFontFallback **fallback)
+@@ -4848,6 +4857,7 @@
+ 
+         layout->recompute |= RECOMPUTE_OVERHANGS;
+     }
++    layout_invalidate_inline_objects(layout);
+ 
+     return S_OK;
+ }
+@@ -4932,6 +4942,7 @@
+         return E_INVALIDARG;
+ 
+     layout->format.automatic_axes = axes;
++    layout_invalidate_inline_objects(layout);
+     return S_OK;
+ }
+ 
+@@ -5069,6 +5080,7 @@
+             layout_apply_text_alignment(layout);
+         layout->recompute |= RECOMPUTE_OVERHANGS;
+     }
++    layout_invalidate_inline_objects(layout);
+ 
+     return S_OK;
+ }
+@@ -5093,6 +5105,7 @@
+             layout_apply_par_alignment(layout);
+         layout->recompute |= RECOMPUTE_OVERHANGS;
+     }
++    layout_invalidate_inline_objects(layout);
+ 
+     return S_OK;
+ }
+@@ -5111,6 +5124,7 @@
+ 
+     if (changed)
+         layout->recompute |= RECOMPUTE_LINES_AND_OVERHANGS;
++    layout_invalidate_inline_objects(layout);
+ 
+     return S_OK;
+ }
+@@ -5130,6 +5144,7 @@
+ 
+     if (changed)
+         layout->recompute = RECOMPUTE_EVERYTHING;
++    layout_invalidate_inline_objects(layout);
+ 
+     return S_OK;
+ }
+@@ -5149,6 +5164,7 @@
+ 
+     if (changed)
+         layout->recompute = RECOMPUTE_EVERYTHING;
++    layout_invalidate_inline_objects(layout);
+ 
+     return S_OK;
+ }
+@@ -5163,6 +5179,7 @@
+         return E_INVALIDARG;
+ 
+     layout->format.tabstop = tabstop;
++    layout_invalidate_inline_objects(layout);
+     return S_OK;
+ }
+ 
+@@ -5179,6 +5196,8 @@
+ 
+     if (changed)
+         layout->recompute |= RECOMPUTE_LINES_AND_OVERHANGS;
++    if (SUCCEEDED(hr))
++        layout_invalidate_inline_objects(layout);
+ 
+     return hr;
+ }
+@@ -5395,6 +5414,7 @@
+     TRACE("%p, %d.\n", iface, lastline_wrapping_enabled);
+ 
+     layout->format.last_line_wrapping = !!lastline_wrapping_enabled;
++    layout_invalidate_inline_objects(layout);
+     return S_OK;
+ }
+ 
+@@ -5411,10 +5431,14 @@
+         DWRITE_OPTICAL_ALIGNMENT alignment)
+ {
+     struct dwrite_textlayout *layout = impl_from_IDWriteTextFormat3(iface);
++    HRESULT hr;
+ 
+     TRACE("%p, %d.\n", iface, alignment);
+ 
+-    return format_set_optical_alignment(&layout->format, alignment);
++    if (SUCCEEDED(hr = format_set_optical_alignment(&layout->format, alignment)))
++        layout_invalidate_inline_objects(layout);
++
++    return hr;
+ }
+ 
+ static DWRITE_OPTICAL_ALIGNMENT WINAPI dwritetextformat1_layout_GetOpticalAlignment(IDWriteTextFormat3 *iface)

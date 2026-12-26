@@ -3,7 +3,7 @@ Subject: [PATCH] win32u: draw the inner frame line in the border colour.
 
 The 1 px line inside the window border and under the title bar used the button
 face colour. With a dark title bar and light buttons that was a white line
-around the window and above the menu bar. Goes with 0901.
+around the window and above the menu bar. Goes with 0300.
 ---
 --- a/dlls/win32u/defwnd.c
 +++ b/dlls/win32u/defwnd.c

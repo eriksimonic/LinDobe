@@ -9,7 +9,8 @@ After a LinDobe update the prefix is refreshed once (setup can safely run again)
 import ctypes, glob, json, os, platform, re, shutil, subprocess, sys, threading, urllib.parse
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, GObject, Gtk
+from pup import Balloon, Pup, style
 
 SRC = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 AW = os.path.join(SRC, 'bin', 'lindobe')
@@ -22,6 +23,7 @@ STAMP = os.path.join(HOME, 'setup-version')
 REPO = os.environ.get('LINDOBE_REPO', 'le-birnes/LinDobe')
 CC_URL = ('https://prod-rel-ffc-ccm.oobesaas.adobe.com/adobe-ffc-external/core/v1/wam/download'
           '?sapCode=KCCC&productName=Creative%20Cloud&os=win')
+TREAT = 'https://ferrarivoz.com/treat/'
 NEED_GB = 25
 with open(os.path.join(SRC, 'config', 'apps.txt'), encoding='utf-8') as catalog:
     APPS = {cmd: (name.removeprefix('Adobe '), folder, exe)
@@ -81,7 +83,7 @@ def windows_fonts():
 
 class Hub(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title='LinDobe', default_width=560, default_height=640)
+        super().__init__(application=app, title='LinDobe', default_width=560, default_height=640); style(self.get_display())
         self.toasts = Adw.ToastOverlay()
         tv = Adw.ToolbarView(); tv.add_top_bar(Adw.HeaderBar()); tv.set_content(self.toasts)
         # A newer LinDobe on GitHub: a bar at the top, whose button installs it after the user agrees (#171).
@@ -96,19 +98,33 @@ class Hub(Adw.ApplicationWindow):
         # ending at Adobe's sign-in. Buttons only appear when something needs the user.
         self.auto = not os.path.isfile(STAMP)
         self.route()
+        motion = Gtk.EventControllerMotion(); motion.connect('motion', lambda *_: self.pup.wake()); self.add_controller(motion)
 
     # ---- pages ---------------------------------------------------------------------------------------------------
-    def page(self, name, icon, title, text, *children):
+    def page(self, name, mood, title, text, first, *children):
         old = self.stack.get_child_by_name(name)
         if old: self.stack.remove(old)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=12, margin_bottom=24,
                       margin_start=24, margin_end=24)
-        st = Adw.StatusPage(icon_name=icon, title=title, description=text, vexpand=False)
-        box.append(st)
+        self.words = words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER, hexpand=True,
+                        margin_bottom=12)
+        for s, css in ((title, 'title-1'), (text, 'dim-label')):
+            if s:
+                lbl = Gtk.Label(label=s, wrap=True, xalign=0); lbl.add_css_class(css); words.append(lbl)
+        self.pup = Pup(mood)
+        top = Gtk.Box(spacing=12); top.append(words); top.append(self.pup)
+        seat = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)        # no gap: the pup sits on the edge of what comes first
+        seat.append(top); seat.append(first); box.append(seat)
         for c in children: box.append(c)
         sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=Adw.Clamp(child=box, maximum_size=520))
         self.stack.add_named(sc, name); self.stack.set_visible_child_name(name)
-        return st
+        return box
+
+    def card(self, child):
+        c = Adw.Bin(child=child); c.add_css_class('card')
+        for side in ('top', 'bottom', 'start', 'end'): child.set_property(f'margin-{side}', 16)
+        child.bind_property('visible', c, 'visible', GObject.BindingFlags.SYNC_CREATE)
+        return c
 
     def button(self, label, cb, primary=True):
         b = Gtk.Button(label=label, halign=Gtk.Align.CENTER)
@@ -149,11 +165,11 @@ class Hub(Adw.ApplicationWindow):
         lines.append('You need an Adobe Creative Cloud subscription. LinDobe contains no Adobe software: '
                      "Creative Cloud is downloaded from Adobe, and you sign in with your own account.")
         lbl = Gtk.Label(label='\n\n'.join(lines), wrap=True, xalign=0)
-        self.page('check', 'emblem-ok-symbolic' if ok else 'dialog-warning-symbolic',
+        self.page('check', 'idle' if ok else 'worried',
                   'Welcome to LinDobe' if ok else 'This computer needs something first',
                   'Adobe Creative Cloud apps on Linux. Setting up takes 10-20 minutes and needs no terminal.'
                   + (' Starting…' if ok and self.auto else ''),
-                  lbl, self.button('Set up', lambda: self.prepare()) if ok else
+                  self.card(lbl), self.button('Set up', lambda: self.prepare()) if ok else
                   self.button('Check again', self.check_page))
         if ok and self.auto:
             GLib.timeout_add_seconds(4, lambda: self.prepare() and False)
@@ -166,10 +182,10 @@ class Hub(Adw.ApplicationWindow):
         bar = Gtk.ProgressBar(show_text=True, text='Starting')
         log = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR, height_request=200)
         exp = Gtk.Expander(label='Details', child=Gtk.ScrolledWindow(child=log, min_content_height=200))
-        self.page('prepare', 'folder-download-symbolic', 'Updating LinDobe' if update else 'Preparing',
+        self.page('prepare', 'work', 'Updating LinDobe' if update else 'Preparing',
                   'Your apps and files stay as they are.' if update else
                   'Downloading the graphics layers and setting up a Windows environment for the Adobe apps.',
-                  bar, exp)
+                  self.card(bar), exp)
         tick = GLib.timeout_add(150, lambda: (bar.pulse(), True)[1])
         args = [AW, 'setup']
         # The desktop's scale as Wine DPI (setup reads Xft.dpi, which a sandbox may not have).
@@ -198,7 +214,7 @@ class Hub(Adw.ApplicationWindow):
                 with open(STAMP, 'w') as fh: fh.write(VERSION + '\n')
                 self.route()
             else:
-                bar.set_fraction(0); bar.set_text('Setup stopped (see Details)')
+                bar.set_fraction(0); bar.set_text('Setup stopped (see Details)'); self.pup.feel('worried')
                 exp.set_expanded(True)
                 exp.get_parent().append(self.button('Try again', lambda: self.prepare(update)))
                 exp.get_parent().append(self.button('Report the problem', lambda: self.report('setup'), False))
@@ -206,16 +222,15 @@ class Hub(Adw.ApplicationWindow):
 
     def cc_page(self):
         bar = Gtk.ProgressBar(show_text=True, visible=False)
-        st = self.page('cc', 'system-users-symbolic', 'Creative Cloud',
-                       "LinDobe downloads Adobe's current Creative Cloud installer from adobe.com and starts it. "
-                       'Sign in with your Adobe account when it asks.', bar)
-        box = st.get_parent()
+        box = self.page('cc', 'box', 'Creative Cloud',
+                        "LinDobe downloads Adobe's current Creative Cloud installer from adobe.com and starts it. "
+                        'Sign in with your Adobe account when it asks.', self.card(bar))
         go = self.button('Download and install Creative Cloud', lambda: self.install_cc(bar, go))
         box.append(go)
         if self.auto: self.install_cc(bar, go)
 
     def install_cc(self, bar, go):
-        go.set_visible(False); bar.set_visible(True)
+        go.set_visible(False); bar.set_visible(True); self.pup.feel('box')
         dest = os.path.join(HOME, 'cache', 'Creative_Cloud_Set-Up.exe')
         os.makedirs(os.path.dirname(dest), exist_ok=True)
 
@@ -259,14 +274,14 @@ class Hub(Adw.ApplicationWindow):
             bar.set_text('Waiting for Creative Cloud to finish installing')
 
         def fail(msg):
-            go.set_visible(True); bar.set_visible(False); self.toast(msg)
+            go.set_visible(True); bar.set_visible(False); self.pup.feel('worried'); self.toast(msg)
         threading.Thread(target=fetch, daemon=True).start()
 
     def signin_page(self):
         lbl = Gtk.Label(wrap=True, xalign=0, label=
             'Sign in in the Creative Cloud window, then open its Apps page and install the apps you want. '
             'They appear here as soon as they are installed.')
-        self.page('signin', 'avatar-default-symbolic', 'Sign in and pick your apps', None, lbl,
+        self.page('signin', 'key', 'Sign in and pick your apps', None, self.card(lbl),
                   self.button('Continue', self.apps_page),
                   self.button('The sign-in window stays blank', self.fix_signin, False))
 
@@ -279,7 +294,7 @@ class Hub(Adw.ApplicationWindow):
 
     def apps_page(self):
         apps = installed_apps()
-        grp = Adw.PreferencesGroup(title='Your apps' if apps else None)
+        grp = Adw.PreferencesGroup()
         for cmd, name in apps:
             row = Adw.ActionRow(title=name, activatable=True)
             b = Gtk.Button(label='Open', valign=Gtk.Align.CENTER); b.add_css_class('suggested-action')
@@ -294,9 +309,11 @@ class Hub(Adw.ApplicationWindow):
             r = Adw.ActionRow(title=title, subtitle=sub, activatable=True)
             r.add_suffix(Gtk.Image(icon_name='go-next-symbolic')); r.connect('activated', lambda _r, c=cb: c())
             more.add(r)
-        self.page('apps', 'applications-graphics-symbolic', 'LinDobe',
-                  None if apps else 'No Adobe app is installed yet: open Creative Cloud and install one from its Apps page.',
-                  grp, more)
+        if apps:
+            self.page('apps', 'brush', 'Your apps', None, grp, more)
+            self.words.get_parent().insert_child_after(Balloon('Buy me\na treat!', self.pup, self.treat), self.words)
+        else: self.page('apps', 'idle', 'LinDobe', 'No Adobe app is installed yet: open Creative Cloud and install one '
+                        'from its Apps page.', more)
         if not getattr(self, 'watch', None):                         # apps installed in Creative Cloud show up here
             self.seen = apps
             def check():
@@ -340,8 +357,8 @@ class Hub(Adw.ApplicationWindow):
         self.banner.set_revealed(False)
         bar = Gtk.ProgressBar(show_text=True, text='Starting')
         msg = Gtk.Label(wrap=True, xalign=0)
-        self.page('update', 'folder-download-symbolic', f'Updating to LinDobe {st["latest"]}',
-                  'Your apps, files and sign-in stay as they are.', bar, msg)
+        self.page('update', 'work', f'Updating to LinDobe {st["latest"]}',
+                  'Your apps, files and sign-in stay as they are.', self.card(bar), msg)
 
         def line(s):
             s = s.strip()
@@ -352,12 +369,12 @@ class Hub(Adw.ApplicationWindow):
         def done(rc):
             box = msg.get_parent()
             if rc == 0:
-                bar.set_fraction(1); bar.set_text('Installed')
+                bar.set_fraction(1); bar.set_text('Installed'); self.pup.feel('idle'); self.pup.feel('happy', 6)
                 msg.set_label(f'LinDobe {st["latest"]} is installed. Restart LinDobe to use it; '
                               'it then refreshes its Windows setup once.')
                 box.append(self.button('Restart LinDobe', self.restart))
             else:
-                bar.set_text('The update stopped')
+                bar.set_text('The update stopped'); self.pup.feel('worried')
                 msg.set_label(getattr(self, 'update_last', '') + f'\n\nLinDobe {st["current"]} is still installed.')
                 box.append(self.button('Try again', self.update))
                 box.append(self.button('Back', self.route, False))
@@ -379,7 +396,10 @@ class Hub(Adw.ApplicationWindow):
     # ---- actions -------------------------------------------------------------------------------------------------
     def launch(self, cmd):
         subprocess.Popen([AW, cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        self.toast(f'Opening {APPS[cmd][0]}…')
+        self.toast(f'Opening {APPS[cmd][0]}…'); self.pup.feel('happy', 3)
+
+    def treat(self):
+        Gtk.UriLauncher(uri=TREAT).launch(self, None, None)
 
     def menu(self):
         self.run([AW, 'launchers'], lambda s: None,

@@ -1,6 +1,6 @@
 # Maintainer: LinDobe contributors (see https://github.com/le-birnes/LinDobe)
 pkgname=lindobe
-pkgver=0.8.8
+pkgver=0.8.9
 _winever=11.20
 pkgrel=1
 pkgdesc="LinDobe: Wine ${_winever} with patches for Adobe Creative Cloud apps (Photoshop, Illustrator, Premiere Pro, Audition, Media Encoder)"
@@ -36,7 +36,7 @@ optdepends=(
 )
 source=("lindobe-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         "https://dl.winehq.org/wine/source/11.x/wine-${_winever}.tar.xz")
-sha256sums=('81296dc4fce3d54df9b28ee4cb238954d884710ee39d983b6d0c02cd7061418d'
+sha256sums=('5883fc0f04c8d177a18f6b8a427374c5e4630946e0a01dbf7112ebd3afeae8b8'
             'eac8ca448f9c0087f963026b4dc276d1e2b7fbb64056edc093e59bbb7e56fe28')
 
 prepare() {

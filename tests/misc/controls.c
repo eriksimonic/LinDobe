@@ -1,4 +1,4 @@
-/* The common controls in one window, for screenshots of a light and a dark palette (local patches 0913, 0916 to 0918).
+/* The common controls in one window, for screenshots of a light and a dark palette (patches 0302 to 0309).
  * Also checks that a scroll bar keeps the direction it was created with when its style changes, as on Windows:
  * Lightroom Classic clears SBS_VERT. Prints FAIL lines and a count.
  * x86_64-w64-mingw32-gcc -O2 -o controls.exe controls.c -lcomctl32 -lgdi32 -luser32

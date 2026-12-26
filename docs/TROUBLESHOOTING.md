@@ -41,13 +41,16 @@ First steps for any problem:
 - **Premiere on AMD: black frames while scrubbing, or the GPU isn't used.** Install AMD's OpenCL driver, for example
   `rocm-opencl-runtime` on Arch. LinDobe sets the compile option this driver needs (#15). With Mesa's rusticl the black
   frames were seen too, and we don't know yet whether that option helps there. To compare, `OCL_ICD_VENDORS=/nonexistent
-  lindobe premiere` starts Premiere on the software renderer. In the Flatpak, AMD's host driver isn't available.
+  lindobe premiere` starts Premiere on the software renderer. The Flatpak needs nothing installed:
+  it brings AMD's driver along (nobody has tried it on a Radeon yet, so [tell us how it goes](https://github.com/le-birnes/LinDobe/issues/224)).
 
 | Symptom | What to do |
 |---|---|
 | MP4/MKV files do not import or play | Install GStreamer plugins: `gst-plugins-good`, `gst-plugins-bad`, `gst-libav` (names vary by distribution) |
 | Premiere/Media Encoder: no CUDA renderer, no hardware export | NVIDIA only: check `/proc/driver/nvidia/version` exists and run `lindobe setup` again (it installs nvidia-libs) |
 | No sound | Wine uses PulseAudio/PipeWire; check the output device in `lindobe winecfg` > Audio |
+| Dialogs are dark and you want them light, or the other way round | In the new look they follow your desktop's light or dark setting at the next start. `lindobe theme light` or `lindobe theme dark` fixes it, `lindobe theme keep` leaves your own colours alone |
+| You want the new look of menus and dialogs, or the old one back | Installations made before 0.8.9 keep their look. `lindobe theme auto` turns the new one on, `lindobe theme classic` brings the old one and your colours back |
 | A disk is missing in the Open/Save dialogs | Disks mounted under /media, /run/media or /mnt get a letter at each app start; `lindobe drives` lists them. Elsewhere: Z:\\ is the whole Linux file system, or add a letter in `lindobe winecfg` > Drives |
 
 ## Closing and crashes

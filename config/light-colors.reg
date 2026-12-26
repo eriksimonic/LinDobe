@@ -29,3 +29,6 @@ REGEDIT4
 "Window"="255 255 255"
 "WindowFrame"="158 158 158"
 "WindowText"="0 0 0"
+
+[HKEY_CURRENT_USER\Software\Wine\LinDobe]
+"ModernLook"="Y"

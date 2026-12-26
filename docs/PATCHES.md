@@ -66,7 +66,7 @@ to WineHQ; help with that is very welcome.
 | 0056 | mshtml | HTMLInputElement indeterminate is stored instead of E_NOTIMPL (NickPittas, #2) | LinDobe |
 | 0057 | jscript | Object.entries, Object.values, Object.assign in ES5+ modes (NickPittas, #2) | LinDobe |
 | 0058 | win32u | Implement DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL | switch87 |
-| 0060a | comdlg32 | Experimental: XDG desktop portal file dialogs (your desktop's own file picker), on where the desktop's dialog can do what the program asks for since 0912 (`HKCU\Software\Wine\X11 Driver\FileDialogPortal` = `never`/`always`/`auto`, `WINE_FORCE_PORTAL=0`/`1`) | NickPittas (AE4Linux); Wine MR 10060 by Alexander Wilms |
+| 0060a | comdlg32 | Experimental: XDG desktop portal file dialogs (your desktop's own file picker), off unless `WINE_FORCE_PORTAL=1` or `HKCU\Software\Wine\X11 Driver\FileDialogPortal` = `always`/`auto` | NickPittas (AE4Linux); Wine MR 10060 by Alexander Wilms |
 | 0060b | comdlg32 | Portal dialogs: custom controls as choices (After Effects Import As / Sequence), document portal host paths | NickPittas (AE4Linux) |
 | 0061 | d2d1 | Insert triangulation segments iteratively and give up when they do not converge (After Effects' Render Queue panel overflowed the stack) | LinDobe |
 | 0062 | server | Read and write process memory through a live thread id (winedbg on processes whose main thread exited) | LinDobe |
@@ -256,6 +256,24 @@ to WineHQ; help with that is very welcome.
 | 0297 | dxcore | Leaves Mesa's software renderer out of the GPU list when there is a real GPU; Windows ML picked it and fell back to the CPU (#212) |
 | 0298 | ntdll | Environment variables for a single program: `HKCU\Software\Wine\AppDefaults\<exe>\Environment` (#212) |
 | 0299 | mountmgr | Gives a drive the serial number of the disk that holds it. `C:` had the serial of the disk listed last, which changed when a disk was mounted, so DxO PureRAW 6 saw a new computer and lost its activation (#212) |
+| 0300 | win32u | Title bar buttons and the window frame are flat, in the title bar's and border's colours |
+| 0301 | win32u | The line inside the window border and under the title bar has the border colour, not the button's (white lines in a dark palette) |
+| 0302 | win32u | Flat menus look as in Windows 11: round corners, a grey highlight, thin lines, more room. In a dark menu, Photoshop's white separators and black submenu arrows are drawn again to match |
+| 0303 | winewayland | Native Wayland mode: menus, drop-down lists and tooltips are popups of their own, so desktops that clip windows (COSMIC) don't cut them off at the window's edge |
+| 0304 | uxtheme, comctl32 | The theme's images and colours follow a dark palette; light palettes look as before |
+| 0305 | comctl32 | A double-buffered list view always fills its background. Lightroom Classic's preset list in Export had a black area |
+| 0306 | gdi32, gdiplus | Lightroom Classic only: colours that it computes for light dialogs follow a dark palette |
+| 0307 | win32u | Scroll bar controls keep the direction they were created with, as on Windows. Lightroom Classic's dialogs had two tall bars that did nothing instead of a scroll bar |
+| 0308 | comctl32 | A themed drop-down list looks like one button with an arrow, as on Windows; the focus is a border, not a filled selection |
+| 0309 | uxtheme | In a dark palette, buttons, fields, drop-down lists, scroll bars and sliders are flat with round corners |
+| 0310 | server | A hidden window that asks not to be activated can't take the foreground from another program. Adobe Desktop Service did that two minutes after Photoshop started, and Photoshop ignored the next click |
+| 0311 | win32u, comctl32, uxtheme | The new look of 0300-0302, 0304, 0308 and 0309 is a setting (`lindobe theme`). Installations made before 0.8.9 look as before |
+| 0312 | microsoft.windowsappruntime.bootstrap | A stand-in for the library that looks for the Windows App Runtime package, used by DxO PureRAW 6 (`config/pureraw.reg`). A program's own copy comes first |
+| 0313 | winhttp | The names of known response headers are spelled as Windows spells them. Creative Cloud didn't recognise a lower case `content-encoding` and kept its list of apps from the day it was installed |
+| 0314 | server, shell32 | Deleting or renaming a symbolic link acts on the link, as Windows does with a junction, not on the folder or file behind it |
+| 0315 | dwrite | Lines break around inline objects as on Windows, and objects are measured again after every change. Two labels of Photoshop's Adjustments panel lay on top of each other |
+| 0316 | win32u | Scroll bar controls are drawn when they are painted, not whenever the mouse moves over them. Photoshop's scroll bars turned white |
+| 0317 | dwrite | Spaces at line ends, shortened text, underlines, text cursor positions and selections work as on Windows. A text of spaces only could crash a program |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

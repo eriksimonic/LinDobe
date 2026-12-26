@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+- **Photoshop and the other apps end cleanly when LinDobe is stopped at the same moment.** The launcher asked Wine which programs were running, and if Wine ended just then, a leftover of that question kept the launcher waiting forever. It now reads the answer from a file, so nothing can hold it.
+- **Creative Cloud shows new versions and updates again.** Its Apps page stayed as it was on the day you installed it: it offered no updates, and listed apps you already had as not installed when they were newer than that. Now it reads Adobe's current list each time it starts, and updates install from there (patch 0313).
+- **Deleting a linked folder in an app no longer deletes the real folder.** If you had put a link in LinDobe's Windows drive, for example to a media folder on another disk, an app that deleted or renamed it did that to the real folder and left a broken link behind. Now it only changes the link, as on Windows (patch 0314).
+- **The labels in Photoshop's Adjustments panel no longer overlap.** "Presets" and "Single adjustments" lay on top of each other (patch 0315).
+- **Photoshop's scroll bars stay dark.** The ones beside a picture turned white when the mouse left them (patch 0316).
+- **Spaces at the end of a line work as on Windows.** In programs that use Windows' own text layout, the text cursor and the selection had no place behind them, centred text could be slightly off, and a text made of spaces only could crash the program (patch 0317).
+- **DxO PureRAW 6 works without setting anything by hand (#212),** on its own and from Lightroom Classic's plug-in, with the graphics card doing the processing. Install it with `lindobe run`. What it needs is set only for PureRAW, so your Adobe apps don't change. Contributed (#219, patch 0312).
+- **LinDobe also works without a `Z:` drive.** If you had removed that letter, which gives Windows programs all of your Linux files, `lindobe theme` did nothing and files opened from the file manager weren't found (#219).
+
+## 0.8.9 - 2026-12-25
+
+- **LinDobe has a mascot.** A small pixel dog sits in the LinDobe window, in the installer and beside your apps. It hammers while LinDobe sets itself up, holds the key when you sign in, looks worried when something went wrong and takes a nap when nothing happens. If animations are off in your desktop's settings, it sits still.
+- **The dog may ask for a treat.** Its little speech balloon beside "Your apps" opens a page where you can treat it, if you like LinDobe and are feeling generous.
+- **A modern look for menus and dialogs, light or dark like your desktop.** Flat title bars and controls, menus with round corners, and dark dialogs that are dark all the way through. New installations have it from the start. If you already use LinDobe, nothing changes until you want it: `lindobe theme auto` turns it on, `lindobe theme light` or `dark` picks one side, and `lindobe theme classic` brings your old look back. Contributed (#216, patches 0300-0302, 0304, 0306, 0308, 0309); the setting is patch 0311.
+- **Lightroom Classic's dialogs can be scrolled with their scroll bars.** In Export, for example, the bar on the right was two tall buttons that did nothing. The preset list there no longer has a black area either. Contributed (#216, patches 0305 and 0307).
+- **Menus are no longer cut off at the edge of the window in native Wayland mode** on desktops such as COSMIC. Contributed (#216, patch 0303).
+- **Photoshop no longer loses a click or brush stroke about two minutes after it starts.** Adobe's background service then brought an invisible window to the front. Nothing changed on screen, but Photoshop ignored the next click on the picture (patch 0310).
+- **Programs see the serial number of the right disk.** On a PC with more than one disk, `C:` got the serial of whichever disk was listed last, and that could change when a disk was plugged in. DxO PureRAW 6 then took it for a new computer and lost its activation. Photoshop and Lightroom Classic stayed signed in when the serial changed in our test. Contributed (#214, patch 0299).
+
 ## 0.8.8 - 2026-12-25
 
 This is the first download since 0.8.6: 0.8.7 was tagged but never published, and everything listed under it is in here.

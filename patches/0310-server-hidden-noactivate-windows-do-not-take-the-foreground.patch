@@ -1,0 +1,58 @@
+server: Do not let a hidden WS_EX_NOACTIVATE window of another process take the foreground.
+
+Photoshop ignored one click or brush stroke about two minutes after it was started. That is when Adobe Desktop Service,
+which Photoshop starts, calls SetForegroundWindow with a window that is hidden and has WS_EX_NOACTIVATE. The server
+lets a child of the foreground process do that, and any window once, so Photoshop lost its active window with nothing
+to see on screen. At the next click it found no active window and answered WM_MOUSEACTIVATE with MA_NOACTIVATEANDEAT.
+
+Refuse the call for windows that are hidden and ask not to be activated, unless their process is in the foreground
+itself or has the later user input. Hidden windows without WS_EX_NOACTIVATE still may: programs with a notification
+icon do that before they show its menu, and AllowSetForegroundWindow is a stub. A refused window keeps its one turn for
+when it is shown. Test: tests/misc/fgsteal.c.
+
+--- a/server/queue.c
++++ b/server/queue.c
+@@ -3903,6 +3903,17 @@
+ 
+     if (!queue || !(desktop = get_thread_desktop( current, 0 ))) return;
+ 
++    /* Not for a hidden window that also asks not to be activated, also not for a child process: Photoshop starts Adobe
++     * Desktop Service, which does this two minutes later. Photoshop then had no active window and ignored the next
++     * click. Hidden windows without WS_EX_NOACTIVATE still may, notification icons need it for their menus. */
++    if (!req->internal && is_hidden_noactivate_window( req->handle ) && desktop->foreground_pid &&
++        desktop->foreground_pid != current->process->id && queue->input && desktop->foreground_input &&
++        queue->input->user_time < desktop->foreground_input->user_time)
++    {
++        set_error( STATUS_ACCESS_DENIED );
++        goto done;
++    }
++
+     if (!(thread = make_window_foreground( desktop, req->handle, &is_desktop, &set_foreground )) ||
+         !thread->queue || !thread->queue->input)
+     {
+--- a/server/user.h
++++ b/server/user.h
+@@ -177,6 +177,7 @@
+ extern int is_child_window( user_handle_t parent, user_handle_t child );
+ extern struct thread *make_window_foreground( struct desktop *desktop, user_handle_t window,
+                                               int *is_desktop, int *set_foreground );
++extern int is_hidden_noactivate_window( user_handle_t window );
+ extern int is_window_visible( user_handle_t window );
+ extern int is_window_transparent( user_handle_t window );
+ extern int make_window_active( user_handle_t window );
+--- a/server/window.c
++++ b/server/window.c
+@@ -836,6 +836,13 @@
+     return (struct thread *)grab_object( win->thread );
+ }
+ 
++/* check for a hidden window that also asks not to be activated */
++int is_hidden_noactivate_window( user_handle_t window )
++{
++    struct window *win = get_user_object( window, NTUSER_OBJ_WINDOW );
++    return win && !(win->style & WS_VISIBLE) && (win->ex_style & WS_EX_NOACTIVATE);
++}
++
+ /* make a window active if possible */
+ int make_window_active( user_handle_t window )
+ {
