@@ -1,0 +1,151 @@
+winewayland: Maximize and restore windows that cover their monitor.
+
+win32u takes a window that covers its monitor for one that can't be resized, and the driver made equal minimum and maximum
+sizes of that. KWin doesn't change the maximized state of such a window. So on a screen without a panel, or with one that
+hides, a maximized window could not be restored, neither with its button nor with a double click nor by the desktop. A window
+with the size of the screen, as Lightroom Classic saves it, was moved out of the screen instead of maximized.
+
+- A maximized window has no size limits, the compositor decides about its size anyway.
+- Limits that are lifted count after a commit, so there is one before another state is asked for.
+- Requests depend on the state that the compositor was asked for last, not on the one that it has confirmed. A window that was
+  maximized and restored at once stayed maximized.
+- When the desktop takes back the maximized state, the window is restored as with its own button (SC_RESTORE). It kept the size
+  of the screen.
+
+Tests: tests/misc/showmax.c (KDE Plasma without a panel: 2 of 8 sequences wrong before, also with 800 ms between the steps,
+Mutter 1 of 8; now none) and tests/misc/winlog.c. Lightroom Classic and Creative Cloud on KDE Plasma.
+
+Not fixed: a program can't bring back its own minimized window, that needs xdg_activation_v1.
+
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -1070,6 +1070,8 @@
+     surface->activated = surface->minimize_requested = surface->minimize_restore = surface->no_minimize = FALSE;
+     if (surface->minimize_callback) wl_callback_destroy(surface->minimize_callback);
+     surface->minimize_callback = NULL;
++    surface->fixed_size = FALSE;
++    surface->asked_state = 0;
+ 
+     wl_display_flush(process_wayland.wl_display);
+ }
+@@ -1253,7 +1255,11 @@
+         xdg_surface_set_window_geometry(surface->xdg_surface,
+                                         rect.left, rect.top,
+                                         width, height);
+-        if (surface->window.resizeable)
++        /* win32u takes a window that covers its monitor for one that can't be resized. A maximized one does that
++         * without a panel, and could not be restored any more: the compositor decides about its size anyway. */
++        surface->fixed_size = !surface->window.resizeable &&
++                              !(surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED);
++        if (!surface->fixed_size)
+         {
+             xdg_toplevel_set_min_size(surface->xdg_toplevel, 0, 0);
+             xdg_toplevel_set_max_size(surface->xdg_toplevel, 0, 0);
+@@ -1755,6 +1761,7 @@
+                                                   window->state))
+     {
+         surface->current = surface->requested;
++        surface->asked_state = surface->current.state;
+         memset(&surface->requested, 0, sizeof(surface->requested));
+         xdg_surface_ack_configure(surface->xdg_surface, surface->current.serial);
+     }
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -340,6 +340,8 @@
+     BOOL minimize_restore;    /* activated after that */
+     BOOL no_minimize;         /* the compositor has no minimized windows */
+     struct wl_callback *minimize_callback;  /* the compositor hasn't seen the request yet */
++    BOOL fixed_size;          /* the compositor was told that the user can't resize the window */
++    enum wayland_surface_config_state asked_state;  /* the states that it has or was asked for since */
+     struct wayland_window_config window;
+     int content_width, content_height;   /* window size the attached buffer was last shown at, 0 without a buffer */
+     int buffer_width, buffer_height;     /* size of the attached buffer */
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -359,32 +359,41 @@
+     {
+         xdg_toplevel_set_min_size(surface->xdg_toplevel, 0, 0);
+         xdg_toplevel_set_max_size(surface->xdg_toplevel, 0, 0);
++        if (surface->fixed_size)
++        {
++            /* The old limits apply until a commit, and KWin doesn't change the maximized state of such a window. */
++            wl_surface_commit(surface->wl_surface);
++            surface->fixed_size = FALSE;
++        }
+ 
+          /* First do all state unsettings, before setting new state. Some
+           * Wayland compositors misbehave if the order is reversed. */
+         if (!(surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
+-            (surface->current.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
++            (surface->asked_state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
+             !surface->window.minimized)
+         {
+             xdg_toplevel_unset_maximized(surface->xdg_toplevel);
+         }
+         if (!(surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
+-            (surface->current.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
++            (surface->asked_state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
+             !surface->window.minimized)
+         {
+             xdg_toplevel_unset_fullscreen(surface->xdg_toplevel);
+         }
+ 
+         if ((surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
+-           !(surface->current.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED))
++           !(surface->asked_state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED))
+         {
+             xdg_toplevel_set_maximized(surface->xdg_toplevel);
+         }
+         if ((surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
+-           !(surface->current.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN))
++           !(surface->asked_state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN))
+         {
+             xdg_toplevel_set_fullscreen(surface->xdg_toplevel, NULL);
+         }
++        /* a program can change its mind before the first answer comes */
++        if (!surface->window.minimized) surface->asked_state = surface->window.state;
++        else surface->asked_state |= surface->window.state;
+         if (!surface->window.minimized) surface->minimize_requested = FALSE;
+         else if (!surface->minimize_requested)
+         {
+@@ -400,6 +409,7 @@
+     else
+     {
+         surface->processing.processed = TRUE;
++        surface->asked_state = surface->processing.state;
+     }
+ }
+ 
+@@ -963,6 +973,7 @@
+         TRACE("hwnd=%p %s\n", hwnd, restore ? "restoring from minimize" : "stays minimized");
+         surface->minimize_restore = FALSE;
+         surface->current = surface->processing;
++        surface->asked_state = surface->current.state;
+         memset(&surface->processing, 0, sizeof(surface->processing));
+         xdg_surface_ack_configure(surface->xdg_surface,
+                                   surface->current.serial);
+@@ -975,6 +986,24 @@
+         return;
+     }
+ 
++    /* The desktop restored a maximized window, with its shortcut for instance. It only knows the size, if any, so let
++     * Win32 restore the window as its own button does. A program can refuse that. */
++    style = NtUserGetWindowLongW(hwnd, GWL_STYLE);
++    if (!state && !use_configured_size && (style & (WS_MAXIMIZE | WS_MINIMIZE)) == WS_MAXIMIZE)
++    {
++        uint32_t serial = surface->processing.serial;
++
++        TRACE("hwnd=%p restoring from maximize\n", hwnd);
++        wayland_win_data_release(data);
++        send_message(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
++        if (!(data = wayland_win_data_get(hwnd))) return;
++        if (!(surface = data->wayland_surface) || surface->processing.serial != serial || surface->processing.processed)
++        {
++            wayland_win_data_release(data);
++            return;
++        }
++    }
++
+     SetRect(&rect, 0, 0, width, height);
+     rect = map_rect_from_surface(surface, rect);
+     OffsetRect(&rect, data->rects.window.left, data->rects.window.top);

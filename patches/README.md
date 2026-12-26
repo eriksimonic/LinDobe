@@ -660,3 +660,15 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0327 (2026-12-26): new; winewayland's floating_panel_parent (0235) leaves out WS_EX_TRANSPARENT windows.
   tests/misc/wloverlay.c.
   Checked with Lightroom Classic on KDE: the Loupe Info text, menus above it, a change of module, minimize and restore.
+- 0330 (2026-12-26): new; follow-up to 0322. winewayland.drv sends the minimize request once: Lightroom Classic changes its
+  frame when it is activated and was minimized again by that. Only activations after the compositor has seen the request
+  restore a window. It keeps its picture, and gets the pointer's position when it is back. Compositors without minimized windows
+  (Sway, Hyprland): restored at once. tests/misc/minstart.c, showmax.c; KDE Plasma, Mutter 51, Sway 1.12.
+- 0331 (2026-12-26): new; follow-up to 0060a and 0324. The portal dialogs return the chosen file type, add its extension, keep
+  names like "Logo v1.2", have a title and an owner (X11), come back after "No" to "replace the file?", are cancelled by Esc with
+  GTK's portal, and give way to Wine's dialog when the portal ends. tests/misc/dlgtype.c with KDE's and GTK's portal, X11 driver
+  and native Wayland mode. Wine's comdlg32 tests: 1678 before and after, no failures.
+- 0332 (2026-12-26): new; winewayland.drv sets no size limits for a maximized window, commits lifted limits before it asks for
+  another state, and compares with the state it asked for last. KWin ignored maximize and restore for windows that cover the
+  whole monitor. The desktop's own restore gives back the normal size. tests/misc/showmax.c and winlog.c on KDE Plasma without
+  a panel: 2 of 8 sequences wrong before, 0 after; Mutter 1 and 0.
