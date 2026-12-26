@@ -642,6 +642,15 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   configure event did it, and COSMIC sends one when it minimizes a maximized window. tests/misc/minmax.c.
   Checked before the merge: KDE Plasma came back 3 of 3 before and 0 of 3 after, and its task bar restores the window
   maximized; GNOME's Mutter 51 2 of 3 and 0 of 3; Creative Cloud on KDE.
+- 0323 (2026-12-26): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
+  then xdg-open) with NativeFileManager = "y", Wine's explorer window without one or without it. tests/misc/hostdlg.c.
+- 0324 (2026-12-26): new; the portal file dialogs of 0060a/b keep the program responsive,
+  show real paths, turn places in linked profile folders into C:\users\... paths and add the default extension.
+  Both are off in Wine. `lindobe files` (bin/files.sh) turns them on; setup-prefix.sh does it for 0323 in a new prefix.
+  Checked before the merge on KDE Plasma 6.8, X11 driver and native Wayland mode: hostdlg.c with KDE's and GTK's portal,
+  names with commas, umlauts, # and %, places on no drive; Reveal in Explorer in Photoshop, Show in Explorer and the
+  export folder in Lightroom Classic. In the Flatpak ShowItems needs the new permission and works with it. Found: KDE
+  can't tie the dialog to an X11 window, a click beside it hides it behind the program. So new prefixes keep Wine's dialogs.
 - 0325 (2026-12-26): new; winewayland attaches the last contents of a layered subsurface when it is shown, draws it again
   when it is moved, and attaches nothing to a hidden one. tests/misc/layeredshow.c: 4 of 4 cases wrong before on COSMIC.
   Checked before the merge: 4 wrong before and 4 right after on KDE Plasma and on Sway 1.12, too.
@@ -656,3 +665,15 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   the order with EnumChildWindows while windows are moved, hidden, reparented and destroyed.
 - 0329 (2026-12-26): new; set_window_surface_shape flushes only when the shape changed, and winewayland copies the shape
   only for the dirty rectangle then. SetWindowPos of a child in a shaped window: 317 us before, 55 us after (wintree.c).
+- 0330 (2026-12-26): new; follow-up to 0322. winewayland.drv sends the minimize request once: Lightroom Classic changes its
+  frame when it is activated and was minimized again by that. Only activations after the compositor has seen the request
+  restore a window. It keeps its picture, and gets the pointer's position when it is back. Compositors without minimized windows
+  (Sway, Hyprland): restored at once. tests/misc/minstart.c, showmax.c; KDE Plasma, Mutter 51, Sway 1.12.
+- 0331 (2026-12-26): new; follow-up to 0060a and 0324. The portal dialogs return the chosen file type, add its extension, keep
+  names like "Logo v1.2", have a title and an owner (X11), come back after "No" to "replace the file?", are cancelled by Esc with
+  GTK's portal, and give way to Wine's dialog when the portal ends. tests/misc/dlgtype.c with KDE's and GTK's portal, X11 driver
+  and native Wayland mode. Wine's comdlg32 tests: 1678 before and after, no failures.
+- 0332 (2026-12-26): new; winewayland.drv sets no size limits for a maximized window, commits lifted limits before it asks for
+  another state, and compares with the state it asked for last. KWin ignored maximize and restore for windows that cover the
+  whole monitor. The desktop's own restore gives back the normal size. tests/misc/showmax.c and winlog.c on KDE Plasma without
+  a panel: 2 of 8 sequences wrong before, 0 after; Mutter 1 and 0.

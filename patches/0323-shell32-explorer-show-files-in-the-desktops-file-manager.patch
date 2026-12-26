@@ -1,0 +1,238 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] shell32, explorer: show files in the file manager of the desktop.
+
+Programs show a file with SHOpenFolderAndSelectItems, "explorer.exe /select,"
+or by opening the folder. All of them opened Wine's explorer window. Ask the
+org.freedesktop.FileManager1 service to show the folder with the file selected,
+or open the folder with xdg-open if there is no such service. Wine's explorer
+is still used for places that are no Unix folders. Paths through a drive link
+are resolved, so the file manager shows the real place.
+
+Only with HKCU\Software\Wine\Explorer\NativeFileManager = "y". LinDobe sets it
+in new installations and with "lindobe files desktop".
+---
+--- a/dlls/shell32/shell32.spec
++++ b/dlls/shell32/shell32.spec
+@@ -493,3 +493,6 @@
+ @ stdcall -private StrStrIW(wstr wstr) shlwapi.StrStrIW
+ @ stdcall -private StrStrW(wstr wstr) shlwapi.StrStrW
+ @ stdcall WOWShellExecute(long str str str str long ptr)
++
++# Wine extensions
++@ stdcall __wine_show_in_file_manager(ptr long long)
+--- a/dlls/shell32/shlfolder.c
++++ b/dlls/shell32/shlfolder.c
+@@ -33,6 +33,10 @@
+ #include "winreg.h"
+ #include "wingdi.h"
+ #include "winuser.h"
++#include "winternl.h"
++#include "winioctl.h"
++#define WINE_MOUNTMGR_EXTENSIONS
++#include "ddk/mountmgr.h"
+ 
+ #include "ole2.h"
+ #include "shlguid.h"
+@@ -625,6 +629,163 @@
+     return E_NOTIMPL;
+ }
+ 
++/* Unix path of a file. A path through a drive link of the prefix (.../dosdevices/d:/file) becomes the path the
++ * drive points to, because a file manager shows the path to the user. */
++static char *get_host_path(const WCHAR *path)
++{
++    static const char dosdevices[] = "/dosdevices/";
++    struct mountmgr_unix_drive input, *drive;
++    char *unix_path, *link, *target, *ret = NULL, buffer[2048];
++    const char *rest;
++    HANDLE mgr;
++    DWORD size;
++
++    if (!(unix_path = wine_get_unix_file_name(path))) return NULL;
++
++    if (!(link = strstr(unix_path, dosdevices))) goto done;
++    rest = link + strlen(dosdevices);
++    if (!rest[0] || rest[1] != ':' || (rest[2] && rest[2] != '/')) goto done;
++
++    mgr = CreateFileW(MOUNTMGR_DOS_DEVICE_NAME, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
++                      OPEN_EXISTING, 0, 0);
++    if (mgr == INVALID_HANDLE_VALUE) goto done;
++    memset(&input, 0, sizeof(input));
++    input.letter = rest[0];
++    drive = (struct mountmgr_unix_drive *)buffer;
++    if (DeviceIoControl(mgr, IOCTL_MOUNTMGR_QUERY_UNIX_DRIVE, &input, sizeof(input), buffer, sizeof(buffer) - 1,
++                        &size, NULL) && drive->mount_point_offset)
++    {
++        buffer[sizeof(buffer) - 1] = 0;
++        target = buffer + drive->mount_point_offset;
++        rest += 2;
++        if ((ret = malloc(strlen(unix_path) + strlen(target) + 1)))
++        {
++            if (target[0] == '/')
++            {
++                size = strlen(target);
++                while (size && target[size - 1] == '/') size--;
++                sprintf(ret, "%.*s%s", (int)size, target, *rest ? rest : "/");
++            }
++            else if (!strncmp(target, "../", 3))
++                sprintf(ret, "%.*s/%s%s", (int)(link - unix_path), unix_path, target + 3, rest);
++            else
++            {
++                free(ret);
++                ret = NULL;
++            }
++        }
++    }
++    CloseHandle(mgr);
++
++done:
++    if (!ret) ret = strdup(unix_path);
++    HeapFree(GetProcessHeap(), 0, unix_path);
++    return ret;
++}
++
++/***********************************************************************
++ *  __wine_show_in_file_manager (SHELL32.@)
++ *
++ * Show files in the file manager of the desktop: the folders themselves, or their parent with the files selected.
++ * Returns FALSE when that is not possible or not wanted, the caller then uses Wine's own explorer window.
++ * Only with HKCU\Software\Wine\Explorer\NativeFileManager = "y" (lindobe files desktop).
++ */
++BOOL WINAPI __wine_show_in_file_manager(const WCHAR * const *paths, UINT count, BOOL folders)
++{
++    static const char prefix[] = "array:string:";
++    char *argv[] = { (char *)"dbus-send", (char *)"--session", (char *)"--print-reply=literal",
++                     (char *)"--reply-timeout=10000", (char *)"--dest=org.freedesktop.FileManager1",
++                     (char *)"/org/freedesktop/FileManager1", NULL, NULL, (char *)"string:", NULL };
++    char *open_argv[] = { (char *)"xdg-open", NULL, NULL };
++    char *uris, *first, *p, *path;
++    const char *q;
++    WCHAR value[16];
++    DWORD size = sizeof(value);
++    size_t len = sizeof(prefix), pos;
++    NTSTATUS status;
++    UINT i;
++
++    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Wine\\Explorer", L"NativeFileManager", RRF_RT_REG_SZ, NULL,
++                     value, &size) || (value[0] != 'y' && value[0] != 'Y' && value[0] != '1'))
++        return FALSE;
++    if (!count || !(uris = malloc(len))) return FALSE;
++    strcpy(uris, prefix);
++
++    for (i = 0; i < count; i++)
++    {
++        if (GetFileAttributesW(paths[i]) == INVALID_FILE_ATTRIBUTES || !(path = get_host_path(paths[i]))) continue;
++
++        pos = strlen(uris);
++        len = pos + 3 * strlen(path) + sizeof(",file://");
++        if (!(p = realloc(uris, len)))
++        {
++            free(path);
++            break;
++        }
++        uris = p;
++        p += pos;
++        /* dbus-send separates array elements with commas, so they have to be escaped as well */
++        p += sprintf(p, "%sfile://", pos + 1 > sizeof(prefix) ? "," : "");
++        for (q = path; *q; q++)
++        {
++            if ((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9') || strchr("/-_.~", *q))
++                *p++ = *q;
++            else
++                p += sprintf(p, "%%%02X", (unsigned char)*q);
++        }
++        *p = 0;
++        free(path);
++    }
++    first = uris + sizeof(prefix) - 1;
++    if (!*first)
++    {
++        free(uris);
++        return FALSE;
++    }
++
++    argv[6] = (char *)(folders ? "org.freedesktop.FileManager1.ShowFolders" : "org.freedesktop.FileManager1.ShowItems");
++    argv[7] = uris;
++    TRACE("%s %s\n", argv[6], debugstr_a(first));
++    if ((status = __wine_unix_spawnvp(argv, TRUE)))
++    {
++        /* no file manager with that interface, open the folder without a selection */
++        WARN("FileManager1 failed, status %#lx\n", status);
++        if ((p = strchr(first, ','))) *p = 0;
++        if (!folders && (p = strrchr(first, '/')) && p > first + 7) *p = 0;
++        open_argv[1] = first;
++        status = __wine_unix_spawnvp(open_argv, FALSE);
++    }
++    free(uris);
++    return !status;
++}
++
++static BOOL show_items_in_file_manager(PCIDLIST_ABSOLUTE folder, UINT cidl, PCUITEMID_CHILD_ARRAY apidl)
++{
++    WCHAR **paths, path[MAX_PATH];
++    UINT i, count = 0;
++    BOOL ret;
++
++    if (!(paths = calloc(max(cidl, 1), sizeof(*paths)))) return FALSE;
++
++    if (!cidl)
++    {
++        if (SHGetPathFromIDListW(folder, path) && path[0]) paths[count++] = wcsdup(path);
++    }
++    for (i = 0; i < cidl; i++)
++    {
++        const ITEMIDLIST *child = ILFindChild(folder, (PCIDLIST_ABSOLUTE)apidl[i]);
++        ITEMIDLIST *full = ILCombine(folder, (PCUIDLIST_RELATIVE)(child ? child : apidl[i]));
++
++        if (full && SHGetPathFromIDListW(full, path) && path[0]) paths[count++] = wcsdup(path);
++        ILFree(full);
++    }
++
++    ret = count && __wine_show_in_file_manager((const WCHAR * const *)paths, count, FALSE);
++    for (i = 0; i < count; i++) free(paths[i]);
++    free(paths);
++    return ret;
++}
++
+ /***********************************************************************
+  *  SHOpenFolderAndSelectItems
+  *
+@@ -653,6 +814,9 @@
+     if (!pidlFolder)
+         return E_INVALIDARG;
+ 
++    if (!(flags & (OFASI_OPENDESKTOP | OFASI_EDIT)) && show_items_in_file_manager(pidlFolder, cidl, apidl))
++        return S_OK;
++
+     if (flags & OFASI_OPENDESKTOP)
+         FIXME("Ignoring unsupported OFASI_OPENDESKTOP flag.\n");
+ 
+--- a/programs/explorer/explorer.c
++++ b/programs/explorer/explorer.c
+@@ -911,6 +911,18 @@
+     }
+ }
+ 
++BOOL WINAPI __wine_show_in_file_manager(const WCHAR * const *paths, UINT count, BOOL folders);
++
++/* let the file manager of the desktop show a folder or a selected file */
++static BOOL show_in_native_file_manager(const parameters_struct *parameters)
++{
++    const WCHAR *path = parameters->selection;
++
++    if (path[0] && __wine_show_in_file_manager(&path, 1, FALSE)) return TRUE;
++    path = parameters->root;
++    return path[0] && PathIsDirectoryW(path) && __wine_show_in_file_manager(&path, 1, TRUE);
++}
++
+ int WINAPI wWinMain(HINSTANCE hinstance,
+                     HINSTANCE previnstance,
+                     LPWSTR cmdline,
+@@ -933,6 +945,7 @@
+     if(parameters.root[0] && !PathIsDirectoryW(parameters.root))
+         if(ShellExecuteW(NULL,NULL,parameters.root,NULL,NULL,SW_SHOWDEFAULT) > (HINSTANCE)32)
+             ExitProcess(EXIT_SUCCESS);
++    if (show_in_native_file_manager(&parameters)) ExitProcess(EXIT_SUCCESS);
+     init_info.dwSize = sizeof(INITCOMMONCONTROLSEX);
+     init_info.dwICC = ICC_USEREX_CLASSES | ICC_BAR_CLASSES | ICC_COOL_CLASSES;
+     if(!InitCommonControlsEx(&init_info))

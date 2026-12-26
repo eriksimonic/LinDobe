@@ -279,11 +279,16 @@ to WineHQ; help with that is very welcome.
 | 0320 | winewayland | Native Wayland mode: the menu of a program without a visible window is shown |
 | 0321 | ntdll, server | Idle thread pool workers with pending I/O don't exit, as on Windows. After 5 quiet seconds the exit canceled a pipe read, and DxO PureRAW 6 lost its helper process while it processed a photo (#212) |
 | 0322 | winewayland | Native Wayland mode: a minimized window comes back only when the desktop activates it. A maximized Lightroom or Creative Cloud came back at once on COSMIC |
+| 0323 | shell32, explorer | "Show in Explorer" opens the desktop's file manager with the file selected (org.freedesktop.FileManager1), or the folder with `xdg-open`. A setting (`lindobe files`): on in new installations, installations made before keep Wine's explorer |
+| 0324 | comdlg32 | The portal dialogs of 0060a and 0060b are ready for everyday use: the program keeps drawing while one is open, and paths and extensions are right. Only after `lindobe files desktop` |
 | 0325 | winewayland | Native Wayland mode: a layered window that was drawn before it was shown appears, and moves. On COSMIC Lightroom Classic's filmstrip shadow was a dark box over the title |
 | 0326 | user32 | Text shortened in the middle and then at the end no longer ends the program when nothing fits (Lightroom Classic in a narrow window) |
 | 0327 | winewayland | Native Wayland mode: a click-through overlay such as Lightroom Classic's Loupe Info is a part of its window, not a popup |
 | 0328 | server, win32u | Parent, owner, children and neighbours of a window are in shared memory, so `GetWindow` needs no call to the server. Lightroom Classic walks its windows tens of thousands of times a second |
 | 0329 | win32u, winewayland | A window's picture is sent again only when its shape changed, not after every move of a child window, and only the changed part of the shape is copied |
+| 0330 | winewayland | Native Wayland mode: a minimized window comes back with one click in the panel, with its picture and the right mouse position. Lightroom Classic was minimized again at once. On desktops without minimized windows (Sway, Hyprland) the window stays usable |
+| 0331 | comdlg32 | The desktop's file dialogs give the program the chosen file type and the right name, belong to its window where the desktop can do that, and Wine's dialog steps in when the portal ends |
+| 0332 | winewayland | Native Wayland mode: windows that cover the whole screen, as without a panel, can be maximized and restored with their buttons, a double click and the desktop's shortcuts |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

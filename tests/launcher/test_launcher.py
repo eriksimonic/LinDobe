@@ -89,8 +89,7 @@ class LauncherTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.source = self.root / 'source'
-        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/desktop-dpi.sh', 'bin/drives.sh', 'bin/fonts.sh',
-                         'bin/pureraw.sh', 'bin/theme.sh', 'bin/lindobe',
+        for relative in (*(f'bin/{path.name}' for path in (ROOT / 'bin').iterdir() if path.is_file()),
                          'config/apps.txt', 'config/lindobe.xml', 'scripts/install-launchers.sh'):
             target = self.source / relative
             target.parent.mkdir(parents=True, exist_ok=True)
