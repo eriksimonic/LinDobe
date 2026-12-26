@@ -278,6 +278,7 @@ to WineHQ; help with that is very welcome.
 | 0319 | winewayland | Native Wayland mode: tray icons go to the desktop's panel (StatusNotifierItem over D-Bus) and balloons become notifications. Without a panel that takes them, explorer shows its small window as before |
 | 0320 | winewayland | Native Wayland mode: the menu of a program without a visible window is shown |
 | 0321 | ntdll, server | Idle thread pool workers with pending I/O don't exit, as on Windows. After 5 quiet seconds the exit canceled a pipe read, and DxO PureRAW 6 lost its helper process while it processed a photo (#212) |
+| 0322 | winewayland | Native Wayland mode: a minimized window comes back only when the desktop activates it. A maximized Lightroom or Creative Cloud came back at once on COSMIC |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
