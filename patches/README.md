@@ -634,3 +634,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   before the merge: messages that libdbus reads while it sends are handled at once (11 of 24 questions at the same time
   about a 256x256 icon got no answer), and an icon that is added hidden is left to explorer when there is no panel.
 - 0320 (2026-12-25): new; winewayland.drv makes the menu of a hidden owner a toplevel. As its subsurface it was never shown.
+- 0321 (2026-12-25): new; ThreadIsIoPending works, and an idle thread pool worker doesn't exit while I/O it started is
+  pending. Its exit canceled that I/O (ERROR_OPERATION_ABORTED) after 5 s. tests/misc/poolread.c fails before and passes
+  after, tests/misc/pipeping.c counts lost messages. Added before the merge: the todo that Wine's kernel32 thread test
+  had for ThreadIsIoPending is gone. poolread.c on Windows 11: still pending after 9 s, as with the patch.
