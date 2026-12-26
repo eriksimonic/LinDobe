@@ -220,10 +220,11 @@ follow_desktop_dpi() {
   aw_set_prefix_dpi "$want" || return 0
   echo "UI scale now follows your desktop: $(( want * 100 / 96 ))%$note (was $(( have * 100 / 96 ))%). To keep a fixed scale: lindobe setup --dpi N"
 }
+# Before the steps below: they can start Wine, and the retry is only for a start without running apps.
+[ "$(aw_server_state)" = none ] && aw_retry_gpu
 follow_desktop_dpi
 aw_follow_theme
 aw_fix_flatpak_fonts
-[ "$(aw_server_state)" = none ] && aw_retry_gpu
 aw_pureraw_settings
 aw_map_drives
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.

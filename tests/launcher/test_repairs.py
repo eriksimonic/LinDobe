@@ -67,6 +67,12 @@ class Repairs(unittest.TestCase):
         os.utime(folder / '.lindobe-gpu-retry', (yesterday, yesterday))
         self.sh('aw_retry_gpu'); self.assertFalse(flag.exists())
 
+    def test_the_retry_comes_before_the_steps_that_can_start_wine(self):
+        lines = (ROOT / 'bin/lindobe').read_text().splitlines()
+        retry = lines.index('[ "$(aw_server_state)" = none ] && aw_retry_gpu')
+        for step in ('follow_desktop_dpi', 'aw_follow_theme', 'aw_fix_flatpak_fonts', 'aw_pureraw_settings'):
+            self.assertLess(retry, lines.index(step), step)
+
     def test_no_links_into_a_writable_runtime(self):
         line = [l for l in (ROOT / 'scripts/setup-prefix.sh').read_text().splitlines() if l.startswith('if [ "${LINDOBE_LINK_DLLS')]
         self.assertEqual(len(line), 1)
