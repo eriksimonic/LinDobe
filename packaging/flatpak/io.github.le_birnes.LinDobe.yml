@@ -30,6 +30,7 @@ finish-args:
   - --filesystem=~/.var/app/io.github.le_birnes.AdobeWine   # LinDobe 0.6's data (prefix, Adobe install, sign-in), used in place
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher  # tray icons in the desktop's panel (Wine's Wayland driver)
+  - --talk-name=org.freedesktop.FileManager1   # Show in Explorer opens the desktop's file manager
   - --talk-name=org.freedesktop.Flatpak       # `lindobe update`: installs the new release's bundle on the host (#171)
   - --env=LINDOBE_LINK_DLLS=1       # setup links Wine's own DLLs into the prefix (read-only /app): saves ~1.8 GB per user
   - --env=LINDOBE_EXEC=flatpak run --command=lindobe io.github.le_birnes.LinDobe

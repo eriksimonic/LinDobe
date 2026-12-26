@@ -10,6 +10,7 @@
 #   lindobe winecfg|regedit|shell           Wine tools for this prefix
 #   lindobe drives [on|off]                 drive letters for your other disks (D:, E:, ...)
 #   lindobe theme [auto|dark|light|keep|classic]  look of dialogs and menus (auto: like your desktop, classic: as before 0.8.9)
+#   lindobe files [desktop|wine]            Open and Save dialogs and Show in Explorer: your desktop's or Wine's
 #   lindobe update [--yes|--check]          install LinDobe's newest release
 #   lindobe mcp [setup|status|serve|watch|call|run|uninstall] [APP...]  let AI assistants work in the Adobe apps (docs/MCP.md)
 #   lindobe pipe PROGRAM [ARGS]   run a Windows program with stdin and stdout connected (for scripts)
@@ -19,6 +20,7 @@ source "$LINDOBE_SRC/bin/app-catalog.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 source "$LINDOBE_SRC/bin/drives.sh"
 source "$LINDOBE_SRC/bin/theme.sh"
+source "$LINDOBE_SRC/bin/files.sh"
 source "$LINDOBE_SRC/bin/pureraw.sh"
 source "$LINDOBE_SRC/bin/fonts.sh"
 source "$LINDOBE_SRC/bin/gpu-retry.sh"
@@ -75,6 +77,7 @@ case "$cmd" in
     esac
     aw_list_drives; exit 0 ;;
   theme)       aw_theme "$@"; exit $? ;;
+  files)       aw_files "$@"; exit $? ;;
   mcp)
     # every Adobe app: tools/mcp (docs/MCP.md). "aftereffects" keeps its own commands from LinDobe 0.7 and 0.8.
     [ "${1:-}" = aftereffects ] || exec "$LINDOBE_SRC/tools/mcp/mcp.sh" "$@"
