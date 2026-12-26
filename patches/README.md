@@ -660,6 +660,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0327 (2026-12-26): new; winewayland's floating_panel_parent (0235) leaves out WS_EX_TRANSPARENT windows.
   tests/misc/wloverlay.c.
   Checked with Lightroom Classic on KDE: the Loupe Info text, menus above it, a change of module, minimize and restore.
+- 0328 (2026-12-26): new; window_shm_t has parent, owner, first and last child, next and previous sibling, and
+  get_window_relative reads them (3.3 us before, 0.05 us after). Server protocol 973. tests/misc/wintree.c also compares
+  the order with EnumChildWindows while windows are moved, hidden, reparented and destroyed.
+- 0329 (2026-12-26): new; set_window_surface_shape flushes only when the shape changed, and winewayland copies the shape
+  only for the dirty rectangle then. SetWindowPos of a child in a shaped window: 317 us before, 55 us after (wintree.c).
 - 0330 (2026-12-26): new; follow-up to 0322. winewayland.drv sends the minimize request once: Lightroom Classic changes its
   frame when it is activated and was minimized again by that. Only activations after the compositor has seen the request
   restore a window. It keeps its picture, and gets the pointer's position when it is back. Compositors without minimized windows
@@ -672,3 +677,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   another state, and compares with the state it asked for last. KWin ignored maximize and restore for windows that cover the
   whole monitor. The desktop's own restore gives back the normal size. tests/misc/showmax.c and winlog.c on KDE Plasma without
   a panel: 2 of 8 sequences wrong before, 0 after; Mutter 1 and 0.
+- 0333 (2026-12-26): new; follow-up to 0328 for an older fault. get_next_window and get_prev_window return nothing for a window that
+  isn't linked, link_window sets is_linked before it looks for the new place, set_window_pos keeps the Z order when the window
+  to be placed after isn't linked, set_window_rect_visible leaves such windows out, and set_window_owner no longer fails on an
+  owner's owner that is gone. tests/misc/unlinked.c: 0.8.9's server hangs in it at 100% of a core. tests/misc/treestress.c in four
+  prefixes at once, on a server built with AddressSanitizer that checks the whole tree after every request that can change it:
+  8.4 million checks without an error.

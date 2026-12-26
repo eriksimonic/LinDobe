@@ -1,0 +1,86 @@
+server: Windows that are being created or destroyed have no siblings.
+
+In WM_NCCREATE and WM_NCDESTROY a window has a parent, but the server keeps it in the list of unlinked windows, not among the
+parent's children. Its neighbours were looked up as if it were one of them:
+
+- FindWindowEx() that starts at such a window went past the end of the list. The server took other memory for windows and stayed
+  in that loop, and with it every program of the prefix froze. With the window tree in shared memory (0328), which looks up
+  neighbours more often, it crashed, or read a window that was freed already.
+- A window that was placed after such a window went to the list of unlinked windows, too, and was no child of its parent any
+  more. It keeps its place in the Z order now, and the rest of the call works. (Windows 11 loses it as well, there is nothing to
+  be gained from copying that.)
+- An Expose event or a mouse move for such a window compared it with its parent's children.
+
+And one more in the same place: a new owner whose own owner is gone, because its program has ended, was set, but the call
+returned an error, and the program's side of Wine kept the old owner.
+
+Tests: tests/misc/unlinked.c, which freezes the server without this patch, and tests/misc/treestress.c with a server that was
+built with AddressSanitizer and compares the tree in shared memory with its own lists after every change.
+
+--- a/server/window.c
++++ b/server/window.c
+@@ -191,14 +191,15 @@
+ /* get next window in Z-order list */
+ static inline struct window *get_next_window( struct window *win )
+ {
+-    struct list *ptr = list_next( &win->parent->children, &win->entry );
++    /* a window that is being created or destroyed is in the unlinked list, it has no siblings */
++    struct list *ptr = win->is_linked ? list_next( &win->parent->children, &win->entry ) : NULL;
+     return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+ }
+ 
+ /* get previous window in Z-order list */
+ static inline struct window *get_prev_window( struct window *win )
+ {
+-    struct list *ptr = list_prev( &win->parent->children, &win->entry );
++    struct list *ptr = win->is_linked ? list_prev( &win->parent->children, &win->entry ) : NULL;
+     return ptr ? LIST_ENTRY( ptr, struct window, entry ) : NULL;
+ }
+ 
+@@ -374,6 +375,7 @@
+     old_prev_win = win->is_linked ? get_prev_window( win ) : NULL;
+     old_next_win = win->is_linked ? get_next_window( win ) : NULL;
+     list_remove( &win->entry );  /* unlink it from the previous location */
++    win->is_linked = 1;
+ 
+     if (previous == WINPTR_BOTTOM)
+     {
+@@ -425,7 +427,6 @@
+         }
+     }
+ 
+-    win->is_linked = 1;
+     update_window_tree_shm( old_prev_win );
+     update_window_tree_shm( old_next_win );
+     update_window_tree_shm( get_prev_window( win ) );
+@@ -2550,7 +2551,7 @@
+     }
+ 
+     /* make sure owner is not a successor of window */
+-    for (ptr = owner; ptr; ptr = ptr->owner ? get_window( ptr->owner ) : NULL)
++    for (ptr = owner; ptr; ptr = ptr->owner ? get_user_object( ptr->owner, NTUSER_OBJ_WINDOW ) : NULL)
+     {
+         if (ptr == win)
+         {
+@@ -2901,6 +2902,12 @@
+                 set_error( STATUS_INVALID_PARAMETER );
+                 return;
+             }
++            /* and in the Z order, a window that is being created or destroyed isn't */
++            if (previous != win && !previous->is_linked)
++            {
++                if (win->is_linked) flags |= SWP_NOZORDER;
++                else previous = WINPTR_TOP;
++            }
+             break;
+         }
+         if (previous == win) flags |= SWP_NOZORDER;  /* nothing to do */
+@@ -3254,7 +3261,7 @@
+     struct window *ptr, *win;
+     struct rectangle tmp;
+ 
+-    if (!(win = get_window( window )) || !win->parent || !is_visible( win )) return;  /* nothing to do */
++    if (!(win = get_window( window )) || !win->is_linked || !is_visible( win )) return;  /* nothing to do */
+ 
+     map_point_raw_to_virt( win->desktop, &rect.left, &rect.top );
+     map_point_raw_to_virt( win->desktop, &rect.right, &rect.bottom );
