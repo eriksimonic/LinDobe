@@ -6,8 +6,23 @@ callback has started on them is canceled with the thread. Qt starts the next
 read of a pipe in such a callback: with more than one worker, a connection
 that was silent for 5 seconds broke with ERROR_OPERATION_ABORTED. DxO PureRAW
 lost its helper process while a photo was processed. Windows keeps such a
-worker. Implement ThreadIsIoPending and check it before a worker exits.
+worker. Implement ThreadIsIoPending and check it before a worker exits. Its access check is the one of Windows now,
+so the todo in the kernel32 thread test goes away.
 ---
+--- a/dlls/kernel32/tests/thread.c
++++ b/dlls/kernel32/tests/thread.c
+@@ -2493,11 +2493,6 @@
+             ok(status == STATUS_SUCCESS, "for info %lu expected STATUS_SUCCESS, got %08lx (ret_len %lu)\n", i, status, ret_len);
+             break;
+ 
+-        case ThreadIsIoPending:
+-            todo_wine
+-            ok(status == STATUS_ACCESS_DENIED, "for info %lu expected STATUS_ACCESS_DENIED, got %08lx (ret_len %lu)\n", i, status, ret_len);
+-            break;
+-
+         default:
+             ok(status == STATUS_ACCESS_DENIED, "for info %lu expected STATUS_ACCESS_DENIED, got %08lx (ret_len %lu)\n", i, status, ret_len);
+             break;
 --- a/dlls/ntdll/threadpool.c
 +++ b/dlls/ntdll/threadpool.c
 @@ -2434,6 +2434,14 @@

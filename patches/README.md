@@ -627,33 +627,70 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0317 (2026-12-25): new; dwrite: whitespace at line ends, trimming, underlines through objects, caret positions, points in
   right-to-left text and HitTestTextRange() like native. A text layout of spaces only crashed. Replaces the right-to-left
   search of 0017. tests/dwrite/caret.c: 360 of 375 texts as on Windows 11 (left: tabs, a zero width space, another font).
-
-Patches of this fork that are not in LinDobe. They start at 0901, so new LinDobe patches never take their numbers.
-
-- 0902 (local): win32u/server: cache window tree handles (parent, owner, first_child, last_child, next_sibling,
-  prev_sibling) in window_shm_t so get_window_relative (GetWindow) reads shared memory lock-free instead of
-  making a REQ_get_window_tree wineserver round-trip per call (~120k context switches/sec in Lightroom).
-  Protocol 972 -> 973.
-- 0903 (local): win32u/winewayland: only flush in set_window_surface_shape() when the shape actually changed
-  (avoids synchronous Wayland SHM copies & 3-buffer VSync stalls during SetWindowPos bursts), and pass dirty
-  instead of full surface rect to wayland_shm_buffer_copy_shape() when shape_changed is false.
-- 0904 (local): user32: reset pellip->under and pellip->after instead of asserting when DT_END_ELLIPSIS
-  replaces an earlier DT_PATH_ELLIPSIS on a narrow control (fixes Wine C++ Runtime assertion crash in
-  Lightroom Classic when the window is narrow).
-- 0905 (local): winewayland: set SWP_NOSENDCHANGING when 0287 applies a stripped-MAXIMIZED configure size;
-  flush wl_display and match child-root pointer focus in WAYLAND_SysCommand (SC_MOVE/SC_SIZE); exclude
-  WS_EX_TRANSPARENT overlays from floating_panel_parent so Loupe Info stays a subsurface instead of floating
-  above other apps.
-- 0906 (2026-12-25): new; winewayland draws a layered subsurface again when it is shown or moved. Drawn while hidden, it
-  did not appear, or COSMIC showed it at 0,0 (a dark box over Lightroom's title). tests/misc/layeredshow.c.
-- 0909 (2026-12-25): new; winewayland shows the last contents of a layered window at once when it is shown (0906 could
-  wait forever for a frame callback), and attaches no buffers to a hidden window.
-- 0911 (2026-12-25): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
-  then xdg-open), Wine's explorer window as before without one or with NativeFileManager = "n". tests/misc/hostdlg.c.
-- 0912 (2026-12-25): new; the portal file dialogs of 0060a/b are on by default ("auto"), keep the program responsive,
+- 0318 (2026-12-25): new; services.exe starts SamSs before the first automatic Win32 service, and StartService on a running
+  service answers without the startup lock. AGMService loads secur32, which starts SamSs, and waited 3 s for that lock.
+- 0319 (2026-12-25): new; winewayland.drv exports tray icons as StatusNotifierItem over D-Bus, with a menu for double and
+  right click. Creative Cloud's icon was in a small window of its own. tests/misc/trayicon.c. Changed on 2026-12-26
+  before the merge: messages that libdbus reads while it sends are handled at once (11 of 24 questions at the same time
+  about a 256x256 icon got no answer), and an icon that is added hidden is left to explorer when there is no panel.
+- 0320 (2026-12-25): new; winewayland.drv makes the menu of a hidden owner a toplevel. As its subsurface it was never shown.
+- 0321 (2026-12-25): new; ThreadIsIoPending works, and an idle thread pool worker doesn't exit while I/O it started is
+  pending. Its exit canceled that I/O (ERROR_OPERATION_ABORTED) after 5 s. tests/misc/poolread.c fails before and passes
+  after, tests/misc/pipeping.c counts lost messages. Added before the merge: the todo that Wine's kernel32 thread test
+  had for ThreadIsIoPending is gone. poolread.c on Windows 11: still pending after 9 s, as with the patch.
+- 0322 (2026-12-26): new; winewayland.drv restores a minimized window only when the compositor activates it. Every
+  configure event did it, and COSMIC sends one when it minimizes a maximized window. tests/misc/minmax.c.
+  Checked before the merge: KDE Plasma came back 3 of 3 before and 0 of 3 after, and its task bar restores the window
+  maximized; GNOME's Mutter 51 2 of 3 and 0 of 3; Creative Cloud on KDE.
+- 0323 (2026-12-26): new; shell32 and explorer show files in the desktop's file manager (org.freedesktop.FileManager1,
+  then xdg-open) with NativeFileManager = "y", Wine's explorer window without one or without it. tests/misc/hostdlg.c.
+- 0324 (2026-12-26): new; the portal file dialogs of 0060a/b keep the program responsive,
   show real paths, turn places in linked profile folders into C:\users\... paths and add the default extension.
-- 0919 (2026-12-25): new; services.exe starts SamSs before other automatic services, so Adobe's AGMService no longer holds up every start of Wine for 3 seconds.
-- 0920 (2026-12-25): new; winewayland.drv shows tray icons in the desktop's panel (StatusNotifierItem over D-Bus) and balloons as notifications.
-- 0921 (2026-12-25): new; winewayland.drv shows the menu of a program that has no visible window.
-- 0922 (2026-12-25): new; idle thread pool workers with pending I/O don't exit, which canceled that I/O after 5 seconds (DxO PureRAW lost its helper process while processing a photo).
-- 0923 (2026-12-26): new; winewayland.drv restores a minimized window only when the compositor activates it. Every configure event did it, and COSMIC sends one when it minimizes a maximized window: Lightroom and Creative Cloud came back at once. tests/misc/minmax.c.
+  Both are off in Wine. `lindobe files` (bin/files.sh) turns them on; setup-prefix.sh does it for 0323 in a new prefix.
+  Checked before the merge on KDE Plasma 6.8, X11 driver and native Wayland mode: hostdlg.c with KDE's and GTK's portal,
+  names with commas, umlauts, # and %, places on no drive; Reveal in Explorer in Photoshop, Show in Explorer and the
+  export folder in Lightroom Classic. In the Flatpak ShowItems needs the new permission and works with it. Found: KDE
+  can't tie the dialog to an X11 window, a click beside it hides it behind the program. So new prefixes keep Wine's dialogs.
+- 0325 (2026-12-26): new; winewayland attaches the last contents of a layered subsurface when it is shown, draws it again
+  when it is moved, and attaches nothing to a hidden one. tests/misc/layeredshow.c: 4 of 4 cases wrong before on COSMIC.
+  Checked before the merge: 4 wrong before and 4 right after on KDE Plasma and on Sway 1.12, too.
+- 0326 (2026-12-26): new; user32 resets under and after when an end ellipsis replaces a path ellipsis that didn't fit,
+  instead of failing an assertion. tests/misc/pathellipsis.c.
+  Up to the crash the texts are the same as before. Windows 11 shortens some paths in another way, an older difference.
+- 0327 (2026-12-26): new; winewayland's floating_panel_parent (0235) leaves out WS_EX_TRANSPARENT windows.
+  tests/misc/wloverlay.c.
+  Checked with Lightroom Classic on KDE: the Loupe Info text, menus above it, a change of module, minimize and restore.
+- 0328 (2026-12-26): new; window_shm_t has parent, owner, first and last child, next and previous sibling, and
+  get_window_relative reads them (3.3 us before, 0.05 us after). Server protocol 973. tests/misc/wintree.c also compares
+  the order with EnumChildWindows while windows are moved, hidden, reparented and destroyed.
+- 0329 (2026-12-26): new; set_window_surface_shape flushes only when the shape changed, and winewayland copies the shape
+  only for the dirty rectangle then. SetWindowPos of a child in a shaped window: 317 us before, 55 us after (wintree.c).
+- 0330 (2026-12-26): new; follow-up to 0322. winewayland.drv sends the minimize request once: Lightroom Classic changes its
+  frame when it is activated and was minimized again by that. Only activations after the compositor has seen the request
+  restore a window. It keeps its picture, and gets the pointer's position when it is back. Compositors without minimized windows
+  (Sway, Hyprland): restored at once. tests/misc/minstart.c, showmax.c; KDE Plasma, Mutter 51, Sway 1.12.
+- 0331 (2026-12-26): new; follow-up to 0060a and 0324. The portal dialogs return the chosen file type, add its extension, keep
+  names like "Logo v1.2", have a title and an owner (X11), come back after "No" to "replace the file?", are cancelled by Esc with
+  GTK's portal, and give way to Wine's dialog when the portal ends. tests/misc/dlgtype.c with KDE's and GTK's portal, X11 driver
+  and native Wayland mode. Wine's comdlg32 tests: 1678 before and after, no failures.
+- 0332 (2026-12-26): new; winewayland.drv sets no size limits for a maximized window, commits lifted limits before it asks for
+  another state, and compares with the state it asked for last. KWin ignored maximize and restore for windows that cover the
+  whole monitor. The desktop's own restore gives back the normal size. tests/misc/showmax.c and winlog.c on KDE Plasma without
+  a panel: 2 of 8 sequences wrong before, 0 after; Mutter 1 and 0.
+- 0333 (2026-12-26): new; follow-up to 0328 for an older fault. get_next_window and get_prev_window return nothing for a window that
+  isn't linked, link_window sets is_linked before it looks for the new place, set_window_pos keeps the Z order when the window
+  to be placed after isn't linked, set_window_rect_visible leaves such windows out, and set_window_owner no longer fails on an
+  owner's owner that is gone. tests/misc/unlinked.c: 0.8.9's server hangs in it at 100% of a core. tests/misc/treestress.c in four
+  prefixes at once, on a server built with AddressSanitizer that checks the whole tree after every request that can change it:
+  8.4 million checks without an error.
+- 0334 (2026-12-26): new; winex11.drv notes a window's states while its WM_STATE request is pending, and requests them when the
+  window is mapped, after the hints that allow it to grow. When _NET_WM_STATE changes but none of the states does, the request is
+  repeated once. A window that is still minimized isn't taken for the active one. tests/misc/showmax.c, sequences with a wrong
+  end: KDE Plasma and Mutter 3 of 8 before, 0 after; Muffin 4 and 1. Bridge opened maximized in 3 of 3 starts.
+- 0335 (2026-12-26): new; win32u remembers what changed in the title bar (WM_SETTEXT, WM_SETICON, WM_NCACTIVATE) while the window
+  wasn't drawn, and sends WM_NCPAINT when WM_SETREDRAW or SetWindowLong switches that on again. tests/misc/caption.c: 7 of 9 cases
+  wrong before, 0 after, as on Windows 11. Lightroom Classic's title follows the module. Wine's user32 tests msg, win, dialog
+  and menu fail in the same lines before and after.
+- 0336 (2026-12-26): new; more ranges in dwrite's list of fallback fonts, with DejaVu and GNU FreeFont as second choices.
+  tests/dwrite/fallback.c: 9354 of 58118 characters had no font before, 1069 after, most of them emoji. Audition's status line
+  shows its signs. Wine's dwrite tests analyzer, font and layout: no failures, one todo done.

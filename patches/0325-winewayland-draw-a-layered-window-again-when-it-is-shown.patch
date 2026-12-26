@@ -1,24 +1,29 @@
 From: Erik Simonic <eriksimonic@users.noreply.github.com>
-Subject: [PATCH] winewayland.drv: show the last contents of a layered window at once.
+Subject: [PATCH] winewayland.drv: draw a layered window again when it is shown or moved.
 
-0906 draws such a window again when it is shown. That flush was skipped when
-the compositor held every buffer, and the frame callback that repeats it does
-not come for a surface that shows nothing: the position was never sent, and
-COSMIC showed the old picture at 0,0 (Lightroom Classic's right filmstrip
-shadow over its title). Attach the last contents without waiting for a buffer,
-and do not give the compositor the buffers of a hidden window.
+The position of a subsurface is sent with its next flush, and hiding a window
+drops its buffer. A layered window that was drawn before it was shown gets no
+other flush, so it did not appear. COSMIC still had the old picture and put it
+at 0,0: Lightroom Classic's filmstrip shadow was a dark box over the icon and
+the start of the title. Moving such a window did not move it either.
+
+Attach the last contents when the window is shown, without waiting for a free
+buffer: the frame callback that repeats a skipped flush does not come for a
+surface that shows nothing. Do not give the compositor the buffers of a hidden
+window either, or none is left to draw with once it is shown.
+
+Test: tests/misc/layeredshow.c.
 ---
 --- a/dlls/winewayland.drv/window.c
 +++ b/dlls/winewayland.drv/window.c
-@@ -705,11 +705,30 @@
-      * layered window that was drawn before it was shown (Lightroom's filmstrip shadows) is not drawn again, so it
-      * stayed at the top left of its owner, or did not appear. The same goes for one that is only moved. */
-     if (data->wayland_surface && data->wayland_surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE &&
--        data->window_contents && !expose_count &&
--        (data->wayland_surface->content_width ?
--         (old_rect.left != new_rects->window.left || old_rect.top != new_rects->window.top) :
--         !!(NtUserGetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)))
--        expose[expose_count++] = hwnd;
+@@ -706,6 +706,35 @@ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UIN
+             expose_count = wayland_surface_get_popups(hwnd, expose, ARRAY_SIZE(expose));
+     }
+ 
++    /* The position of a subsurface is sent with its next flush, and its contents are dropped while it is hidden. A
++     * layered window that was drawn before it was shown (Lightroom's filmstrip shadows) is not drawn again, so it
++     * stayed at the top left of its owner, or did not appear. The same goes for one that is only moved. */
++    if (data->wayland_surface && data->wayland_surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE &&
 +        data->window_contents && !expose_count)
 +    {
 +        if (data->wayland_surface->content_width)
@@ -43,10 +48,11 @@ and do not give the compositor the buffers of a hidden window.
 +            expose[expose_count++] = hwnd;   /* and what was drawn since */
 +        }
 +    }
- 
++
      /* a popup raised or lowered without being drawn again */
      if (!(swp_flags & SWP_NOZORDER) && owner_surface && data->wayland_surface &&
-@@ -1300,7 +1319,13 @@
+         data->wayland_surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE)
+@@ -1289,7 +1318,13 @@ BOOL set_window_surface_contents(HWND hwnd, struct wayland_shm_buffer *shm_buffe
  
      if ((wayland_surface = data->wayland_surface))
      {

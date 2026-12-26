@@ -8,7 +8,8 @@ or open the folder with xdg-open if there is no such service. Wine's explorer
 is still used for places that are no Unix folders. Paths through a drive link
 are resolved, so the file manager shows the real place.
 
-HKCU\Software\Wine\Explorer\NativeFileManager = "n" switches it off.
+Only with HKCU\Software\Wine\Explorer\NativeFileManager = "y". LinDobe sets it
+in new installations and with "lindobe files desktop".
 ---
 --- a/dlls/shell32/shell32.spec
 +++ b/dlls/shell32/shell32.spec
@@ -94,8 +95,8 @@ HKCU\Software\Wine\Explorer\NativeFileManager = "n" switches it off.
 + *  __wine_show_in_file_manager (SHELL32.@)
 + *
 + * Show files in the file manager of the desktop: the folders themselves, or their parent with the files selected.
-+ * Returns FALSE when that is not possible or switched off, the caller then uses Wine's own explorer window.
-+ * HKCU\Software\Wine\Explorer\NativeFileManager = "n" switches it off.
++ * Returns FALSE when that is not possible or not wanted, the caller then uses Wine's own explorer window.
++ * Only with HKCU\Software\Wine\Explorer\NativeFileManager = "y" (lindobe files desktop).
 + */
 +BOOL WINAPI __wine_show_in_file_manager(const WCHAR * const *paths, UINT count, BOOL folders)
 +{
@@ -112,8 +113,8 @@ HKCU\Software\Wine\Explorer\NativeFileManager = "n" switches it off.
 +    NTSTATUS status;
 +    UINT i;
 +
-+    if (!RegGetValueW(HKEY_CURRENT_USER, L"Software\\Wine\\Explorer", L"NativeFileManager", RRF_RT_REG_SZ, NULL,
-+                      value, &size) && (value[0] == 'n' || value[0] == 'N' || value[0] == '0'))
++    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Wine\\Explorer", L"NativeFileManager", RRF_RT_REG_SZ, NULL,
++                     value, &size) || (value[0] != 'y' && value[0] != 'Y' && value[0] != '1'))
 +        return FALSE;
 +    if (!count || !(uris = malloc(len))) return FALSE;
 +    strcpy(uris, prefix);

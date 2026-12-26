@@ -1,0 +1,93 @@
+winex11: Maximize windows that are maximized right after they are shown.
+
+Bridge shows its main window in its normal size and maximizes it at once, Audition does so at times. On Windows it opens
+maximized. Here it stayed at its normal size, in Bridge at every start.
+
+- While the request to map the window (WM_STATE) was pending, its other states weren't even noted, so nothing asked for them
+  later. They are noted now, and requested when the window is mapped, after the hints that allow it to grow.
+- The window manager also changes _NET_WM_STATE for reasons of its own, when the focus moves for instance. That was taken for the
+  answer to our request. When none of the states has changed, the request is repeated once now, and the next answer counts.
+- The window manager may name a window as the active one for a moment after it has minimized it. Such a window isn't taken for the
+  foreground window any more.
+
+Tests: tests/misc/showmax.c. Sequences that end in a wrong state, one program at a time: KDE Plasma 3 of 8 before, GNOME's Mutter
+3 of 8, Cinnamon's Muffin 4 of 8. After: none, except one on Muffin that has another cause. Four programs at the same time on
+KDE Plasma: 104 of 288 before, none after.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -2219,6 +2219,14 @@
+              !window_has_pending_wm_state( hwnd, NormalState ) && !window_is_reparenting( hwnd ))
+         *foreground = hwnd;     /* the host activated this window while another process's window is foreground */
+ 
++    /* The window manager may still name a window that it has just minimized. If it is really coming back, its WM_STATE
++     * changes too, and that leads here again. */
++    if (*foreground && (data = get_win_data( *foreground )))
++    {
++        if (data->current_state.wm_state == IconicState) *foreground = 0;
++        release_win_data( data );
++    }
++
+     if ((data = get_win_data( hwnd )))
+     {
+         if (!data->state_locks++) TRACE( "Locked window %p/%lx state\n", data->hwnd, data->whole_window );
+@@ -2280,6 +2288,10 @@
+     data->current_state.activate = data->pending_state.activate;
+     data->reparenting = 0;
+ 
++    /* A window that was shown and then maximized at once: its hints have to allow that first. They are not sent while
++     * the window is being mapped, the window manager may read them only then and place it by the wrong ones. */
++    if (value != WithdrawnState && data->desired_state.net_wm_state != data->pending_state.net_wm_state) set_wm_hints( data );
++
+     /* send any pending changes from the desired state */
+     window_request_desired_state( data );
+ 
+@@ -2297,9 +2309,25 @@
+     received = wine_dbg_sprintf( "_NET_WM_STATE %#x/%lu", value, serial );
+     expected = *expect_serial ? wine_dbg_sprintf( ", expected %#x/%lu", *pending, *expect_serial ) : "";
+ 
++    /* a state that was noted while a WM_STATE request is pending is still to be requested, keep it */
++    if (data->wm_state_serial && *desired != *pending) desired = pending;
++
++    /* The window manager changes the property for other reasons too, when the focus moves for instance. If none of the
++     * states here has changed, it may not have come to our request yet: ask once more, then take what comes. */
++    if (*expect_serial && serial >= *expect_serial && value == *current && value != *pending && !data->net_wm_state_retry)
++    {
++        WARN( "%srepeating request, %s is unchanged%s\n", prefix, received, expected );
++        data->net_wm_state_retry = TRUE;
++        *pending = value;
++        *expect_serial = 0;
++        window_request_desired_state( data );
++        return;
++    }
++
+     if (!handle_state_change( serial, expect_serial, sizeof(value), &value, desired, pending,
+                               current, expected, prefix, received, NULL ))
+         return;
++    data->net_wm_state_retry = FALSE;
+ 
+     /* send any pending changes from the desired state */
+     window_request_desired_state( data );
+@@ -3780,9 +3808,10 @@
+     }
+ 
+     window_set_wm_state( data, get_desired_wm_state( new_style, new_rects ), activate );
+-    if (!data->wm_state_serial && data->pending_state.wm_state != WithdrawnState)
++    if (data->pending_state.wm_state != WithdrawnState)
+     {
+-        if (swp_flags & (SWP_FRAMECHANGED | SWP_STATECHANGED)) set_wm_hints( data );
++        if (!data->wm_state_serial && (swp_flags & (SWP_FRAMECHANGED | SWP_STATECHANGED))) set_wm_hints( data );
++        /* while a WM_STATE request is pending this only notes the states, they are requested when it has completed */
+         update_net_wm_states( data );
+     }
+ 
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -704,6 +704,7 @@
+     UINT        parent_invalid : 1; /* is the parent host window possibly invalid */
+     UINT        reparenting : 1; /* window is being reparented, likely from a decoration change */
+     UINT        is_resizable : 1; /* window is allowed to be resized by the window manager */
++    UINT        net_wm_state_retry : 1; /* the pending _NET_WM_STATE request has been repeated */
+     Window      embedder;       /* window id of embedder */
+     Pixmap         icon_pixmap;
+     Pixmap         icon_mask;

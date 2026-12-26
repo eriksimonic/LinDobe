@@ -1,0 +1,297 @@
+dwrite: Fallback fonts for signs, symbols and more scripts.
+
+When a font lacks a character, DirectWrite takes it from another one. Windows finds a font for every assigned character. Wine's
+list had gaps: Greek, punctuation, currency and letterlike signs, most arrows, mathematical and technical signs, box drawing,
+geometric shapes, Braille, emoji, Ethiopic, Cherokee, Khmer and more. Programs that draw their text with Direct2D showed boxes
+there, like Audition in its status line.
+
+- The missing ranges are in the list.
+- DejaVu and the GNU FreeFont fonts come after the Noto fonts of the list. Most systems have some of them, and so has the
+  runtime of the Flatpak, which has no Noto fonts for signs.
+- Emoji come from fonts with outlines. The pictures of Noto Color Emoji aren't drawn yet, so it is left out.
+
+Tests: tests/dwrite/fallback.c with fallback.py, compared with Windows 11: of 58118 characters (without the old scripts) 9354 had
+no font before and 1069 have none after, most of them emoji. tests/dwrite/signs.c draws some of them. Wine's
+test_system_fallback finds the character now.
+
+--- a/dlls/dwrite/analyzer.c
++++ b/dlls/dwrite/analyzer.c
+@@ -236,42 +236,50 @@
+     { "0000-007F, 0080-00FF, 0100-017F, 0180-024F, "
+       "0250-02AF, 02B0-02FF, 0300-036F", L"Tahoma" },
+ 
++    /* Greek and Coptic, Greek Extended */
++    { "0370-03FF, 1F00-1FFF",   L"Noto Sans, DejaVu Sans, Liberation Sans, FreeSans" },
++
+     /* Cyrillic, Cyrillic Supplement */
+     { "0400-052F",              L"Tahoma" },
+ 
+-    { "0530-058F, FB10-FB1C",   L"Noto Sans Armenian" },
++    /* Cyrillic Extended-A, -B and -C */
++    { "1C80-1C8F, 2DE0-2DFF, "
++      "A640-A69F",              L"Noto Sans, DejaVu Sans, FreeSerif" },
++
++    { "0530-058F, FB10-FB1C",   L"Noto Sans Armenian, DejaVu Sans, FreeSans" },
+ 
+-    { "0590-05FF, FB1D-FB4F",   L"Noto Sans Hebrew" },
++    { "0590-05FF, FB1D-FB4F",   L"Noto Sans Hebrew, DejaVu Sans, FreeSans" },
+ 
+     { "0600-06FF, 0750-077F, "
+       "08A0-08FF, FB50-FDCF, "
+-      "FDF0-FDFF, FE70-FEFE",   L"Noto Sans Arabic" },
++      "FDF0-FDFF, FE70-FEFF",   L"Noto Sans Arabic, DejaVu Sans, FreeSerif" },
+ 
+-    { "0700-074F",              L"Noto Sans Syriac" },
+-    { "0780-07BF",              L"Noto Sans Thaana" },
+-    { "07C0-07FF",              L"Noto Sans NKo" },
++    { "0700-074F",              L"Noto Sans Syriac, FreeSans" },
++    { "0780-07BF",              L"Noto Sans Thaana, FreeSerif" },
++    { "07C0-07FF",              L"Noto Sans NKo, DejaVu Sans" },
+     { "0800-083F",              L"Noto Sans Samaritan" },
+     { "0840-085F",              L"Noto Sans Mandaic" },
+ 
+-    { "0900-097F",              L"Noto Sans Devanagari" },
+-    { "0980-09FF",              L"Noto Sans Bengali" },
+-    { "0A00-0A7F",              L"Noto Sans Gurmukhi" },
+-    { "0A80-0AFF",              L"Noto Sans Gujarati" },
+-    { "0B00-0B7F",              L"Noto Sans Oriya" },
+-    { "0B80-0BFF",              L"Noto Sans Tamil" },
++    { "0900-097F, 1CD0-1CFF, "
++      "A8E0-A8FF",              L"Noto Sans Devanagari, FreeSans" },
++    { "0980-09FF",              L"Noto Sans Bengali, FreeSans" },
++    { "0A00-0A7F",              L"Noto Sans Gurmukhi, FreeSans" },
++    { "0A80-0AFF",              L"Noto Sans Gujarati, FreeSerif" },
++    { "0B00-0B7F",              L"Noto Sans Oriya, FreeSerif" },
++    { "0B80-0BFF",              L"Noto Sans Tamil, FreeSerif" },
+     { "0C00-0C7F",              L"Noto Sans Telugu" },
+     { "0C80-0CFF",              L"Noto Sans Kannada" },
+-    { "0D00-0D7F",              L"Noto Sans Malayalam" },
+-    { "0D80-0DFF",              L"Noto Sans Sinhala" },
++    { "0D00-0D7F",              L"Noto Sans Malayalam, FreeSans" },
++    { "0D80-0DFF",              L"Noto Sans Sinhala, FreeSerif" },
+ 
+-    { "0E00-0E7F",              L"Noto Sans Thai" },
+-    { "0E80-0EFF",              L"Noto Sans Lao" },
++    { "0E00-0E7F",              L"Noto Sans Thai, FreeSerif" },
++    { "0E80-0EFF",              L"Noto Sans Lao, DejaVu Sans" },
+ 
+     { "0F00-0FFF",              L"Noto Serif Tibetan" },
+ 
+     { "1000-109F, A9E0-A9FF, AA60-AA7F", L"Noto Sans Myanmar" },
+ 
+-    { "10A0-10FF, 2D00-2D2F",   L"Noto Sans Georgian" },
++    { "10A0-10FF, 2D00-2D2F",   L"Noto Sans Georgian, DejaVu Sans" },
+ 
+     /* Hangul Jamo               - 1100-11FF
+        Hangul Compatibility Jamo - 3130-318F
+@@ -286,6 +294,13 @@
+       "A960-A97F, AC00-D7FF, "
+       "D7B0-D7FF",              L"Noto Sans CJK KR" },
+ 
++    { "1200-139F, 2D80-2DDF, "
++      "AB00-AB2F",              L"Noto Sans Ethiopic, FreeSerif" },
++
++    { "13A0-13FF, AB70-ABBF",   L"Noto Sans Cherokee, FreeSans" },
++
++    { "1400-167F, 18B0-18FF",   L"Noto Sans Canadian Aboriginal, FreeSans" },
++
+     { "1680-169F",              L"Noto Sans Ogham" },
+ 
+     { "16A0-16FF",              L"Noto Sans Runic" },
+@@ -295,6 +310,8 @@
+     { "1740-175F",              L"Noto Sans Buhid" },
+     { "1760-177F",              L"Noto Sans Tagbanwa" },
+ 
++    { "1780-17FF, 19E0-19FF",   L"Noto Sans Khmer" },
++
+     { "1800-18AF, 202F, 11660-1167F", L"Noto Sans Mongolian" },
+ 
+     { "1900-194F",              L"Noto Sans Limbu" },
+@@ -308,43 +325,110 @@
+     { "1C00-1C4F",              L"Noto Sans Lepcha" },
+     { "1C50-1C7F",              L"Noto Sans Ol Chiki" },
+ 
+-    /* Phonetic Extensions            - 1D00-1D7F
+-       Phonetic Extensions Supplement - 1D80-1DBF
+-       Latin Extended Additional      - 1E00-1EFF */
+-    { "1D00-1D7F, 1D80-1DBF, "
+-      "1E00-1EFF",              L"Noto Sans" },
++    /* Combining Diacritical Marks Extended   - 1AB0-1AFF
++       Phonetic Extensions                    - 1D00-1D7F
++       Phonetic Extensions Supplement         - 1D80-1DBF
++       Combining Diacritical Marks Supplement - 1DC0-1DFF
++       Latin Extended Additional              - 1E00-1EFF
++       Latin Extended-C                       - 2C60-2C7F
++       Modifier Tone Letters                  - A700-A71F
++       Latin Extended-D                       - A720-A7FF
++       Latin Extended-E                       - AB30-AB6F
++       Latin ligatures                        - FB00-FB0F
++       Combining Half Marks                   - FE20-FE2F */
++    { "1AB0-1AFF, 1D00-1DFF, "
++      "1E00-1EFF, 2C60-2C7F, "
++      "A700-A7FF, AB30-AB6F, "
++      "FB00-FB0F, FE20-FE2F",   L"Noto Sans, DejaVu Sans, FreeSerif" },
++
++    /* General Punctuation         - 2000-206F
++       Superscripts and Subscripts - 2070-209F
++       Currency Symbols            - 20A0-20CF
++       Letterlike Symbols          - 2100-214F
++       Number Forms                - 2150-218F
++       Supplemental Punctuation    - 2E00-2E7F
++       Specials                    - FFF0-FFFD */
++    { "2000-202E, 2030-20CF, "
++      "2100-214F, 2E00-2E7F, "
++      "FFF0-FFFD",              L"Noto Sans, DejaVu Sans, FreeSans, FreeSerif" },
++    { "2150-218F",              L"Noto Sans, DejaVu Sans, Noto Sans Symbols, FreeSans" },
++
++    /* Combining Marks for Symbols - 20D0-20FF */
++    { "20D0-20FF",              L"Noto Sans Math, Noto Sans Symbols, Noto Sans Symbols2, Noto Sans Symbols 2, FreeSerif, DejaVu Sans" },
+ 
+     /* Arrows - 2190-21FF */
+-    { "2190-21FF",              L"Noto Sans Symbols" },
++    { "2190-21FF",              L"Noto Sans Symbols, DejaVu Sans, Noto Sans Math, FreeSerif" },
++
++    /* Mathematical Operators               - 2200-22FF
++       Misc Mathematical Symbols-A          - 27C0-27EF
++       Supplemental Arrows-A                - 27F0-27FF
++       Supplemental Arrows-B                - 2900-297F
++       Misc Mathematical Symbols-B          - 2980-29FF
++       Supplemental Mathematical Operators  - 2A00-2AFF
++       Mathematical Alphanumeric Symbols    - 1D400-1D7FF */
++    { "2200-22FF, 27C0-27FF, "
++      "2900-2AFF, 1D400-1D7FF", L"Noto Sans Math, DejaVu Sans, FreeSerif" },
++
++    /* Miscellaneous Technical       - 2300-23FF
++       Control Pictures              - 2400-243F
++       Optical Character Recognition - 2440-245F */
++    { "2300-245F",              L"Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Math, Noto Sans Symbols, "
++                                 "DejaVu Sans, FreeMono, FreeSerif" },
++
++    /* Enclosed Alphanumerics - 2460-24FF */
++    { "2460-24FF",              L"Noto Sans Symbols, Noto Sans CJK JP, DejaVu Sans, FreeSans" },
++
++    /* Box Drawing    - 2500-257F
++       Block Elements - 2580-259F */
++    { "2500-259F",              L"DejaVu Sans, Noto Sans Mono, FreeMono" },
++
++    /* Geometric Shapes - 25A0-25FF */
++    { "25A0-25FF",              L"Noto Sans Math, Noto Sans Symbols2, Noto Sans Symbols 2, FreeSans, DejaVu Sans" },
+ 
+     /* Miscellaneous Symbols - 2600-26FF */
+-    { "2600-26FF",              L"Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols" },
++    { "2600-26FF",              L"Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols, DejaVu Sans, FreeSerif" },
+ 
+     /* Dingbats - 2700-27BF */
+-    { "2700-27BF",              L"Noto Sans Symbols2, Noto Sans Symbols 2" },
++    { "2700-27BF",              L"Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols, DejaVu Sans, FreeSerif" },
++
++    /* Braille Patterns - 2800-28FF */
++    { "2800-28FF",              L"Noto Sans Symbols2, Noto Sans Symbols 2, DejaVu Sans, FreeMono" },
+ 
+     /* Misc Symbols and Arrows - 2B00-2BFF
+        Supplemental Arrows-C   - 1F800-1F8FF */
+-    { "2B00-2BFF, 1F800-1F8FF", L"Noto Sans Symbols2, Noto Sans Symbols 2" },
++    { "2B00-2BFF, 1F800-1F8FF", L"Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Math, DejaVu Sans, FreeSerif" },
+ 
++    { "2C00-2C5F",              L"Noto Sans Glagolitic, FreeSerif" },
+     { "2C80-2CFF",              L"Noto Sans Coptic" },
+-    { "2D30-2D7F",              L"Noto Sans Tifinagh" },
++    { "2D30-2D7F",              L"Noto Sans Tifinagh, DejaVu Sans" },
+ 
+     /* CJK Radicals Supplement - 2E80-2EFF */
+ 
+     { "2E80-2EFF",              L"Noto Sans CJK SC", L"zh-Hans" },
+     { "2E80-2EFF",              L"Noto Sans CJK TC", L"zh-Hant" },
+     { "2E80-2EFF",              L"Noto Sans CJK KR", L"ko" },
++    { "2E80-2EFF",              L"Noto Sans CJK JP" },
+ 
+-    /* CJK Symbols and Punctuation - 3000-303F
++    /* Kangxi Radicals             - 2F00-2FDF
++       Ideographic Description     - 2FF0-2FFF
++       CJK Symbols and Punctuation - 3000-303F
+        Hiragana                    - 3040-309F
+        Katakana                    - 30A0-30FF
+-       Katakana Phonetic Ext.      - 31F0-31FF */
+-
+-    { "3000-30FF, 31F0-31FF",   L"Noto Sans CJK SC", L"zh-Hans" },
+-    { "3000-30FF, 31F0-31FF",   L"Noto Sans CJK TC", L"zh-Hant" },
+-    { "3000-30FF, 31F0-31FF",   L"Noto Sans CJK KR", L"ko" },
+-    { "3000-30FF, 31F0-31FF",   L"Noto Sans CJK JP" },
++       Bopomofo                    - 3100-312F
++       Kanbun                      - 3190-319F
++       Bopomofo Extended           - 31A0-31BF
++       CJK Strokes                 - 31C0-31EF
++       Katakana Phonetic Ext.      - 31F0-31FF
++       Enc. CJK                    - 3220-325F, 3280-32FF
++       CJK Compatibility           - 3300-33FF
++       Enc. Ideographic Supplement - 1F200-1F2FF */
++
++#define CJK_SYMBOLS "2F00-2FDF, 2FF0-312F, 3190-31FF, 3220-325F, 3280-33FF, 1F200-1F2FF"
++    { CJK_SYMBOLS,              L"Noto Sans CJK SC", L"zh-Hans" },
++    { CJK_SYMBOLS,              L"Noto Sans CJK TC", L"zh-Hant" },
++    { CJK_SYMBOLS,              L"Noto Sans CJK KR", L"ko" },
++    { CJK_SYMBOLS,              L"Noto Sans CJK JP" },
++#undef CJK_SYMBOLS
+ 
+     /* CJK Unified Ext A - 3400-4DBF
+        CJK Unified       - 4E00-9FFF */
+@@ -355,7 +439,7 @@
+     { "3400-4DBF, 4E00-9FFF",   L"Noto Sans CJK JP" },
+ 
+     { "A000-A4CF",              L"Noto Sans Yi" },
+-    { "A4D0-A4FF",              L"Noto Sans Lisu" },
++    { "A4D0-A4FF",              L"Noto Sans Lisu, DejaVu Sans" },
+     { "A500-A63F",              L"Noto Sans Vai" },
+     { "A6A0-A6FF, 16800-16A38", L"Noto Sans Bamum" },
+     { "A800-A82F",              L"Noto Sans Syloti Nagri" },
+@@ -365,6 +449,8 @@
+     { "A930-A95F",              L"Noto Sans Rejang" },
+     { "A980-A9DF",              L"Noto Sans Javanese" },
+     { "AA00-AA5F",              L"Noto Sans Cham" },
++    { "AA80-AADF",              L"Noto Sans Tai Viet" },
++    { "AAE0-AAFF, ABC0-ABFF",   L"Noto Sans Meetei Mayek" },
+ 
+     /* CJK Compatibility Ideographs - F900-FAFF */
+ 
+@@ -393,7 +479,21 @@
+     { "FF00-FFEF",              L"Noto Sans CJK KR", L"ko" },
+     { "FF00-FFEF",              L"Noto Sans CJK JP" },
+ 
+-    { "1F800-1F8FF",            L"Noto Sans Symbols2, Noto Sans Symbols 2" },
++    /* Mahjong Tiles, Domino Tiles, Playing Cards - 1F000-1F0FF
++       Geometric Shapes Extended                  - 1F780-1F7FF */
++    { "1F000-1F0FF, 1F780-1F7FF", L"Noto Sans Symbols2, Noto Sans Symbols 2, DejaVu Sans, FreeSerif" },
++
++    /* Enclosed Alphanumeric Supplement - 1F100-1F1FF
++       Alchemical Symbols               - 1F700-1F77F */
++    { "1F100-1F1FF, 1F700-1F77F", L"Noto Sans Symbols, Noto Sans Symbols2, Noto Sans Symbols 2" },
++
++    /* Misc Symbols and Pictographs, Emoticons - 1F300-1F64F
++       Ornamental Dingbats, Transport and Map  - 1F650-1F6FF
++       Supplemental Symbols and Pictographs    - 1F900-1F9FF
++       Symbols and Pictographs Extended-A      - 1FA00-1FAFF
++
++       Fonts that only have color pictures are left out, those are not drawn. */
++    { "1F300-1F6FF, 1F900-1FAFF", L"Noto Emoji, Noto Sans Symbols2, Noto Sans Symbols 2, Symbola, DejaVu Sans" },
+ };
+ 
+ struct text_source_context
+@@ -3102,7 +3202,7 @@
+     unsigned int range_count, families_count;
+     IDWriteFactory7 *factory = param;
+     DWRITE_UNICODE_RANGE ranges[16];
+-    WCHAR *families[4], *str;
++    WCHAR *families[8], *str;
+     HRESULT hr;
+     size_t i;
+ 
+--- a/dlls/dwrite/tests/layout.c
++++ b/dlls/dwrite/tests/layout.c
+@@ -5624,7 +5624,6 @@
+ 
+         hr = IDWriteFont_HasCharacter(font, g_source[0], &exists);
+         ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+-        todo_wine
+         ok(exists, "%s missing character %#x\n", wine_dbgstr_w(name), g_source[0]);
+ 
+         IDWriteFont_Release(font);

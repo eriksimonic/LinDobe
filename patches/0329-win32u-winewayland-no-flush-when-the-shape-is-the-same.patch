@@ -1,4 +1,4 @@
-From: Erik Simonic
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
 Subject: [PATCH] win32u/winewayland: Skip redundant shape flushes and full-surface shape copies.
 
 1. set_window_surface_shape() (called on every SetWindowPos via

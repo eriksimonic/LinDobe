@@ -1,4 +1,4 @@
-From: Erik Simonic
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
 Subject: [PATCH] win32u/server: Cache window tree links in window_shm_t.
 
 Lightroom Classic calls GetWindow (GW_CHILD, GW_HWNDNEXT, GW_HWNDPREV,

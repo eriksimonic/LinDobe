@@ -274,6 +274,25 @@ to WineHQ; help with that is very welcome.
 | 0315 | dwrite | Lines break around inline objects as on Windows, and objects are measured again after every change. Two labels of Photoshop's Adjustments panel lay on top of each other |
 | 0316 | win32u | Scroll bar controls are drawn when they are painted, not whenever the mouse moves over them. Photoshop's scroll bars turned white |
 | 0317 | dwrite | Spaces at line ends, shortened text, underlines, text cursor positions and selections work as on Windows. A text of spaces only could crash a program |
+| 0318 | services | The security service (SamSs) starts before other automatic services. Adobe's AGMService asks for it while it starts, and every start of Wine waited 3 seconds for a lock |
+| 0319 | winewayland | Native Wayland mode: tray icons go to the desktop's panel (StatusNotifierItem over D-Bus) and balloons become notifications. Without a panel that takes them, explorer shows its small window as before |
+| 0320 | winewayland | Native Wayland mode: the menu of a program without a visible window is shown |
+| 0321 | ntdll, server | Idle thread pool workers with pending I/O don't exit, as on Windows. After 5 quiet seconds the exit canceled a pipe read, and DxO PureRAW 6 lost its helper process while it processed a photo (#212) |
+| 0322 | winewayland | Native Wayland mode: a minimized window comes back only when the desktop activates it. A maximized Lightroom or Creative Cloud came back at once on COSMIC |
+| 0323 | shell32, explorer | "Show in Explorer" opens the desktop's file manager with the file selected (org.freedesktop.FileManager1), or the folder with `xdg-open`. A setting (`lindobe files`): on in new installations, installations made before keep Wine's explorer |
+| 0324 | comdlg32 | The portal dialogs of 0060a and 0060b are ready for everyday use: the program keeps drawing while one is open, and paths and extensions are right. Only after `lindobe files desktop` |
+| 0325 | winewayland | Native Wayland mode: a layered window that was drawn before it was shown appears, and moves. On COSMIC Lightroom Classic's filmstrip shadow was a dark box over the title |
+| 0326 | user32 | Text shortened in the middle and then at the end no longer ends the program when nothing fits (Lightroom Classic in a narrow window) |
+| 0327 | winewayland | Native Wayland mode: a click-through overlay such as Lightroom Classic's Loupe Info is a part of its window, not a popup |
+| 0328 | server, win32u | Parent, owner, children and neighbours of a window are in shared memory, so `GetWindow` needs no call to the server. Lightroom Classic walks its windows tens of thousands of times a second |
+| 0329 | win32u, winewayland | A window's picture is sent again only when its shape changed, not after every move of a child window, and only the changed part of the shape is copied |
+| 0330 | winewayland | Native Wayland mode: a minimized window comes back with one click in the panel, with its picture and the right mouse position. Lightroom Classic was minimized again at once. On desktops without minimized windows (Sway, Hyprland) the window stays usable |
+| 0331 | comdlg32 | The desktop's file dialogs give the program the chosen file type and the right name, belong to its window where the desktop can do that, and Wine's dialog steps in when the portal ends |
+| 0332 | winewayland | Native Wayland mode: windows that cover the whole screen, as without a panel, can be maximized and restored with their buttons, a double click and the desktop's shortcuts |
+| 0333 | server | A search that starts at a window which is just being created or destroyed no longer freezes the Wine server, and with it every program. Such windows are never a place for others, and a new owner is set even when its own owner is gone |
+| 0334 | winex11 | A window that is maximized right after it is shown opens maximized, such as Bridge's at every start and Audition's at times. The wish got lost while the desktop was still busy with showing the window |
+| 0335 | win32u | The title bar follows a title, icon or color that changes while the program has switched redrawing off for a moment. Lightroom Classic's title was always one module behind |
+| 0336 | dwrite | Signs that an app's font lacks come from another font instead of being an empty box: bullets, arrows, mathematical and technical signs, box drawing and more, and several scripts |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

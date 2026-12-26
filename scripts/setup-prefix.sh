@@ -12,6 +12,7 @@ source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 source "$LINDOBE_SRC/bin/drives.sh"
 source "$LINDOBE_SRC/bin/theme.sh"
+source "$LINDOBE_SRC/bin/files.sh"
 source "$LINDOBE_SRC/bin/pureraw.sh"
 source "$LINDOBE_SRC/bin/fonts.sh"
 # One setup at a time: two at once (a double start in the hub) download into the same files and break each other.
@@ -57,9 +58,10 @@ get "$SHARE/mono/wine-mono-11.3.0-x86.msi" https://dl.winehq.org/wine/wine-mono/
 # -sfn: a link left from an earlier LINDOBE_HOME points nowhere, so -e is false but the name is taken (#177)
 for f in "$SHARE"/gecko/*.msi "$SHARE"/mono/*.msi; do [ -e "$WINECACHE/${f##*/}" ] || ln -sfn "$f" "$WINECACHE/${f##*/}"; done
 
-# New installations get the new look of dialogs and menus; existing ones keep theirs until `lindobe theme` (bin/theme.sh).
+# New installations get the new look of dialogs and menus and the desktop's file manager; existing ones keep theirs until
+# `lindobe theme` (bin/theme.sh) and `lindobe files` (bin/files.sh).
 # Written before the first boot, so a setup that was interrupted still counts as new.
-[ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX"; echo auto > "$WINEPREFIX/.lindobe-theme"; wineboot -i; }
+[ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX"; echo auto > "$WINEPREFIX/.lindobe-theme"; touch "$WINEPREFIX/.lindobe-files-new"; wineboot -i; }
 wineserver -w
 # Older prefixes, or a first boot that could not install them: install them directly.
 [ -d "$SYS/gecko/2.47.4" ] || { wine msiexec /i "$SHARE/gecko/wine-gecko-2.47.4-x86_64.msi" /qn; wine msiexec /i "$SHARE/gecko/wine-gecko-2.47.4-x86.msi" /qn; }
@@ -188,10 +190,7 @@ if [ "$gfx" = wayland ]; then
 else
     wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d x11 /f >/dev/null
 fi
-# The window manager draws the title bar and border (Decorated Y). Checked with Lightroom Classic on GNOME/Mutter:
-# maximise, minimise, restore and resize all redraw every panel. If another app leaves panels undrawn after a resize,
-# set Decorated to N, and Wine draws its own caption.
-wine reg add 'HKCU\Software\Wine\X11 Driver' /v Decorated /d Y /f >/dev/null
+wine reg add 'HKCU\Software\Wine\X11 Driver' /v Decorated /d N /f >/dev/null
 # Text: ClearType (RGB subpixel) with the Windows default gamma, instead of Wine's grayscale default.
 wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothing /d 2 /f >/dev/null
 wine reg add 'HKCU\Control Panel\Desktop' /v FontSmoothingType /t REG_DWORD /d 2 /f >/dev/null
@@ -204,10 +203,11 @@ for _metric in MenuFont MessageFont CaptionFont SmCaptionFont StatusFont IconFon
   wine reg add 'HKCU\Control Panel\Desktop\WindowMetrics' /v "$_metric" /t REG_BINARY /d "$_segoe_lf" /f >/dev/null
 done
 unset _segoe_lf _metric
-# Light or dark colours for title bars, menus, dialogs and controls, as the desktop's setting. The theme images follow
-# them (patch 0304), and so does what Lightroom computes itself (patch 0306). The dark dialog colours have 2 more blue
-# than red and green on purpose: 0306 tells Lightroom's dialogs from its main window by that.
+# Light or dark colours for title bars, menus, dialogs and controls, as the desktop's setting (bin/theme.sh). The theme
+# images follow them (patch 0304), and so does what Lightroom computes itself (patch 0306). The dark dialog colours have
+# 2 more blue than red and green on purpose: 0306 tells Lightroom's dialogs from its main window by that.
 aw_follow_theme setup
+aw_files_new_installation
 aw_pureraw_settings
 wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null
 # HiDPI: Wine draws at 96 DPI unless told otherwise, so on a 2x or 1.5x desktop Adobe's UI is tiny.
@@ -250,8 +250,8 @@ fi
 # instead of copies, as Proton does (about 1.8 GB less per prefix). Only files identical to the runtime's are
 # linked, so DXVK, vkd3d-proton, nvidia-libs and winetricks' native DLLs stay real files. Meant for a runtime
 # nobody writes to (the Flatpak's /app); after a runtime update the links simply point at the new files.
-# Only link when LINDOBE_LINK_DLLS=1 AND runtime/lib/wine is not writable (e.g. Flatpak's read-only /app).
-# With a writable runtime, Wine's prefix update writes through the links and overwrites or deletes runtime files.
+# Only then: Wine's prefix update writes through the links, and into a writable runtime it overwrote or deleted about
+# 1300 files.
 if [ "${LINDOBE_LINK_DLLS:-0}" = 1 ] && [ ! -w "$LINDOBE_RUNTIME/lib/wine" ]; then
   wineserver -w
   n=0

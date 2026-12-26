@@ -1,9 +1,10 @@
 From: Erik Simonic <eriksimonic@users.noreply.github.com>
-Subject: [PATCH] comdlg32: portal file dialogs by default, without blocking the program.
+Subject: [PATCH] comdlg32: portal file dialogs for everyday use.
 
-The portal dialogs of 0060a and 0060b were off by default. Make "auto" the
-default (HKCU\Software\Wine\X11 Driver\FileDialogPortal = "never" goes back)
-and fix what was in the way:
+The portal dialogs of 0060a and 0060b are off unless the registry says
+otherwise. LinDobe sets HKCU\Software\Wine\X11 Driver\FileDialogPortal =
+"auto" in new installations and with "lindobe files desktop". Fix what was in
+the way of using them:
 - The call ran in the thread of the window, which handled no messages while the
   dialog was open. It runs in its own thread, with the owner disabled.
 - The dialog showed .../dosdevices/d:/ paths; it gets the real ones.
@@ -293,17 +294,6 @@ and fix what was in the way:
  static void copy_wchar_to_utf8(char *dst, size_t dst_len, const WCHAR *wstr)
  {
      int len;
-@@ -4551,8 +4787,8 @@
-             return PORTAL_POLICY_AUTO;
-     }
- 
--    /* off unless enabled: native dialogs stay the default */
--    return PORTAL_POLICY_NEVER;
-+    /* the desktop's dialog where it can do what the program asks for, Wine's otherwise */
-+    return PORTAL_POLICY_AUTO;
- }
- 
- static BOOL should_use_portal(const OPENFILENAMEW *ofn)
 @@ -4659,7 +4895,7 @@
          params->max_results = max_results;
  
@@ -338,17 +328,6 @@ and fix what was in the way:
              }
 --- a/dlls/comdlg32/itemdlg.c
 +++ b/dlls/comdlg32/itemdlg.c
-@@ -2934,8 +2934,8 @@
-             return PORTAL_POLICY_AUTO;
-     }
- 
--    /* off unless enabled: native dialogs stay the default */
--    return PORTAL_POLICY_NEVER;
-+    /* the desktop's dialog where it can do what the program asks for, Wine's otherwise */
-+    return PORTAL_POLICY_AUTO;
- }
- 
- /* Custom controls (After Effects: "Import As" combo box, "Sequence" check buttons) are passed to
 @@ -3186,7 +3186,7 @@
  		open_params->result_buffer_len = 0;
  

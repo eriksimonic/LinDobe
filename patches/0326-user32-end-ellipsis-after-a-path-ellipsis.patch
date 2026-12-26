@@ -1,4 +1,4 @@
-From: Erik Simonic
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
 Subject: [PATCH] user32: Reset pellip->under/after instead of asserting on narrow path+end ellipsis.
 
 When DrawText is called with both DT_PATH_ELLIPSIS and DT_END_ELLIPSIS on
