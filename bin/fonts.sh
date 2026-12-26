@@ -28,3 +28,33 @@ aw_make_segoe_ui() {  # Segoe UI from Selawik, Microsoft's open metric-compatibl
   [ "${#fonts[@]}" -gt 0 ] &&
     python3 "$LINDOBE_SRC/scripts/selawik-as-segoe.py" "$WINEPREFIX/drive_c/windows/Fonts" "${fonts[@]}" >/dev/null
 }
+
+aw_fix_flatpak_fonts() {  # fonts registered by the Flatpak: their path is in its sandbox, so outside it DirectWrite can't
+  # load them, and Creative Cloud (Chromium) crashed for want of Tahoma. The Fonts keys get the plain file name, the
+  # font is in C:\windows\Fonts. Wine makes the External Fonts values itself where it needs them. Usually one grep.
+  [ -e /.flatpak-info ] && return 0
+  local pattern='\\\\app\\\\(adobewine|lindobe)\\\\runtime\\\\share\\\\wine\\\\fonts\\\\' file section line name data key n=0
+  local -a lines
+  grep -qsE "$pattern" "$WINEPREFIX/system.reg" "$WINEPREFIX/user.reg" || return 0
+  for file in system.reg user.reg; do
+    [ -f "$WINEPREFIX/$file" ] || continue
+    mapfile -t lines < <(grep -E "^\[|$pattern" "$WINEPREFIX/$file")
+    section=
+    for line in "${lines[@]}"; do
+      case "$line" in '['*) section=${line#\[}; section=${section%%\]*}; continue ;; esac
+      [[ $line == \"*\"=\"*\" ]] || continue
+      name=${line#\"}; name=${name%%\"=\"*}; data=${line%\"}; data=${data##*\\}
+      case "$section" in
+        'Software\\Wine\\Fonts\\External Fonts')
+          wine reg delete 'HKCU\Software\Wine\Fonts\External Fonts' /v "$name" /f </dev/null >/dev/null 2>&1 || continue ;;
+        'Software\\Microsoft\\Windows\\CurrentVersion\\Fonts'|'Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts')
+          [ -n "$(aw_font_file "$WINEPREFIX/drive_c/windows/Fonts" "$data")" ] || continue
+          key=${section//\\\\/\\}
+          wine reg add "HKLM\\$key" /v "$name" /t REG_SZ /d "$data" /f </dev/null >/dev/null 2>&1 || continue ;;
+        *) continue ;;
+      esac
+      n=$((n + 1))
+    done
+  done
+  [ "$n" = 0 ] || echo "Fonts: repaired $n entries that pointed into the Flatpak"
+}
