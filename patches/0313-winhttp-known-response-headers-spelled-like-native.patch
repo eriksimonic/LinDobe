@@ -1,0 +1,51 @@
+winhttp: Spell the names of known response headers like native does.
+
+Creative Cloud looks for "Content-Encoding" with exactly this spelling in the raw headers. Adobe's server for the list of
+products sends its header names in lower case. Creative Cloud then did not unpack the list, called it invalid and went on
+with the last good one, so its Apps page stayed as it was on the day it was installed: no new versions, no updates, and
+apps that are newer than the old list were shown as not installed.
+
+Native has a table of 34 response headers and writes their names in one spelling. It passes on all other names as they
+came. WinINet passes on all names as they came, in Windows and in Wine. Native also sorts the headers, which this patch
+doesn't do. Test: tests/winhttp/headercase.c, compared line by line with Windows 11.
+
+--- a/dlls/winhttp/request.c
++++ b/dlls/winhttp/request.c
+@@ -2989,6 +2989,29 @@
+     return ret;
+ }
+ 
++/* Response headers that native knows. Whatever the server sends, native spells their names like this (servers behind
++ * an HTTP/2 proxy often send them in lower case). Other names stay as received. */
++static const WCHAR * const known_response_headers[] =
++{
++    L"Accept-Ranges", L"Age", L"Allow", L"Authentication-Info", L"Cache-Control", L"Connection", L"Content-Encoding",
++    L"Content-Language", L"Content-Length", L"Content-Location", L"Content-MD5", L"Content-Range", L"Content-Type",
++    L"Date", L"ETag", L"Expires", L"Keep-Alive", L"Last-Modified", L"Location", L"P3P", L"Pragma",
++    L"Proxy-Authenticate", L"Proxy-Connection", L"Proxy-Support", L"Retry-After", L"Server", L"Set-Cookie", L"Trailer",
++    L"Transfer-Encoding", L"Upgrade", L"Vary", L"Via", L"WWW-Authenticate", L"Warning",
++};
++
++static void canonicalize_header_name( WCHAR *name )
++{
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(known_response_headers); i++)
++    {
++        if (wcsicmp( name, known_response_headers[i] )) continue;
++        wcscpy( name, known_response_headers[i] );
++        break;
++    }
++}
++
+ static DWORD read_reply_buffer( struct request *request, char *buffer )
+ {
+     DWORD ret, buflen, len, offset, crlf_len = 2; /* lstrlenW(crlf) */
+@@ -3072,6 +3095,7 @@
+         lenW = MultiByteToWideChar( CP_ACP, 0, buffer, buflen, raw_headers + offset, buflen );
+ 
+         if (!(header = parse_header( raw_headers + offset, lenW - 1, TRUE ))) break;
++        canonicalize_header_name( header->field );
+         if ((ret = process_header( request, header->field, header->value, WINHTTP_ADDREQ_FLAG_ADD, FALSE )))
+         {
+             free_header( header );

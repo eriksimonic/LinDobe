@@ -2,6 +2,7 @@
 
 ## Unreleased
 - **Photoshop and the other apps end cleanly when LinDobe is stopped at the same moment.** The launcher asked Wine which programs were running, and if Wine ended just then, a leftover of that question kept the launcher waiting forever. It now reads the answer from a file, so nothing can hold it.
+- **Creative Cloud shows new versions and updates again.** Its Apps page stayed as it was on the day you installed it: it offered no updates, and listed apps you already had as not installed when they were newer than that. Now it reads Adobe's current list each time it starts, and updates install from there (patch 0313).
 
 ## 0.8.9 - 2026-12-25
 

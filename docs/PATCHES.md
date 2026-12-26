@@ -268,6 +268,7 @@ to WineHQ; help with that is very welcome.
 | 0309 | uxtheme | In a dark palette, buttons, fields, drop-down lists, scroll bars and sliders are flat with round corners |
 | 0310 | server | A hidden window that asks not to be activated can't take the foreground from another program. Adobe Desktop Service did that two minutes after Photoshop started, and Photoshop ignored the next click |
 | 0311 | win32u, comctl32, uxtheme | The new look of 0300-0302, 0304, 0308 and 0309 is a setting (`lindobe theme`). Installations made before 0.8.9 look as before |
+| 0313 | winhttp | The names of known response headers are spelled as Windows spells them. Creative Cloud didn't recognise a lower case `content-encoding` and kept its list of apps from the day it was installed |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
