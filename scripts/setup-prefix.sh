@@ -238,7 +238,9 @@ fi
 # instead of copies, as Proton does (about 1.8 GB less per prefix). Only files identical to the runtime's are
 # linked, so DXVK, vkd3d-proton, nvidia-libs and winetricks' native DLLs stay real files. Meant for a runtime
 # nobody writes to (the Flatpak's /app); after a runtime update the links simply point at the new files.
-if [ "${LINDOBE_LINK_DLLS:-0}" = 1 ]; then
+# Only then: Wine's prefix update writes through the links, and into a writable runtime it overwrote or deleted about
+# 1300 files.
+if [ "${LINDOBE_LINK_DLLS:-0}" = 1 ] && [ ! -w "$LINDOBE_RUNTIME/lib/wine" ]; then
   wineserver -w
   n=0
   for pair in "system32:x86_64-windows" "syswow64:i386-windows"; do

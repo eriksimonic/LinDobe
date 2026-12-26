@@ -17,6 +17,8 @@
 - **Lightroom Classic in native Wayland mode: no dark box over the title any more,** and the photo's info text is a part of the window instead of floating above everything. Contributed (#234, patches 0325 and 0327).
 - **No crash when a window gets too narrow for a file name.** It happened with names shortened in the middle and at the end, in Lightroom Classic for example. Contributed (#234, patch 0326).
 - **"Show in Explorer" opens your desktop's file manager** with the file selected, in Photoshop and Lightroom Classic for example. New installations start with that; in yours, `lindobe files desktop` turns it on, together with your desktop's own Open and Save dialogs, and `lindobe files wine` turns both off. Dialogs with an app's own buttons, like Photoshop's, stay as they are. Contributed (#232, patches 0323 and 0324, with 0331 on top).
+- **A graphics card that Adobe turned off is tried again.** When one start of Lightroom Classic or Photoshop is cut short, Camera Raw stops using the card for good. LinDobe now has it tried once more at the next start. Contributed (#233).
+- **An installation that was moved out of the Flatpak works.** Fonts still pointed into the Flatpak, and Creative Cloud crashed because it found no Tahoma. Without a `Z:` drive, the shader cache of apps with Direct3D 12 works now, too, so they don't have to prepare their shaders again at every start. Contributed (#233).
 
 ## 0.8.9 - 2026-12-25
 
