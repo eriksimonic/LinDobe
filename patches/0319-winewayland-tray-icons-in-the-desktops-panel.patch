@@ -1,0 +1,1055 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: show tray icons in the desktop's panel.
+
+Wayland has no system tray, so explorer showed the icons in a small window
+of its own somewhere on the screen. Export them as StatusNotifierItem
+objects over D-Bus, which KDE, COSMIC and others show in their panel. A left
+click goes to the program; the item's menu has "Open" (a double click) and
+"Menu" (a right click). Balloons become desktop notifications. Without a
+panel that shows such items, explorer keeps the icon as before.
+---
+--- a/dlls/winewayland.drv/Makefile.in
++++ b/dlls/winewayland.drv/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE = winewayland.drv
+ UNIXLIB = winewayland.so
+-UNIX_CFLAGS = $(EGL_CFLAGS) $(WAYLAND_CLIENT_CFLAGS) $(WAYLAND_EGL_CFLAGS) $(XKBCOMMON_CFLAGS) $(XKBREGISTRY_CFLAGS)
++UNIX_CFLAGS = $(DBUS_CFLAGS) $(EGL_CFLAGS) $(WAYLAND_CLIENT_CFLAGS) $(WAYLAND_EGL_CFLAGS) $(XKBCOMMON_CFLAGS) $(XKBREGISTRY_CFLAGS)
+ UNIX_LIBS = -lwin32u $(WAYLAND_CLIENT_LIBS) $(WAYLAND_EGL_LIBS) $(XKBCOMMON_LIBS) $(XKBREGISTRY_LIBS) $(PTHREAD_LIBS) -lm
+ IMPORTS = user32 win32u
+ 
+@@ -17,6 +17,7 @@
+ 	pointer-constraints-unstable-v1.xml \
+ 	pointer-warp-v1.xml \
+ 	relative-pointer-unstable-v1.xml \
++	systray.c \
+ 	text-input-unstable-v3.xml \
+ 	viewporter.xml \
+ 	vulkan.c \
+--- /dev/null
++++ b/dlls/winewayland.drv/systray.c
+@@ -0,0 +1,929 @@
++/*
++ * Wayland driver system tray: icons in the desktop's panel (StatusNotifierItem over D-Bus)
++ *
++ * Copyright 2026 Erik Simonic
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include <dlfcn.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "waylanddrv.h"
++
++#define NONAMELESSUNION
++#include "shellapi.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(systray);
++
++#ifdef SONAME_LIBDBUS_1
++
++#include <dbus/dbus.h>
++
++/* Wayland has no system tray, and explorer's stand-in is a small window somewhere on the screen. Desktops show the
++ * icons of programs that export an org.kde.StatusNotifierItem object. All of this runs in the desktop's explorer
++ * process: icons are added and changed in its main thread, D-Bus messages are handled in the thread that reads the
++ * Wayland events. An item can only be withdrawn by closing its connection, so every icon has a connection of its own.
++ * Without a panel that shows such items, explorer keeps the icon. */
++
++#define DBUS_FUNCS \
++    DO_FUNC(dbus_bus_add_match) \
++    DO_FUNC(dbus_bus_get_private) \
++    DO_FUNC(dbus_connection_close) \
++    DO_FUNC(dbus_connection_flush) \
++    DO_FUNC(dbus_connection_get_is_connected) \
++    DO_FUNC(dbus_connection_get_unix_fd) \
++    DO_FUNC(dbus_connection_pop_message) \
++    DO_FUNC(dbus_connection_read_write) \
++    DO_FUNC(dbus_connection_send) \
++    DO_FUNC(dbus_connection_send_with_reply_and_block) \
++    DO_FUNC(dbus_connection_set_exit_on_disconnect) \
++    DO_FUNC(dbus_connection_unref) \
++    DO_FUNC(dbus_error_free) \
++    DO_FUNC(dbus_error_init) \
++    DO_FUNC(dbus_message_get_args) \
++    DO_FUNC(dbus_message_get_interface) \
++    DO_FUNC(dbus_message_get_member) \
++    DO_FUNC(dbus_message_get_no_reply) \
++    DO_FUNC(dbus_message_get_path) \
++    DO_FUNC(dbus_message_get_type) \
++    DO_FUNC(dbus_message_is_signal) \
++    DO_FUNC(dbus_message_iter_append_basic) \
++    DO_FUNC(dbus_message_iter_append_fixed_array) \
++    DO_FUNC(dbus_message_iter_close_container) \
++    DO_FUNC(dbus_message_iter_get_arg_type) \
++    DO_FUNC(dbus_message_iter_get_basic) \
++    DO_FUNC(dbus_message_iter_init) \
++    DO_FUNC(dbus_message_iter_init_append) \
++    DO_FUNC(dbus_message_iter_next) \
++    DO_FUNC(dbus_message_iter_open_container) \
++    DO_FUNC(dbus_message_iter_recurse) \
++    DO_FUNC(dbus_message_new_error) \
++    DO_FUNC(dbus_message_new_method_call) \
++    DO_FUNC(dbus_message_new_method_return) \
++    DO_FUNC(dbus_message_new_signal) \
++    DO_FUNC(dbus_message_set_no_reply) \
++    DO_FUNC(dbus_message_unref) \
++    DO_FUNC(dbus_threads_init_default)
++
++#define DO_FUNC(f) static typeof(f) *p_##f;
++DBUS_FUNCS
++#undef DO_FUNC
++
++#define WATCHER_NAME  "org.kde.StatusNotifierWatcher"
++#define WATCHER_PATH  "/StatusNotifierWatcher"
++#define ITEM_IFACE    "org.kde.StatusNotifierItem"
++#define ITEM_PATH     "/StatusNotifierItem"
++#define MENU_IFACE    "com.canonical.dbusmenu"
++#define MENU_PATH     "/MenuBar"
++#define PROPS_IFACE   "org.freedesktop.DBus.Properties"
++
++enum menu_item { MENU_ROOT, MENU_OPEN, MENU_CONTEXT, MENU_COUNT };
++
++struct tray_icon
++{
++    struct list     entry;
++    HWND            owner;
++    UINT            id;
++    UINT            callback_message;
++    UINT            version;
++    UINT            state;
++    char            name[64 * 3];   /* class name of the owner window */
++    char            tip[128 * 3];
++    int             width, height;
++    unsigned char  *pixels;         /* ARGB in network byte order */
++    DBusConnection *connection;     /* NULL while the icon is hidden */
++};
++
++static struct list icon_list = LIST_INIT(icon_list);
++static pthread_mutex_t systray_mutex = PTHREAD_MUTEX_INITIALIZER;
++
++static BOOL load_dbus(void)
++{
++    static int loaded = -1;
++    void *handle;
++
++    if (loaded != -1) return loaded;
++    loaded = FALSE;
++    if (!(handle = dlopen(SONAME_LIBDBUS_1, RTLD_NOW))) return FALSE;
++#define DO_FUNC(f) if (!(p_##f = dlsym(handle, #f))) return FALSE;
++    DBUS_FUNCS
++#undef DO_FUNC
++    if (!p_dbus_threads_init_default()) return FALSE;
++    return (loaded = TRUE);
++}
++
++/* the thread that reads Wayland events waits for D-Bus messages as well: make it look at the connections again */
++static void wake_handle_done(void *data, struct wl_callback *callback, uint32_t serial)
++{
++    wl_callback_destroy(callback);
++}
++
++static const struct wl_callback_listener wake_listener = { wake_handle_done };
++
++static void wake_event_thread(void)
++{
++    struct wl_display *wrapper = wl_proxy_create_wrapper(process_wayland.wl_display);
++    struct wl_callback *callback;
++
++    if (!wrapper) return;
++    wl_proxy_set_queue((struct wl_proxy *)wrapper, process_wayland.wl_event_queue);
++    if ((callback = wl_display_sync(wrapper))) wl_callback_add_listener(callback, &wake_listener, NULL);
++    wl_proxy_wrapper_destroy(wrapper);
++    wl_display_flush(process_wayland.wl_display);
++}
++
++static void append_variant(DBusMessageIter *iter, int type, const void *value)
++{
++    char signature[2] = { type, 0 };
++    DBusMessageIter variant;
++
++    p_dbus_message_iter_open_container(iter, DBUS_TYPE_VARIANT, signature, &variant);
++    p_dbus_message_iter_append_basic(&variant, type, value);
++    p_dbus_message_iter_close_container(iter, &variant);
++}
++
++static void append_string_variant(DBusMessageIter *iter, const char *value)
++{
++    append_variant(iter, DBUS_TYPE_STRING, &value);
++}
++
++static void append_pixmaps(DBusMessageIter *iter, const struct tray_icon *icon)
++{
++    DBusMessageIter array, pixmap, bytes;
++
++    p_dbus_message_iter_open_container(iter, DBUS_TYPE_ARRAY, "(iiay)", &array);
++    if (icon->pixels)
++    {
++        p_dbus_message_iter_open_container(&array, DBUS_TYPE_STRUCT, NULL, &pixmap);
++        p_dbus_message_iter_append_basic(&pixmap, DBUS_TYPE_INT32, &icon->width);
++        p_dbus_message_iter_append_basic(&pixmap, DBUS_TYPE_INT32, &icon->height);
++        p_dbus_message_iter_open_container(&pixmap, DBUS_TYPE_ARRAY, "y", &bytes);
++        p_dbus_message_iter_append_fixed_array(&bytes, DBUS_TYPE_BYTE, &icon->pixels, icon->width * icon->height * 4);
++        p_dbus_message_iter_close_container(&pixmap, &bytes);
++        p_dbus_message_iter_close_container(&array, &pixmap);
++    }
++    p_dbus_message_iter_close_container(iter, &array);
++}
++
++static const char *get_title(const struct tray_icon *icon)
++{
++    return icon->tip[0] ? icon->tip : icon->name;
++}
++
++static const char * const item_properties[] =
++    { "Category", "Id", "Title", "Status", "WindowId", "IconName", "IconPixmap", "ToolTip", "ItemIsMenu", "Menu" };
++
++static BOOL append_item_property(DBusMessageIter *iter, const struct tray_icon *icon, const char *name)
++{
++    if (!strcmp(name, "Category")) append_string_variant(iter, "ApplicationStatus");
++    else if (!strcmp(name, "Id")) append_string_variant(iter, icon->name);
++    else if (!strcmp(name, "Title")) append_string_variant(iter, get_title(icon));
++    else if (!strcmp(name, "Status")) append_string_variant(iter, "Active");
++    else if (!strcmp(name, "IconName")) append_string_variant(iter, "");
++    else if (!strcmp(name, "WindowId"))
++    {
++        dbus_int32_t window = 0;
++        append_variant(iter, DBUS_TYPE_INT32, &window);
++    }
++    else if (!strcmp(name, "ItemIsMenu"))
++    {
++        dbus_bool_t is_menu = FALSE;
++        append_variant(iter, DBUS_TYPE_BOOLEAN, &is_menu);
++    }
++    else if (!strcmp(name, "Menu"))
++    {
++        const char *path = MENU_PATH;
++        append_variant(iter, DBUS_TYPE_OBJECT_PATH, &path);
++    }
++    else if (!strcmp(name, "IconPixmap"))
++    {
++        DBusMessageIter variant;
++        p_dbus_message_iter_open_container(iter, DBUS_TYPE_VARIANT, "a(iiay)", &variant);
++        append_pixmaps(&variant, icon);
++        p_dbus_message_iter_close_container(iter, &variant);
++    }
++    else if (!strcmp(name, "ToolTip"))
++    {
++        const char *title = get_title(icon), *empty = "";
++        DBusMessageIter variant, tip, array;
++        p_dbus_message_iter_open_container(iter, DBUS_TYPE_VARIANT, "(sa(iiay)ss)", &variant);
++        p_dbus_message_iter_open_container(&variant, DBUS_TYPE_STRUCT, NULL, &tip);
++        p_dbus_message_iter_append_basic(&tip, DBUS_TYPE_STRING, &empty);
++        p_dbus_message_iter_open_container(&tip, DBUS_TYPE_ARRAY, "(iiay)", &array);
++        p_dbus_message_iter_close_container(&tip, &array);
++        p_dbus_message_iter_append_basic(&tip, DBUS_TYPE_STRING, &title);
++        p_dbus_message_iter_append_basic(&tip, DBUS_TYPE_STRING, &empty);
++        p_dbus_message_iter_close_container(&variant, &tip);
++        p_dbus_message_iter_close_container(iter, &variant);
++    }
++    else return FALSE;
++    return TRUE;
++}
++
++static const char * const menu_properties[] = { "Version", "TextDirection", "Status", "IconThemePath" };
++
++static BOOL append_menu_property(DBusMessageIter *iter, const char *name)
++{
++    if (!strcmp(name, "Version"))
++    {
++        dbus_uint32_t version = 3;
++        append_variant(iter, DBUS_TYPE_UINT32, &version);
++    }
++    else if (!strcmp(name, "TextDirection")) append_string_variant(iter, "ltr");
++    else if (!strcmp(name, "Status")) append_string_variant(iter, "normal");
++    else if (!strcmp(name, "IconThemePath"))
++    {
++        DBusMessageIter variant, array;
++        p_dbus_message_iter_open_container(iter, DBUS_TYPE_VARIANT, "as", &variant);
++        p_dbus_message_iter_open_container(&variant, DBUS_TYPE_ARRAY, "s", &array);
++        p_dbus_message_iter_close_container(&variant, &array);
++        p_dbus_message_iter_close_container(iter, &variant);
++    }
++    else return FALSE;
++    return TRUE;
++}
++
++static void append_dict_string(DBusMessageIter *dict, const char *key, const char *value)
++{
++    DBusMessageIter entry;
++
++    p_dbus_message_iter_open_container(dict, DBUS_TYPE_DICT_ENTRY, NULL, &entry);
++    p_dbus_message_iter_append_basic(&entry, DBUS_TYPE_STRING, &key);
++    append_string_variant(&entry, value);
++    p_dbus_message_iter_close_container(dict, &entry);
++}
++
++/* the properties of a menu entry, an a{sv} */
++static void append_menu_item_properties(DBusMessageIter *iter, dbus_int32_t id)
++{
++    DBusMessageIter dict;
++
++    p_dbus_message_iter_open_container(iter, DBUS_TYPE_ARRAY, "{sv}", &dict);
++    if (id == MENU_ROOT) append_dict_string(&dict, "children-display", "submenu");
++    if (id == MENU_OPEN) append_dict_string(&dict, "label", "Open");
++    if (id == MENU_CONTEXT) append_dict_string(&dict, "label", "Menu");
++    p_dbus_message_iter_close_container(iter, &dict);
++}
++
++/* a menu entry with those below it, an (ia{sv}av) */
++static void append_menu_layout(DBusMessageIter *iter, dbus_int32_t id, dbus_int32_t depth)
++{
++    DBusMessageIter item, children, variant;
++    dbus_int32_t child;
++
++    p_dbus_message_iter_open_container(iter, DBUS_TYPE_STRUCT, NULL, &item);
++    p_dbus_message_iter_append_basic(&item, DBUS_TYPE_INT32, &id);
++    append_menu_item_properties(&item, id);
++    p_dbus_message_iter_open_container(&item, DBUS_TYPE_ARRAY, "v", &children);
++    for (child = MENU_ROOT + 1; id == MENU_ROOT && depth && child < MENU_COUNT; child++)
++    {
++        p_dbus_message_iter_open_container(&children, DBUS_TYPE_VARIANT, "(ia{sv}av)", &variant);
++        append_menu_layout(&variant, child, 0);
++        p_dbus_message_iter_close_container(&children, &variant);
++    }
++    p_dbus_message_iter_close_container(&item, &children);
++    p_dbus_message_iter_close_container(iter, &item);
++}
++
++static void notify_owner(const struct tray_icon *icon, UINT msg, int x, int y)
++{
++    WPARAM wp = icon->id;
++    LPARAM lp = msg;
++
++    if (icon->version >= NOTIFYICON_VERSION_4)
++    {
++        wp = MAKEWPARAM(x, y);
++        lp = MAKELPARAM(msg, icon->id);
++    }
++    TRACE("icon %p/%#x msg %#x\n", icon->owner, icon->id, msg);
++    NtUserMessageCall(icon->owner, icon->callback_message, wp, lp, 0, NtUserSendNotifyMessage, FALSE);
++}
++
++static void click_icon(const struct tray_icon *icon, UINT button_down, BOOL twice, int x, int y)
++{
++    UINT button_up = button_down + WM_LBUTTONUP - WM_LBUTTONDOWN;
++
++    notify_owner(icon, button_down, x, y);
++    notify_owner(icon, button_up, x, y);
++    if (icon->version && button_down == WM_LBUTTONDOWN) notify_owner(icon, NIN_SELECT, x, y);
++    if (icon->version && button_down == WM_RBUTTONDOWN) notify_owner(icon, WM_CONTEXTMENU, x, y);
++    if (!twice) return;
++    notify_owner(icon, button_down + WM_LBUTTONDBLCLK - WM_LBUTTONDOWN, x, y);
++    notify_owner(icon, button_up, x, y);
++}
++
++static void click_menu(const struct tray_icon *icon, dbus_int32_t id, const char *event)
++{
++    POINT pos = {0};
++
++    if (strcmp(event, "clicked")) return;
++    NtUserGetCursorPos(&pos);
++    /* programs open their window on a click or on a double click */
++    if (id == MENU_OPEN) click_icon(icon, WM_LBUTTONDOWN, TRUE, pos.x, pos.y);
++    if (id == MENU_CONTEXT) click_icon(icon, WM_RBUTTONDOWN, FALSE, pos.x, pos.y);
++}
++
++static void send_simple_signal(struct tray_icon *icon, const char *name)
++{
++    DBusMessage *msg;
++
++    if (!icon->connection || !(msg = p_dbus_message_new_signal(ITEM_PATH, ITEM_IFACE, name))) return;
++    p_dbus_connection_send(icon->connection, msg, NULL);
++    p_dbus_message_unref(msg);
++}
++
++static void register_item(struct tray_icon *icon)
++{
++    const char *path = ITEM_PATH;
++    DBusMessageIter iter;
++    DBusMessage *msg;
++
++    if (!(msg = p_dbus_message_new_method_call(WATCHER_NAME, WATCHER_PATH, WATCHER_NAME, "RegisterStatusNotifierItem")))
++        return;
++    p_dbus_message_iter_init_append(msg, &iter);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &path);
++    p_dbus_message_set_no_reply(msg, TRUE);
++    p_dbus_connection_send(icon->connection, msg, NULL);
++    p_dbus_message_unref(msg);
++}
++
++static const char introspect_item[] =
++    "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" "
++    "\"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n"
++    "<node><interface name=\"" ITEM_IFACE "\">"
++    "<property name=\"Category\" type=\"s\" access=\"read\"/><property name=\"Id\" type=\"s\" access=\"read\"/>"
++    "<property name=\"Title\" type=\"s\" access=\"read\"/><property name=\"Status\" type=\"s\" access=\"read\"/>"
++    "<property name=\"WindowId\" type=\"i\" access=\"read\"/><property name=\"IconName\" type=\"s\" access=\"read\"/>"
++    "<property name=\"IconPixmap\" type=\"a(iiay)\" access=\"read\"/>"
++    "<property name=\"ToolTip\" type=\"(sa(iiay)ss)\" access=\"read\"/>"
++    "<property name=\"ItemIsMenu\" type=\"b\" access=\"read\"/><property name=\"Menu\" type=\"o\" access=\"read\"/>"
++    "<method name=\"Activate\"><arg type=\"i\" direction=\"in\"/><arg type=\"i\" direction=\"in\"/></method>"
++    "<method name=\"SecondaryActivate\"><arg type=\"i\" direction=\"in\"/><arg type=\"i\" direction=\"in\"/></method>"
++    "<method name=\"ContextMenu\"><arg type=\"i\" direction=\"in\"/><arg type=\"i\" direction=\"in\"/></method>"
++    "<signal name=\"NewIcon\"/><signal name=\"NewTitle\"/><signal name=\"NewToolTip\"/>"
++    "</interface></node>";
++static const char introspect_menu[] =
++    "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" "
++    "\"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n"
++    "<node><interface name=\"" MENU_IFACE "\">"
++    "<property name=\"Version\" type=\"u\" access=\"read\"/><property name=\"Status\" type=\"s\" access=\"read\"/>"
++    "<property name=\"TextDirection\" type=\"s\" access=\"read\"/>"
++    "<property name=\"IconThemePath\" type=\"as\" access=\"read\"/>"
++    "<method name=\"GetLayout\"><arg type=\"i\" direction=\"in\"/><arg type=\"i\" direction=\"in\"/>"
++    "<arg type=\"as\" direction=\"in\"/><arg type=\"u\" direction=\"out\"/><arg type=\"(ia{sv}av)\" direction=\"out\"/></method>"
++    "<method name=\"GetGroupProperties\"><arg type=\"ai\" direction=\"in\"/><arg type=\"as\" direction=\"in\"/>"
++    "<arg type=\"a(ia{sv})\" direction=\"out\"/></method>"
++    "<method name=\"Event\"><arg type=\"i\" direction=\"in\"/><arg type=\"s\" direction=\"in\"/>"
++    "<arg type=\"v\" direction=\"in\"/><arg type=\"u\" direction=\"in\"/></method>"
++    "<method name=\"AboutToShow\"><arg type=\"i\" direction=\"in\"/><arg type=\"b\" direction=\"out\"/></method>"
++    "</interface></node>";
++
++/* fills the reply to a call of the item or its menu; FALSE for an unknown method or bad arguments */
++static BOOL handle_method(struct tray_icon *icon, DBusMessage *msg, DBusMessage *reply)
++{
++    const char *iface = p_dbus_message_get_interface(msg), *method = p_dbus_message_get_member(msg);
++    const char *path = p_dbus_message_get_path(msg);
++    DBusMessageIter iter, args, array, entry;
++    BOOL is_menu = path && !strcmp(path, MENU_PATH);
++
++    if (!path || !method || (!is_menu && strcmp(path, ITEM_PATH))) return FALSE;
++    if (!iface) iface = "";
++    p_dbus_message_iter_init_append(reply, &iter);
++
++    if (!strcmp(iface, "org.freedesktop.DBus.Introspectable") && !strcmp(method, "Introspect"))
++    {
++        const char *xml = is_menu ? introspect_menu : introspect_item;
++        p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &xml);
++        return TRUE;
++    }
++
++    if (!strcmp(iface, PROPS_IFACE) && !strcmp(method, "Get"))
++    {
++        const char *name, *target;
++        if (!p_dbus_message_get_args(msg, NULL, DBUS_TYPE_STRING, &target, DBUS_TYPE_STRING, &name, DBUS_TYPE_INVALID))
++            return FALSE;
++        return is_menu ? append_menu_property(&iter, name) : append_item_property(&iter, icon, name);
++    }
++
++    if (!strcmp(iface, PROPS_IFACE) && !strcmp(method, "GetAll"))
++    {
++        const char * const *names = is_menu ? menu_properties : item_properties;
++        unsigned int i, count = is_menu ? ARRAY_SIZE(menu_properties) : ARRAY_SIZE(item_properties);
++
++        p_dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "{sv}", &array);
++        for (i = 0; i < count; i++)
++        {
++            p_dbus_message_iter_open_container(&array, DBUS_TYPE_DICT_ENTRY, NULL, &entry);
++            p_dbus_message_iter_append_basic(&entry, DBUS_TYPE_STRING, &names[i]);
++            if (is_menu) append_menu_property(&entry, names[i]);
++            else append_item_property(&entry, icon, names[i]);
++            p_dbus_message_iter_close_container(&array, &entry);
++        }
++        p_dbus_message_iter_close_container(&iter, &array);
++        return TRUE;
++    }
++
++    if (!is_menu)
++    {
++        dbus_int32_t x = 0, y = 0;
++
++        if (iface[0] && strcmp(iface, ITEM_IFACE)) return FALSE;
++        if (!strcmp(method, "Scroll") || !strcmp(method, "ProvideXdgActivationToken")) return TRUE;
++        p_dbus_message_get_args(msg, NULL, DBUS_TYPE_INT32, &x, DBUS_TYPE_INT32, &y, DBUS_TYPE_INVALID);
++        if (!strcmp(method, "Activate")) click_icon(icon, WM_LBUTTONDOWN, FALSE, x, y);
++        else if (!strcmp(method, "SecondaryActivate")) click_icon(icon, WM_MBUTTONDOWN, FALSE, x, y);
++        else if (!strcmp(method, "ContextMenu")) click_icon(icon, WM_RBUTTONDOWN, FALSE, x, y);
++        else return FALSE;
++        return TRUE;
++    }
++
++    if (iface[0] && strcmp(iface, MENU_IFACE)) return FALSE;
++
++    if (!strcmp(method, "GetLayout"))
++    {
++        dbus_int32_t id = 0, depth = -1;
++        dbus_uint32_t revision = 1;
++
++        p_dbus_message_iter_init(msg, &args);
++        if (p_dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_INT32) return FALSE;
++        p_dbus_message_iter_get_basic(&args, &id);
++        if (p_dbus_message_iter_next(&args) && p_dbus_message_iter_get_arg_type(&args) == DBUS_TYPE_INT32)
++            p_dbus_message_iter_get_basic(&args, &depth);
++        if (id < 0 || id >= MENU_COUNT) return FALSE;
++        p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_UINT32, &revision);
++        append_menu_layout(&iter, id, depth);
++        return TRUE;
++    }
++    if (!strcmp(method, "GetGroupProperties"))
++    {
++        dbus_int32_t id;   /* all entries, whatever the caller asked for: there are only a few */
++
++        p_dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "(ia{sv})", &array);
++        for (id = MENU_ROOT; id < MENU_COUNT; id++)
++        {
++            p_dbus_message_iter_open_container(&array, DBUS_TYPE_STRUCT, NULL, &entry);
++            p_dbus_message_iter_append_basic(&entry, DBUS_TYPE_INT32, &id);
++            append_menu_item_properties(&entry, id);
++            p_dbus_message_iter_close_container(&array, &entry);
++        }
++        p_dbus_message_iter_close_container(&iter, &array);
++        return TRUE;
++    }
++    if (!strcmp(method, "AboutToShow"))
++    {
++        dbus_bool_t need_update = FALSE;
++        p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_BOOLEAN, &need_update);
++        return TRUE;
++    }
++    if (!strcmp(method, "AboutToShowGroup"))
++    {
++        int i;
++        for (i = 0; i < 2; i++)
++        {
++            p_dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "i", &array);
++            p_dbus_message_iter_close_container(&iter, &array);
++        }
++        return TRUE;
++    }
++    if (!strcmp(method, "Event") || !strcmp(method, "EventGroup"))
++    {
++        BOOL group = !strcmp(method, "EventGroup");
++
++        p_dbus_message_iter_init(msg, &args);
++        if (group)
++        {
++            if (p_dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_ARRAY) return FALSE;
++            p_dbus_message_iter_recurse(&args, &array);
++        }
++        do
++        {
++            const char *event;
++            dbus_int32_t id;
++
++            if (group)
++            {
++                if (p_dbus_message_iter_get_arg_type(&array) != DBUS_TYPE_STRUCT) break;
++                p_dbus_message_iter_recurse(&array, &args);
++            }
++            if (p_dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_INT32) break;
++            p_dbus_message_iter_get_basic(&args, &id);
++            if (!p_dbus_message_iter_next(&args) || p_dbus_message_iter_get_arg_type(&args) != DBUS_TYPE_STRING) break;
++            p_dbus_message_iter_get_basic(&args, &event);
++            click_menu(icon, id, event);
++        } while (group && p_dbus_message_iter_next(&array));
++        if (group)
++        {
++            p_dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "i", &array);
++            p_dbus_message_iter_close_container(&iter, &array);
++        }
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static void handle_message(struct tray_icon *icon, DBusMessage *msg)
++{
++    DBusMessage *reply;
++
++    if (p_dbus_message_is_signal(msg, "org.freedesktop.DBus", "NameOwnerChanged"))
++    {
++        const char *name, *old_owner, *new_owner;
++
++        /* the panel was started again */
++        if (p_dbus_message_get_args(msg, NULL, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old_owner,
++                                    DBUS_TYPE_STRING, &new_owner, DBUS_TYPE_INVALID) &&
++            !strcmp(name, WATCHER_NAME) && new_owner[0])
++            register_item(icon);
++        return;
++    }
++    if (p_dbus_message_get_type(msg) != DBUS_MESSAGE_TYPE_METHOD_CALL) return;
++
++    TRACE("icon %p/%#x %s.%s\n", icon->owner, icon->id, debugstr_a(p_dbus_message_get_interface(msg)),
++          debugstr_a(p_dbus_message_get_member(msg)));
++
++    if (!(reply = p_dbus_message_new_method_return(msg))) return;
++    if (!handle_method(icon, msg, reply))
++    {
++        p_dbus_message_unref(reply);
++        if (!(reply = p_dbus_message_new_error(msg, "org.freedesktop.DBus.Error.UnknownMethod", "Not supported"))) return;
++    }
++    if (!p_dbus_message_get_no_reply(msg)) p_dbus_connection_send(icon->connection, reply, NULL);
++    p_dbus_message_unref(reply);
++}
++
++static void close_connection(DBusConnection *connection)
++{
++    p_dbus_connection_flush(connection);
++    p_dbus_connection_close(connection);
++    p_dbus_connection_unref(connection);
++}
++
++static void disconnect_icon(struct tray_icon *icon)
++{
++    if (icon->connection) close_connection(icon->connection);
++    icon->connection = NULL;
++}
++
++/* whether a panel shows StatusNotifierItems */
++static BOOL has_tray_host(DBusConnection *connection)
++{
++    const char *iface = WATCHER_NAME, *name = "IsStatusNotifierHostRegistered";
++    DBusMessageIter iter, variant;
++    DBusMessage *msg, *reply;
++    dbus_bool_t ret = FALSE;
++    DBusError error;
++
++    if (!(msg = p_dbus_message_new_method_call(WATCHER_NAME, WATCHER_PATH, PROPS_IFACE, "Get"))) return FALSE;
++    p_dbus_message_iter_init_append(msg, &iter);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &iface);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &name);
++    p_dbus_error_init(&error);
++    reply = p_dbus_connection_send_with_reply_and_block(connection, msg, 2000, &error);
++    p_dbus_message_unref(msg);
++    if (!reply)
++    {
++        TRACE("no watcher: %s\n", debugstr_a(error.message));
++        p_dbus_error_free(&error);
++        return FALSE;
++    }
++    if (p_dbus_message_iter_init(reply, &iter) && p_dbus_message_iter_get_arg_type(&iter) == DBUS_TYPE_VARIANT)
++    {
++        p_dbus_message_iter_recurse(&iter, &variant);
++        if (p_dbus_message_iter_get_arg_type(&variant) == DBUS_TYPE_BOOLEAN)
++            p_dbus_message_iter_get_basic(&variant, &ret);
++    }
++    p_dbus_message_unref(reply);
++    return ret;
++}
++
++/* a new connection to the session bus, or NULL when no panel shows the icon */
++static DBusConnection *open_connection(void)
++{
++    DBusConnection *connection;
++    DBusError error;
++
++    p_dbus_error_init(&error);
++    if (!(connection = p_dbus_bus_get_private(DBUS_BUS_SESSION, &error)))
++    {
++        WARN("no session bus: %s\n", debugstr_a(error.message));
++        p_dbus_error_free(&error);
++        return NULL;
++    }
++    p_dbus_connection_set_exit_on_disconnect(connection, FALSE);
++    if (has_tray_host(connection)) return connection;
++    close_connection(connection);
++    return NULL;
++}
++
++static BOOL connect_icon(struct tray_icon *icon)
++{
++    if (icon->connection) return TRUE;
++    if (!(icon->connection = open_connection())) return FALSE;
++    p_dbus_bus_add_match(icon->connection, "type='signal',sender='org.freedesktop.DBus',"
++                         "member='NameOwnerChanged',arg0='" WATCHER_NAME "'", NULL);
++    register_item(icon);
++    return TRUE;
++}
++
++static void set_icon_image(struct tray_icon *icon, HICON handle)
++{
++    char buffer[FIELD_OFFSET(BITMAPINFO, bmiColors[256])];
++    BITMAPINFO *info = (BITMAPINFO *)buffer;
++    unsigned int *bits = NULL;
++    unsigned char *mask = NULL, *pixels = NULL;
++    BOOL has_alpha = FALSE;
++    ICONINFO ii;
++    BITMAP bm;
++    HDC hdc;
++    int i, count, stride;
++
++    if (!handle || !NtUserGetIconInfo(handle, &ii, NULL, NULL, NULL, 0)) return;
++    hdc = NtGdiCreateCompatibleDC(0);
++    if (!ii.hbmColor || !NtGdiExtGetObjectW(ii.hbmColor, sizeof(bm), &bm)) goto done;
++
++    memset(info, 0, sizeof(info->bmiHeader));
++    info->bmiHeader.biSize = sizeof(info->bmiHeader);
++    info->bmiHeader.biWidth = bm.bmWidth;
++    info->bmiHeader.biHeight = -bm.bmHeight;
++    info->bmiHeader.biPlanes = 1;
++    info->bmiHeader.biBitCount = 32;
++    info->bmiHeader.biCompression = BI_RGB;
++    info->bmiHeader.biSizeImage = bm.bmWidth * bm.bmHeight * 4;
++    count = bm.bmWidth * bm.bmHeight;
++    if (!(bits = malloc(count * 4)) || !(pixels = malloc(count * 4))) goto done;
++    if (!NtGdiGetDIBitsInternal(hdc, ii.hbmColor, 0, bm.bmHeight, bits, info, DIB_RGB_COLORS, 0, 0)) goto done;
++
++    for (i = 0; i < count && !has_alpha; i++) has_alpha = (bits[i] >> 24) != 0;
++    if (!has_alpha)
++    {
++        stride = (bm.bmWidth + 31) / 32 * 4;
++        info->bmiHeader.biBitCount = 1;
++        info->bmiHeader.biSizeImage = stride * bm.bmHeight;
++        if (!(mask = malloc(info->bmiHeader.biSizeImage))) goto done;
++        if (!NtGdiGetDIBitsInternal(hdc, ii.hbmMask, 0, bm.bmHeight, mask, info, DIB_RGB_COLORS, 0, 0)) goto done;
++        for (i = 0; i < count; i++)
++        {
++            int x = i % bm.bmWidth, y = i / bm.bmWidth;
++            if (!((mask[y * stride + x / 8] << (x % 8)) & 0x80)) bits[i] |= 0xff000000;
++        }
++    }
++    for (i = 0; i < count; i++)
++    {
++        pixels[i * 4] = bits[i] >> 24;
++        pixels[i * 4 + 1] = bits[i] >> 16;
++        pixels[i * 4 + 2] = bits[i] >> 8;
++        pixels[i * 4 + 3] = bits[i];
++    }
++    free(icon->pixels);
++    icon->pixels = pixels;
++    icon->width = bm.bmWidth;
++    icon->height = bm.bmHeight;
++    pixels = NULL;
++
++done:
++    free(pixels);
++    free(mask);
++    free(bits);
++    NtGdiDeleteObjectApp(hdc);
++    if (ii.hbmColor) NtGdiDeleteObjectApp(ii.hbmColor);
++    if (ii.hbmMask) NtGdiDeleteObjectApp(ii.hbmMask);
++}
++
++static void wide_to_utf8(const WCHAR *src, unsigned int max, char *dst, unsigned int size)
++{
++    unsigned int len = 0;
++    DWORD ret = 0;
++
++    while (len < max && src[len]) len++;
++    if (RtlUnicodeToUTF8N(dst, size - 1, &ret, src, len * sizeof(WCHAR)) < 0) ret = 0;
++    dst[ret] = 0;
++}
++
++/* a balloon becomes a notification of the desktop */
++static void show_notification(struct tray_icon *icon, const NOTIFYICONDATAW *nid)
++{
++    char title[ARRAY_SIZE(nid->szInfoTitle) * 3 + 1], text[ARRAY_SIZE(nid->szInfo) * 3 + 1];
++    char body[sizeof(text) * 5], *dst = body;
++    const char *app = get_title(icon), *empty = "", *summary = title, *src, *body_ptr = body;
++    dbus_uint32_t replaces = 0;
++    dbus_int32_t timeout = -1;
++    DBusMessageIter iter, array;
++    DBusMessage *msg;
++
++    if (!icon->connection || !nid->szInfo[0]) return;
++    wide_to_utf8(nid->szInfoTitle, ARRAY_SIZE(nid->szInfoTitle), title, sizeof(title));
++    wide_to_utf8(nid->szInfo, ARRAY_SIZE(nid->szInfo), text, sizeof(text));
++    if (!title[0]) summary = app;
++    for (src = text; *src; src++)   /* the body may contain markup */
++    {
++        if (*src == '&') dst += sprintf(dst, "&amp;");
++        else if (*src == '<') dst += sprintf(dst, "&lt;");
++        else if (*src == '>') dst += sprintf(dst, "&gt;");
++        else *dst++ = *src;
++    }
++    *dst = 0;
++
++    if (!(msg = p_dbus_message_new_method_call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
++                                               "org.freedesktop.Notifications", "Notify"))) return;
++    p_dbus_message_iter_init_append(msg, &iter);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &app);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_UINT32, &replaces);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &empty);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &summary);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &body_ptr);
++    p_dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "s", &array);
++    p_dbus_message_iter_close_container(&iter, &array);
++    p_dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "{sv}", &array);
++    p_dbus_message_iter_close_container(&iter, &array);
++    p_dbus_message_iter_append_basic(&iter, DBUS_TYPE_INT32, &timeout);
++    p_dbus_message_set_no_reply(msg, TRUE);
++    p_dbus_connection_send(icon->connection, msg, NULL);
++    p_dbus_message_unref(msg);
++}
++
++static void delete_icon(struct tray_icon *icon)
++{
++    disconnect_icon(icon);
++    list_remove(&icon->entry);
++    free(icon->pixels);
++    free(icon);
++}
++
++/* FALSE when no panel shows the icon */
++static BOOL modify_icon(struct tray_icon *icon, const NOTIFYICONDATAW *nid)
++{
++    BOOL was_connected = icon->connection != NULL;
++
++    if (nid->uFlags & NIF_STATE) icon->state = (icon->state & ~nid->dwStateMask) | (nid->dwState & nid->dwStateMask);
++    if (nid->uFlags & NIF_MESSAGE) icon->callback_message = nid->uCallbackMessage;
++    if (nid->uFlags & NIF_ICON) set_icon_image(icon, nid->hIcon);
++    if (nid->uFlags & NIF_TIP) wide_to_utf8(nid->szTip, ARRAY_SIZE(nid->szTip), icon->tip, sizeof(icon->tip));
++
++    if (icon->state & NIS_HIDDEN)
++    {
++        disconnect_icon(icon);
++        return TRUE;
++    }
++    if (!connect_icon(icon)) return FALSE;
++    if (was_connected && (nid->uFlags & NIF_ICON)) send_simple_signal(icon, "NewIcon");
++    if (was_connected && (nid->uFlags & NIF_TIP))
++    {
++        send_simple_signal(icon, "NewTitle");
++        send_simple_signal(icon, "NewToolTip");
++    }
++    if (nid->uFlags & NIF_INFO) show_notification(icon, nid);
++    p_dbus_connection_flush(icon->connection);
++    wake_event_thread();   /* a new connection, or flushing has read a message */
++    return TRUE;
++}
++
++static struct tray_icon *get_icon(HWND owner, UINT id)
++{
++    struct tray_icon *icon;
++
++    LIST_FOR_EACH_ENTRY(icon, &icon_list, struct tray_icon, entry)
++        if (icon->owner == owner && icon->id == id) return icon;
++    return NULL;
++}
++
++/***********************************************************************
++ *           WAYLAND_NotifyIcon
++ *
++ * Returns -1 for icons that explorer has to show itself.
++ */
++LRESULT WAYLAND_NotifyIcon(HWND hwnd, UINT msg, NOTIFYICONDATAW *nid)
++{
++    WCHAR class_name[64];
++    UNICODE_STRING str = { 0, sizeof(class_name), class_name };
++    DBusConnection *connection;
++    struct tray_icon *icon;
++    LRESULT ret = -1;
++
++    TRACE("hwnd %p msg %#x icon %p/%#x flags %#x\n", hwnd, msg, nid->hWnd, nid->uID, nid->uFlags);
++
++    if (!load_dbus()) return -1;
++
++    pthread_mutex_lock(&systray_mutex);
++    icon = get_icon(nid->hWnd, nid->uID);
++    switch (msg)
++    {
++    case NIM_ADD:
++        if (icon) ret = FALSE;
++        else if ((icon = calloc(1, sizeof(*icon))))
++        {
++            icon->owner = nid->hWnd;
++            icon->id = nid->uID;
++            wide_to_utf8(class_name, NtUserGetClassName(nid->hWnd, FALSE, &str), icon->name, sizeof(icon->name));
++            if (!icon->name[0]) strcpy(icon->name, "wine");
++            list_add_tail(&icon_list, &icon->entry);
++            if (!modify_icon(icon, nid)) delete_icon(icon);
++            else if (icon->connection) ret = TRUE;
++            else if ((connection = open_connection()))   /* hidden for now, a panel will show it later */
++            {
++                close_connection(connection);
++                ret = TRUE;
++            }
++            else delete_icon(icon);
++        }
++        break;
++    case NIM_MODIFY:
++        if (icon) ret = modify_icon(icon, nid);
++        break;
++    case NIM_DELETE:
++        if (!icon) break;
++        delete_icon(icon);
++        ret = TRUE;
++        break;
++    case NIM_SETVERSION:
++        if (!icon) break;
++        icon->version = nid->uVersion;
++        ret = TRUE;
++        break;
++    }
++    pthread_mutex_unlock(&systray_mutex);
++    return ret;
++}
++
++/***********************************************************************
++ *           WAYLAND_CleanupIcons
++ */
++void WAYLAND_CleanupIcons(HWND hwnd)
++{
++    struct tray_icon *icon, *next;
++
++    pthread_mutex_lock(&systray_mutex);
++    LIST_FOR_EACH_ENTRY_SAFE(icon, next, &icon_list, struct tray_icon, entry)
++        if (icon->owner == hwnd) delete_icon(icon);
++    pthread_mutex_unlock(&systray_mutex);
++}
++
++/* the file descriptors of the connections, for the thread that waits for events */
++int wayland_systray_get_fds(struct pollfd *fds, int max)
++{
++    struct tray_icon *icon;
++    int count = 0;
++
++    pthread_mutex_lock(&systray_mutex);
++    LIST_FOR_EACH_ENTRY(icon, &icon_list, struct tray_icon, entry)
++    {
++        if (count == max) break;
++        if (!icon->connection || !p_dbus_connection_get_unix_fd(icon->connection, &fds[count].fd)) continue;
++        fds[count].events = POLLIN;
++        fds[count++].revents = 0;
++    }
++    pthread_mutex_unlock(&systray_mutex);
++    return count;
++}
++
++/* handles the D-Bus messages that have arrived */
++void wayland_systray_dispatch(void)
++{
++    struct tray_icon *icon;
++    DBusMessage *msg;
++
++    pthread_mutex_lock(&systray_mutex);
++    LIST_FOR_EACH_ENTRY(icon, &icon_list, struct tray_icon, entry)
++    {
++        if (!icon->connection) continue;
++        p_dbus_connection_read_write(icon->connection, 0);
++        while ((msg = p_dbus_connection_pop_message(icon->connection)))
++        {
++            handle_message(icon, msg);
++            p_dbus_message_unref(msg);
++            p_dbus_connection_flush(icon->connection);   /* may read further messages: nothing else announces those */
++        }
++        if (!p_dbus_connection_get_is_connected(icon->connection)) disconnect_icon(icon);   /* the session bus is gone */
++    }
++    pthread_mutex_unlock(&systray_mutex);
++}
++
++#else  /* SONAME_LIBDBUS_1 */
++
++LRESULT WAYLAND_NotifyIcon(HWND hwnd, UINT msg, NOTIFYICONDATAW *nid) { return -1; }
++void WAYLAND_CleanupIcons(HWND hwnd) { }
++int wayland_systray_get_fds(struct pollfd *fds, int max) { return 0; }
++void wayland_systray_dispatch(void) { }
++
++#endif  /* SONAME_LIBDBUS_1 */
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -25,6 +25,7 @@
+ # error You must include config.h to use this header
+ #endif
+ 
++#include <poll.h>
+ #include <pthread.h>
+ #include <wayland-client.h>
+ #include <xkbcommon/xkbcommon.h>
+@@ -531,10 +532,15 @@
+  *          USER driver functions
+  */
+ 
++int wayland_systray_get_fds(struct pollfd *fds, int max);
++void wayland_systray_dispatch(void);
++
+ LRESULT WAYLAND_ClipboardWindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
++void WAYLAND_CleanupIcons(HWND hwnd);
+ BOOL WAYLAND_ClipCursor(const RECT *clip, BOOL reset);
+ LRESULT WAYLAND_DesktopWindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+ void WAYLAND_DestroyWindow(HWND hwnd);
++LRESULT WAYLAND_NotifyIcon(HWND hwnd, UINT msg, struct _NOTIFYICONDATAW *nid);
+ BOOL WAYLAND_SetIMECompositionRect(HWND hwnd, RECT rect);
+ void WAYLAND_SetCursor(HWND hwnd, HCURSOR hcursor);
+ BOOL WAYLAND_SetCursorPos(INT x, INT y);
+--- a/dlls/winewayland.drv/waylanddrv_main.c
++++ b/dlls/winewayland.drv/waylanddrv_main.c
+@@ -37,9 +37,11 @@
+ static const struct user_driver_funcs waylanddrv_funcs =
+ {
+     .pClipboardWindowProc = WAYLAND_ClipboardWindowProc,
++    .pCleanupIcons = WAYLAND_CleanupIcons,
+     .pClipCursor = WAYLAND_ClipCursor,
+     .pDesktopWindowProc = WAYLAND_DesktopWindowProc,
+     .pDestroyWindow = WAYLAND_DestroyWindow,
++    .pNotifyIcon = WAYLAND_NotifyIcon,
+     .pSetIMECompositionRect = WAYLAND_SetIMECompositionRect,
+     .pKbdLayerDescriptor = WAYLAND_KbdLayerDescriptor,
+     .pReleaseKbdTables = WAYLAND_ReleaseKbdTables,
+@@ -106,21 +108,25 @@
+     return STATUS_UNSUCCESSFUL;
+ }
+ 
+-/* wl_display_dispatch_queue with a timeout (libwayland has one since 1.23 only): 0 when it elapsed */
+-static int dispatch_queue_timeout(int timeout)
++/* wl_display_dispatch_queue with a timeout (libwayland has one since 1.23 only): 0 when it elapsed. It also returns
++ * when one of the count descriptors in fds[1] and up has something to read. */
++static int dispatch_queue_timeout(int timeout, struct pollfd *fds, int count)
+ {
+     struct wl_display *display = process_wayland.wl_display;
+     struct wl_event_queue *queue = process_wayland.wl_event_queue;
+-    struct pollfd pfd = {.fd = wl_display_get_fd(display), .events = POLLIN};
+     int ret;
+ 
++    fds[0].fd = wl_display_get_fd(display);
++    fds[0].events = POLLIN;
++    fds[0].revents = 0;
++
+     if (wl_display_prepare_read_queue(display, queue) == -1)
+         return (ret = wl_display_dispatch_queue_pending(display, queue)) ? ret : 1;
+ 
+-    if (wl_display_flush(display) == -1 && errno == EAGAIN) pfd.events |= POLLOUT;
++    if (wl_display_flush(display) == -1 && errno == EAGAIN) fds[0].events |= POLLOUT;
+ 
+-    ret = poll(&pfd, 1, timeout);
+-    if (ret <= 0 || !(pfd.revents & ~POLLOUT))
++    ret = poll(fds, 1 + count, timeout);
++    if (ret <= 0 || !(fds[0].revents & ~POLLOUT))
+     {
+         wl_display_cancel_read(display);
+         if (ret == -1 && errno != EINTR) return -1;
+@@ -132,16 +138,19 @@
+ 
+ static NTSTATUS waylanddrv_unix_read_events(void *arg)
+ {
+-    int timeout, ret;
++    struct pollfd fds[1 + 32];
++    int timeout, ret, count;
+ 
+     do
+     {
++        count = wayland_systray_get_fds(fds + 1, ARRAY_SIZE(fds) - 1);
+         /* 0280: wait with a timeout only while a focus loss is pending */
+-        if ((timeout = wayland_keyboard_focus_loss_timeout()) == -1)
++        if ((timeout = wayland_keyboard_focus_loss_timeout()) == -1 && !count)
+             ret = wl_display_dispatch_queue(process_wayland.wl_display,
+                                             process_wayland.wl_event_queue);
+-        else if (!(ret = dispatch_queue_timeout(timeout)))
++        else if (!(ret = dispatch_queue_timeout(timeout, fds, count)))
+             wayland_keyboard_focus_loss_expired();
++        wayland_systray_dispatch();
+     } while (ret != -1);
+     /* This function only returns on a fatal error, e.g., if our connection
+      * to the Wayland server is lost. */

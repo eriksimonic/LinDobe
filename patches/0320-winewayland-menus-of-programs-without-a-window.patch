@@ -1,0 +1,21 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland: show menus of programs without a visible window.
+
+The menu of a program that has only a tray icon is owned by a hidden window.
+It became a subsurface of that window and was never shown. Make it a window
+of its own.
+---
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -660,6 +660,11 @@
+     if (!(data = wayland_win_data_get(hwnd))) return;
+     owner_data = owner && owner != hwnd ? wayland_win_data_get(owner) : NULL;
+     owner_surface = owner_data ? owner_data->wayland_surface : NULL;
++    /* The menu of a program that shows only a tray icon: its owner is hidden, and so would be a part of it. The menu
++     * is a window of its own then. */
++    if (!managed && !panel_parent && owner_surface && !owner_surface->role &&
++        NtUserGetClassLongW(hwnd, GCW_ATOM) == 32768)
++        owner_surface = NULL;
+ 
+     old_rect = data->rects.window;
+     data->rects = *new_rects;

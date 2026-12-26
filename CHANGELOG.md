@@ -9,6 +9,8 @@
 - **Spaces at the end of a line work as on Windows.** In programs that use Windows' own text layout, the text cursor and the selection had no place behind them, centred text could be slightly off, and a text made of spaces only could crash the program (patch 0317).
 - **DxO PureRAW 6 works without setting anything by hand (#212),** on its own and from Lightroom Classic's plug-in, with the graphics card doing the processing. Install it with `lindobe run`. What it needs is set only for PureRAW, so your Adobe apps don't change. Contributed (#219, patch 0312).
 - **LinDobe also works without a `Z:` drive.** If you had removed that letter, which gives Windows programs all of your Linux files, `lindobe theme` did nothing and files opened from the file manager weren't found (#219).
+- **The first app starts about 3 seconds sooner.** One of Adobe's background services asked for Windows' security service while it was starting itself, and Wine waited for nothing each time. Contributed (#228, patch 0318).
+- **Creative Cloud works in native Wayland mode.** Its window stayed black, and its icon was in a small window of its own in the middle of the screen. The window draws now, and the icons of Windows programs sit in your desktop's panel, with their messages as normal notifications. X11 mode, the default, doesn't change. Contributed (#229, patches 0319 and 0320).
 
 ## 0.8.9 - 2026-12-25
 
