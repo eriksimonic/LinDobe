@@ -289,6 +289,7 @@ to WineHQ; help with that is very welcome.
 | 0330 | winewayland | Native Wayland mode: a minimized window comes back with one click in the panel, with its picture and the right mouse position. Lightroom Classic was minimized again at once. On desktops without minimized windows (Sway, Hyprland) the window stays usable |
 | 0331 | comdlg32 | The desktop's file dialogs give the program the chosen file type and the right name, belong to its window where the desktop can do that, and Wine's dialog steps in when the portal ends |
 | 0332 | winewayland | Native Wayland mode: windows that cover the whole screen, as without a panel, can be maximized and restored with their buttons, a double click and the desktop's shortcuts |
+| 0333 | server | A search that starts at a window which is just being created or destroyed no longer freezes the Wine server, and with it every program. Such windows are never a place for others, and a new owner is set even when its own owner is gone |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
