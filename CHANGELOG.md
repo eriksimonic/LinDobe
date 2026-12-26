@@ -7,6 +7,9 @@
 - **The labels in Photoshop's Adjustments panel no longer overlap.** "Presets" and "Single adjustments" lay on top of each other (patch 0315).
 - **Photoshop's scroll bars stay dark.** The ones beside a picture turned white when the mouse left them (patch 0316).
 - **Spaces at the end of a line work as on Windows.** In programs that use Windows' own text layout, the text cursor and the selection had no place behind them, centred text could be slightly off, and a text made of spaces only could crash the program (patch 0317).
+- **Bridge opens maximized, as on Windows.** It came up in its normal size at every start, and Audition did at times. Both maximize their window right after it appears, and that got lost (patch 0334).
+- **Lightroom Classic's title shows the right module.** It was always one behind, "Library" while you were in Develop. Other programs that change their title in the same way are fixed, too (patch 0335).
+- **Signs instead of empty boxes.** When an app's font lacks a sign, such as ●, an arrow or a mathematical one, Windows takes it from another font. Wine knew none for many of them, so Audition's status line had boxes, for example. Colour emoji can't be drawn yet (patch 0336).
 - **DxO PureRAW 6 works without setting anything by hand (#212),** on its own and from Lightroom Classic's plug-in, with the graphics card doing the processing. Install it with `lindobe run`. What it needs is set only for PureRAW, so your Adobe apps don't change. Contributed (#219, patch 0312).
 - **LinDobe also works without a `Z:` drive.** If you had removed that letter, which gives Windows programs all of your Linux files, `lindobe theme` did nothing and files opened from the file manager weren't found (#219).
 - **The first app starts about 3 seconds sooner.** One of Adobe's background services asked for Windows' security service while it was starting itself, and Wine waited for nothing each time. Contributed (#228, patch 0318).
