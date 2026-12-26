@@ -1,0 +1,35 @@
+msvcrt: Run C++ cleanup when the other frame handler caught the exception.
+
+__CxxFrameHandler3 and __CxxFrameHandler4 frames that handle only C++ exceptions skipped every unwind that the same
+handler had not started: they compared the callback of STATUS_UNWIND_CONSOLIDATE with their own. When a frame of one
+handler caught an exception, the frames of the other one below it ran no destructors.
+
+Lightroom Classic's Camera Raw has frames of both. A render that is canceled throws a dng_exception: a mutex stayed
+locked, its thread pool thread ended later, and every render after that waited for it. Photos in the Library stayed
+blurry or on "Loading" until a restart.
+
+Test copy of Lightroom, 781 CR2 files, a minute of fast browsing for each round: stuck in 3 of 3 rounds before, 0 of 4
+after. Not run yet: Wine's exception tests. The i386 code has its own handler and does not change.
+---
+--- a/dlls/msvcrt/except.c
++++ b/dlls/msvcrt/except.c
+@@ -425,7 +425,7 @@
+     if (descr->magic >= CXX_FRAME_MAGIC_VC8 &&
+         (descr->flags & FUNC_DESCR_SYNCHRONOUS) &&
+         (rec->ExceptionCode != CXX_EXCEPTION &&
+-        !cxx_is_consolidate(rec) &&
++        rec->ExceptionCode != STATUS_UNWIND_CONSOLIDATE && /* also when the other frame handler caught it */
+         rec->ExceptionCode != STATUS_LONGJUMP))
+         return ExceptionContinueSearch;  /* handle only c++ exceptions */
+ 
+--- a/dlls/msvcrt/handler4.c
++++ b/dlls/msvcrt/handler4.c
+@@ -731,7 +731,7 @@
+ 
+     if ((descr.header & FUNC_DESCR_EHS) &&
+             rec->ExceptionCode != CXX_EXCEPTION &&
+-            !cxx_is_consolidate(rec) &&
++            rec->ExceptionCode != STATUS_UNWIND_CONSOLIDATE && /* also when the other frame handler caught it */
+             rec->ExceptionCode != STATUS_LONGJUMP)
+         return ExceptionContinueSearch;  /* handle only c++ exceptions */
+ 
