@@ -4,6 +4,7 @@ import os, pathlib, subprocess, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DESKTOP = "Open and Save dialogs: your desktop's. Show in Explorer: your desktop's file manager.\n"
 WINE = "Open and Save dialogs: Wine's. Show in Explorer: Wine's explorer.\n"
+NEW = "Open and Save dialogs: Wine's. Show in Explorer: your desktop's file manager.\n"
 
 
 class Files(unittest.TestCase):
@@ -23,10 +24,12 @@ class Files(unittest.TestCase):
         self.assertEqual(self.run_files('aw_files'), (0, WINE))
         self.assertEqual(self.run_files('aw_files_new_installation', 'aw_files'), (0, WINE))
 
-    def test_a_new_installation_starts_with_the_desktops(self):
-        """once: a later setup leaves the user's choice alone"""
+    def test_a_new_installation_starts_with_the_desktops_file_manager(self):
+        """and with Wine's dialogs; once: a later setup leaves the user's choice alone"""
         new = 'touch "$WINEPREFIX/.lindobe-files-new"'
-        self.assertEqual(self.run_files(new, 'aw_files_new_installation', 'aw_files'), (0, DESKTOP))
+        self.assertEqual(self.run_files(new, 'aw_files_new_installation', 'aw_files'), (0, NEW))
+        self.assertEqual(self.run_files(new, 'aw_files_new_installation', 'aw_files desktop', 'aw_files_new_installation', 'aw_files'),
+                         (0, DESKTOP))
         self.assertEqual(self.run_files(new, 'aw_files_new_installation', 'aw_files wine', 'aw_files_new_installation', 'aw_files'),
                          (0, WINE))
 
@@ -48,6 +51,9 @@ class Files(unittest.TestCase):
     def test_errors(self):
         self.assertEqual(self.run_files('aw_files other'), (2, ''))
         self.assertEqual(self.run_files('aw_files wine', fails=True), (1, ''))
+        # setup goes on, the next one tries again
+        self.assertEqual(self.run_files('touch "$WINEPREFIX/.lindobe-files-new"', 'aw_files_new_installation',
+                                        'ls "$WINEPREFIX/.lindobe-files-new" | wc -l', fails=True), (0, '1\n'))
 
 
 if __name__ == '__main__':

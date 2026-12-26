@@ -58,7 +58,7 @@ get "$SHARE/mono/wine-mono-11.3.0-x86.msi" https://dl.winehq.org/wine/wine-mono/
 # -sfn: a link left from an earlier LINDOBE_HOME points nowhere, so -e is false but the name is taken (#177)
 for f in "$SHARE"/gecko/*.msi "$SHARE"/mono/*.msi; do [ -e "$WINECACHE/${f##*/}" ] || ln -sfn "$f" "$WINECACHE/${f##*/}"; done
 
-# New installations get the new look of dialogs and menus and the desktop's file dialogs; existing ones keep theirs until
+# New installations get the new look of dialogs and menus and the desktop's file manager; existing ones keep theirs until
 # `lindobe theme` (bin/theme.sh) and `lindobe files` (bin/files.sh).
 # Written before the first boot, so a setup that was interrupted still counts as new.
 [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX"; echo auto > "$WINEPREFIX/.lindobe-theme"; touch "$WINEPREFIX/.lindobe-files-new"; wineboot -i; }

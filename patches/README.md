@@ -646,7 +646,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   then xdg-open) with NativeFileManager = "y", Wine's explorer window without one or without it. tests/misc/hostdlg.c.
 - 0324 (2026-12-26): new; the portal file dialogs of 0060a/b keep the program responsive,
   show real paths, turn places in linked profile folders into C:\users\... paths and add the default extension.
-  Both are off in Wine. setup-prefix.sh turns them on in a new prefix, `lindobe files` (bin/files.sh) in any.
+  Both are off in Wine. `lindobe files` (bin/files.sh) turns them on; setup-prefix.sh does it for 0323 in a new prefix.
+  Checked before the merge on KDE Plasma 6.8, X11 driver and native Wayland mode: hostdlg.c with KDE's and GTK's portal,
+  names with commas, umlauts, # and %, places on no drive; Reveal in Explorer in Photoshop, Show in Explorer and the
+  export folder in Lightroom Classic. In the Flatpak ShowItems needs the new permission and works with it. Found: KDE
+  can't tie the dialog to an X11 window, a click beside it hides it behind the program. So new prefixes keep Wine's dialogs.
 - 0325 (2026-12-26): new; winewayland attaches the last contents of a layered subsurface when it is shown, draws it again
   when it is moved, and attaches nothing to a hidden one. tests/misc/layeredshow.c: 4 of 4 cases wrong before on COSMIC.
   Checked before the merge: 4 wrong before and 4 right after on KDE Plasma and on Sway 1.12, too.
