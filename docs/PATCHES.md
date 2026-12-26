@@ -268,6 +268,7 @@ to WineHQ; help with that is very welcome.
 | 0309 | uxtheme | In a dark palette, buttons, fields, drop-down lists, scroll bars and sliders are flat with round corners |
 | 0310 | server | A hidden window that asks not to be activated can't take the foreground from another program. Adobe Desktop Service did that two minutes after Photoshop started, and Photoshop ignored the next click |
 | 0311 | win32u, comctl32, uxtheme | The new look of 0300-0302, 0304, 0308 and 0309 is a setting (`lindobe theme`). Installations made before 0.8.9 look as before |
+| 0312 | microsoft.windowsappruntime.bootstrap | A stand-in for the library that looks for the Windows App Runtime package, used by DxO PureRAW 6 (`config/pureraw.reg`). A program's own copy comes first |
 | 0313 | winhttp | The names of known response headers are spelled as Windows spells them. Creative Cloud didn't recognise a lower case `content-encoding` and kept its list of apps from the day it was installed |
 | 0314 | server, shell32 | Deleting or renaming a symbolic link acts on the link, as Windows does with a junction, not on the folder or file behind it |
 | 0315 | dwrite | Lines break around inline objects as on Windows, and objects are measured again after every change. Two labels of Photoshop's Adjustments panel lay on top of each other |

@@ -89,7 +89,8 @@ class LauncherTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.source = self.root / 'source'
-        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/desktop-dpi.sh', 'bin/fonts.sh', 'bin/lindobe',
+        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/desktop-dpi.sh', 'bin/drives.sh', 'bin/fonts.sh',
+                         'bin/pureraw.sh', 'bin/theme.sh', 'bin/lindobe',
                          'config/apps.txt', 'config/lindobe.xml', 'scripts/install-launchers.sh'):
             target = self.source / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -124,6 +125,9 @@ class LauncherTests(unittest.TestCase):
         fonts.mkdir(parents=True)
         (fonts / 'MyriadPro-Regular.otf').touch()
         (self.prefix / 'drive_c/users/Public').mkdir(parents=True)
+        (self.prefix / 'dosdevices').mkdir()
+        (self.prefix / 'dosdevices/z:').symlink_to('/')
+        (self.prefix / '.lindobe-drives-off').touch()   # no letters for the disks of the computer that runs the tests
         for line in (self.source / 'config/apps.txt').read_text().splitlines():   # every app "installed"
             _, _, folder, executable, _, _ = line.split('|')
             program = self.prefix / 'drive_c/Program Files/Adobe' / folder.replace('{year}', '2026') / executable

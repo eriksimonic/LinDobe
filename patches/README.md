@@ -610,6 +610,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0311 (2026-12-25): new; what 0300, 0301, 0302, 0304, 0308 and 0309 draw depends on ModernLook in
   HKCU\Software\Wine\LinDobe, set by config/*-colors.reg (bin/theme.sh). Without it the pictures of menus, lists and
   winecfg are identical to 0.8.8. 0303, 0305 and 0307 are fixes and always on.
+- 0312 (2026-12-25): new library; reports success for MddBootstrapInitialize, so DxO PureRAW 6 uses the runtime DLLs in its
+  own folder. Contributed (#212). Only PureRAWv6.exe prefers it to its own copy (config/pureraw.reg, bin/pureraw.sh).
 - 0313 (2026-12-25): new; winhttp spells the names of 34 known response headers like Windows in the raw headers
   (`content-encoding` becomes `Content-Encoding`), others stay as received. Creative Cloud compares with exact case: it
   took its compressed product list (FFC v6) for invalid and used the saved one forever. tests/winhttp/headercase.c: 48

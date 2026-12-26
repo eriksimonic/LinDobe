@@ -1,0 +1,123 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] microsoft.windowsappruntime.bootstrap: Add a stand-in.
+
+Programs made with the Windows App SDK ship this library and call it at the
+start. It looks for the Windows App Runtime package with the PackageManager,
+which Wine does not implement, so the call fails. The stand-in reports success
+and the program uses the runtime DLLs in its own folder. DxO PureRAW 6 works
+with it.
+
+A program's own copy still comes first. config/pureraw.reg selects this one
+for PureRAWv6.exe, so nothing in PureRAW's folder is replaced.
+---
+--- a/configure
++++ b/configure
+@@ -1278,6 +1278,7 @@
+ enable_mfreadwrite
+ enable_mfsrcsnk
+ enable_mgmtapi
++enable_microsoft_windowsappruntime_bootstrap
+ enable_midimap
+ enable_mlang
+ enable_mmcndmgr
+@@ -22285,6 +22286,7 @@
+ wine_fn_config_makefile dlls/mfsrcsnk enable_mfsrcsnk
+ wine_fn_config_makefile dlls/mfsrcsnk/tests enable_tests
+ wine_fn_config_makefile dlls/mgmtapi enable_mgmtapi
++wine_fn_config_makefile dlls/microsoft.windowsappruntime.bootstrap enable_microsoft_windowsappruntime_bootstrap
+ wine_fn_config_makefile dlls/midimap enable_midimap
+ wine_fn_config_makefile dlls/mlang enable_mlang
+ wine_fn_config_makefile dlls/mlang/tests enable_tests
+--- a/configure.ac
++++ b/configure.ac
+@@ -2815,6 +2815,7 @@
+ WINE_CONFIG_MAKEFILE(dlls/mfsrcsnk)
+ WINE_CONFIG_MAKEFILE(dlls/mfsrcsnk/tests)
+ WINE_CONFIG_MAKEFILE(dlls/mgmtapi)
++WINE_CONFIG_MAKEFILE(dlls/microsoft.windowsappruntime.bootstrap)
+ WINE_CONFIG_MAKEFILE(dlls/midimap)
+ WINE_CONFIG_MAKEFILE(dlls/mlang)
+ WINE_CONFIG_MAKEFILE(dlls/mlang/tests)
+--- /dev/null
++++ b/dlls/microsoft.windowsappruntime.bootstrap/Makefile.in
+@@ -0,0 +1,4 @@
++MODULE  = microsoft.windowsappruntime.bootstrap.dll
++
++SOURCES = \
++	main.c
+--- /dev/null
++++ b/dlls/microsoft.windowsappruntime.bootstrap/main.c
+@@ -0,0 +1,66 @@
++/*
++ * Stand-in for the Windows App Runtime bootstrapper
++ *
++ * Copyright 2026 Erik Simonic
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(appruntime);
++
++/* Microsoft's bootstrapper looks for the Windows App Runtime package with the PackageManager, which Wine does not
++ * implement. This one reports success, so that a program uses the runtime DLLs in its own folder. */
++
++/***********************************************************************
++ *           MddBootstrapInitialize   (microsoft.windowsappruntime.bootstrap.@)
++ */
++HRESULT WINAPI MddBootstrapInitialize( UINT32 version, const WCHAR *tag, UINT64 min_version )
++{
++    FIXME( "version %#x, tag %s, min_version %s: stub\n", version, debugstr_w(tag), wine_dbgstr_longlong(min_version) );
++    return S_OK;
++}
++
++/***********************************************************************
++ *           MddBootstrapInitialize2   (microsoft.windowsappruntime.bootstrap.@)
++ */
++HRESULT WINAPI MddBootstrapInitialize2( UINT32 version, const WCHAR *tag, UINT64 min_version, UINT32 options )
++{
++    FIXME( "version %#x, tag %s, min_version %s, options %#x: stub\n", version, debugstr_w(tag),
++           wine_dbgstr_longlong(min_version), options );
++    return S_OK;
++}
++
++/***********************************************************************
++ *           MddBootstrapShutdown   (microsoft.windowsappruntime.bootstrap.@)
++ */
++void WINAPI MddBootstrapShutdown(void)
++{
++    TRACE( "\n" );
++}
++
++/***********************************************************************
++ *           MddBootstrapTestInitialize   (microsoft.windowsappruntime.bootstrap.@)
++ */
++HRESULT WINAPI MddBootstrapTestInitialize( const WCHAR *prefix, const WCHAR *publisher )
++{
++    FIXME( "prefix %s, publisher %s: stub\n", debugstr_w(prefix), debugstr_w(publisher) );
++    return S_OK;
++}
+--- /dev/null
++++ b/dlls/microsoft.windowsappruntime.bootstrap/microsoft.windowsappruntime.bootstrap.spec
+@@ -0,0 +1,4 @@
++@ stdcall MddBootstrapInitialize(long wstr int64)
++@ stdcall MddBootstrapInitialize2(long wstr int64 long)
++@ stdcall MddBootstrapShutdown()
++@ stdcall MddBootstrapTestInitialize(wstr wstr)
