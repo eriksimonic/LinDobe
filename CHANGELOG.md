@@ -3,6 +3,10 @@
 ## Unreleased
 - **Photoshop and the other apps end cleanly when LinDobe is stopped at the same moment.** The launcher asked Wine which programs were running, and if Wine ended just then, a leftover of that question kept the launcher waiting forever. It now reads the answer from a file, so nothing can hold it.
 - **Creative Cloud shows new versions and updates again.** Its Apps page stayed as it was on the day you installed it: it offered no updates, and listed apps you already had as not installed when they were newer than that. Now it reads Adobe's current list each time it starts, and updates install from there (patch 0313).
+- **Deleting a linked folder in an app no longer deletes the real folder.** If you had put a link in LinDobe's Windows drive, for example to a media folder on another disk, an app that deleted or renamed it did that to the real folder and left a broken link behind. Now it only changes the link, as on Windows (patch 0314).
+- **The labels in Photoshop's Adjustments panel no longer overlap.** "Presets" and "Single adjustments" lay on top of each other (patch 0315).
+- **Photoshop's scroll bars stay dark.** The ones beside a picture turned white when the mouse left them (patch 0316).
+- **Spaces at the end of a line work as on Windows.** In programs that use Windows' own text layout, the text cursor and the selection had no place behind them, centred text could be slightly off, and a text made of spaces only could crash the program (patch 0317).
 
 ## 0.8.9 - 2026-12-25
 

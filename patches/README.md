@@ -614,3 +614,14 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   (`content-encoding` becomes `Content-Encoding`), others stay as received. Creative Cloud compares with exact case: it
   took its compressed product list (FFC v6) for invalid and used the saved one forever. tests/winhttp/headercase.c: 48
   lines different from Windows 11 before, 1 after (Windows drops spaces at the end of a value).
+- 0314 (2026-12-25): new; server, shell32: deleting or renaming a symbolic link acts on the link, as Windows does with a
+  junction, not on the folder or file behind it. RemoveDirectory on a link removed the real folder, SHFileOperation emptied
+  it. tests/misc/linkdir.c (linkdir.ps1 and linkdir.sh make the links): as Windows 11, except that links to nothing are invisible.
+- 0315 (2026-12-25): new; dwrite: lines break around inline objects like native, and objects are measured again after every
+  setting call. Photoshop's Adjustments panel had "Presets" and "Single adjustments" on top of each other.
+  tests/dwrite/inlinebreak.c (104 of 134 lines different before, 4 of 141 now) and inlinesize.c (1 of 49).
+- 0316 (2026-12-25): new; win32u scroll bar controls are invalidated when the mouse gets to another part or leaves, and not
+  drawn at once. Photoshop paints its own in WM_PAINT; they turned white. tests/misc/scrollpaint.c.
+- 0317 (2026-12-25): new; dwrite: whitespace at line ends, trimming, underlines through objects, caret positions, points in
+  right-to-left text and HitTestTextRange() like native. A text layout of spaces only crashed. Replaces the right-to-left
+  search of 0017. tests/dwrite/caret.c: 360 of 375 texts as on Windows 11 (left: tabs, a zero width space, another font).

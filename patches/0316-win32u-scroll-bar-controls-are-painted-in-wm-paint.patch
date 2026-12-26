@@ -1,0 +1,106 @@
+win32u: Do not draw a scroll bar control right in its mouse messages.
+
+Photoshop paints the scroll bars of a picture itself in WM_PAINT and leaves everything else to the control. Wine's control
+drew itself when the mouse moved over it and when it left, on top of what Photoshop had painted: a dark scroll bar turned
+white. Native only invalidates the control, when another part of it gets under the mouse, and draws in WM_PAINT. The same
+goes for enabling and disabling it.
+
+Dragging the thumb and holding a button still draw at once, as native does. Test: tests/misc/scrollpaint.c, which counts the
+paint messages and looks for foreign pixels in a control that paints itself, compared with Windows 11 for comctl32 5 and 6.
+No new failures in Wine's own tests of user32 (scroll, msg), uxtheme and comctl32.
+
+--- a/dlls/win32u/scroll.c
++++ b/dlls/win32u/scroll.c
+@@ -78,6 +78,10 @@
+ /* Is the moving thumb being displayed? */
+ static BOOL scroll_moving_thumb = FALSE;
+ 
++/* Scroll bar control that has the mouse pointer over one of its parts, and that part */
++static HWND hovered_control;
++static enum SCROLL_HITTEST hovered_part;
++
+ /* is there currently a running timer for scrolling delay ?*/
+ static BOOL scroll_timer_running = FALSE;
+ 
+@@ -549,6 +553,17 @@
+     }
+ }
+ 
++/* Native only invalidates a control when another part of it gets hovered. Applications that paint it themselves in
++ * WM_PAINT and pass the mouse messages on would be painted over otherwise. */
++static void set_hovered_part( HWND hwnd, enum SCROLL_HITTEST part )
++{
++    if (part == (hovered_control == hwnd ? hovered_part : SCROLL_NOWHERE)) return;
++
++    hovered_control = part == SCROLL_NOWHERE ? 0 : hwnd;
++    hovered_part = part;
++    NtUserInvalidateRect( hwnd, NULL, TRUE );
++}
++
+ /***********************************************************************
+  *           handle_scroll_event
+  *
+@@ -710,9 +725,13 @@
+          * previously painted by DefWinProc(). If an application handles WM_NCPAINT by itself, then
+          * the scrollbar shouldn't be repainted here to avoid overwriting the application painted
+          * content */
+-        if (msg == WM_MOUSEMOVE || msg == WM_MOUSELEAVE ||
+-            ((msg == WM_NCMOUSEMOVE || msg == WM_NCMOUSELEAVE) &&
+-             is_standard_scroll_painted( hwnd, bar )))
++        if (bar == SB_CTL)
++        {
++            if (msg == WM_MOUSEMOVE || msg == WM_MOUSELEAVE) set_hovered_part( hwnd, hittest );
++        }
++        else if (msg == WM_MOUSEMOVE || msg == WM_MOUSELEAVE ||
++                 ((msg == WM_NCMOUSEMOVE || msg == WM_NCMOUSELEAVE) &&
++                  is_standard_scroll_painted( hwnd, bar )))
+             draw_scroll_bar( hwnd, hdc, bar, hittest, &g_tracking_info, TRUE, TRUE );
+         break;
+ 
+@@ -813,6 +832,7 @@
+         scroll_moving_thumb = FALSE;
+         scroll_timer_running = FALSE;
+         hittest = SCROLL_NOWHERE;
++        if (hovered_control == hwnd) hovered_control = 0;
+         draw_scroll_bar( hwnd, hdc, bar, hittest, &g_tracking_info, TRUE, TRUE );
+     }
+ 
+@@ -1312,7 +1332,7 @@
+             {
+                 scroll->flags = wparam ? ESB_ENABLE_BOTH : ESB_DISABLE_BOTH;
+                 release_scroll_info_ptr( scroll );
+-                refresh_scroll_bar( hwnd, SB_CTL, TRUE, TRUE );
++                NtUserInvalidateRect( hwnd, NULL, TRUE );
+             }
+         }
+         return 0;
+@@ -1380,7 +1400,10 @@
+         {
+             PAINTSTRUCT ps;
+             HDC hdc = wparam ? (HDC)wparam : NtUserBeginPaint( hwnd, &ps );
+-            draw_scroll_bar( hwnd, hdc, SB_CTL, g_tracking_info.hit_test, &g_tracking_info, TRUE, TRUE );
++            enum SCROLL_HITTEST part = g_tracking_info.hit_test;
++
++            if (part == SCROLL_NOWHERE && hovered_control == hwnd) part = hovered_part;
++            draw_scroll_bar( hwnd, hdc, SB_CTL, part, &g_tracking_info, TRUE, TRUE );
+             if (!wparam) NtUserEndPaint( hwnd, &ps );
+         }
+         return 0;
+@@ -1515,10 +1538,13 @@
+     release_scroll_info_ptr( scroll );
+     if (check_flags) return FALSE;
+ 
+-    if (bar == SB_CTL && (flags == ESB_DISABLE_BOTH || flags == ESB_ENABLE_BOTH))
+-        NtUserEnableWindow( hwnd, flags == ESB_ENABLE_BOTH );
+-
+-    refresh_scroll_bar( hwnd, bar, TRUE, TRUE );
++    if (bar == SB_CTL)
++    {
++        if (flags == ESB_DISABLE_BOTH || flags == ESB_ENABLE_BOTH)
++            NtUserEnableWindow( hwnd, flags == ESB_ENABLE_BOTH );
++        NtUserInvalidateRect( hwnd, NULL, TRUE );
++    }
++    else refresh_scroll_bar( hwnd, bar, TRUE, TRUE );
+     return TRUE;
+ }
+ 
