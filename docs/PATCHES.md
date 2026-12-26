@@ -269,6 +269,10 @@ to WineHQ; help with that is very welcome.
 | 0310 | server | A hidden window that asks not to be activated can't take the foreground from another program. Adobe Desktop Service did that two minutes after Photoshop started, and Photoshop ignored the next click |
 | 0311 | win32u, comctl32, uxtheme | The new look of 0300-0302, 0304, 0308 and 0309 is a setting (`lindobe theme`). Installations made before 0.8.9 look as before |
 | 0313 | winhttp | The names of known response headers are spelled as Windows spells them. Creative Cloud didn't recognise a lower case `content-encoding` and kept its list of apps from the day it was installed |
+| 0314 | server, shell32 | Deleting or renaming a symbolic link acts on the link, as Windows does with a junction, not on the folder or file behind it |
+| 0315 | dwrite | Lines break around inline objects as on Windows, and objects are measured again after every change. Two labels of Photoshop's Adjustments panel lay on top of each other |
+| 0316 | win32u | Scroll bar controls are drawn when they are painted, not whenever the mouse moves over them. Photoshop's scroll bars turned white |
+| 0317 | dwrite | Spaces at line ends, shortened text, underlines, text cursor positions and selections work as on Windows. A text of spaces only could crash a program |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

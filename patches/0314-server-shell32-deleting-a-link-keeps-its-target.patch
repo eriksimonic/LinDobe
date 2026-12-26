@@ -1,0 +1,171 @@
+server, shell32: Delete and move a link, not the folder or file it points to.
+
+A symbolic link in a prefix looks like a junction to Windows programs. A program that opened one with
+FILE_FLAG_OPEN_REPARSE_POINT to delete or rename it (RemoveDirectory, DeleteFile and MoveFile do that) hit its target
+instead: the real folder was removed or renamed, and the link stayed and pointed to nothing. If the folder had files in it,
+the call failed with "directory not empty". SHFileOperation went through the link and deleted all files behind it.
+
+The server now remembers the path of such a link, and deletes or renames that. The links in dosdevices, which are the
+drives, are not touched. SHFileOperation removes a link without looking inside.
+
+Found with Illustrator's updater, which could not replace a folder that was a link. Test: tests/misc/linkdir.c, with the
+same results as Windows 11 on junctions and symbolic links, except that links to nothing stay invisible. Wine's own tests
+of ntdll, kernel32, shell32 and msvcrt for files, directories and volumes give the same results as before.
+
+--- a/server/fd.c
++++ b/server/fd.c
+@@ -148,6 +148,7 @@
+     unsigned int         options;     /* file options (FILE_DELETE_ON_CLOSE, FILE_SYNCHRONOUS...) */
+     unsigned int         sharing;     /* file sharing mode */
+     char                *unix_name;   /* unix file name */
++    char                *link_name;   /* symbolic link opened with FILE_OPEN_REPARSE_POINT, to delete or rename it */
+     WCHAR               *nt_name;     /* NT file name */
+     data_size_t          nt_namelen;  /* length of NT file name */
+     int                  unix_fd;     /* unix file descriptor */
+@@ -1533,6 +1534,24 @@
+     return grab_object( fd->sync );
+ }
+ 
++/* check for a symbolic link, but not for the ones in dosdevices that make the drives */
++static int is_symbolic_link( char *path )
++{
++    struct stat st;
++    char *end = path + strlen( path );
++
++    while (end > path + 1 && end[-1] == '/') *--end = 0;
++    if (lstat( path, &st ) || !S_ISLNK( st.st_mode )) return 0;
++    return !(end - path > 3 && end[-1] == ':' && end[-3] == '/');
++}
++
++/* delete the symbolic link that was opened, but not the file or directory it points to */
++static void unlink_fd_link( struct fd *fd )
++{
++    if (is_symbolic_link( fd->link_name )) unlink( fd->link_name );
++    fd->closed->disp_flags &= ~FILE_DISPOSITION_DELETE;
++}
++
+ static void fd_destroy( struct object *obj )
+ {
+     struct fd *fd = (struct fd *)obj;
+@@ -1547,6 +1566,11 @@
+     list_remove( &fd->inode_entry );
+     if (fd->poll_index != -1) remove_poll_user( fd, fd->poll_index );
+     free( fd->nt_name );
++    if (fd->link_name)
++    {
++        if (fd->closed->disp_flags & FILE_DISPOSITION_DELETE) unlink_fd_link( fd );
++        free( fd->link_name );
++    }
+     if (fd->inode)
+     {
+         inode_add_closed_fd( fd->inode, fd->closed );
+@@ -1673,6 +1697,7 @@
+     fd->sharing    = 0;
+     fd->unix_fd    = -1;
+     fd->unix_name  = NULL;
++    fd->link_name  = NULL;
+     fd->nt_name    = NULL;
+     fd->nt_namelen = 0;
+     fd->cacheable  = 0;
+@@ -1714,6 +1739,7 @@
+     fd->options    = options;
+     fd->sharing    = 0;
+     fd->unix_name  = NULL;
++    fd->link_name  = NULL;
+     fd->nt_name    = NULL;
+     fd->nt_namelen = 0;
+     fd->unix_fd    = -1;
+@@ -1970,7 +1996,10 @@
+         if ((path = dup_fd_name( root, name )))
+         {
+             fd->unix_name = realpath( path, NULL );
+-            free( path );
++            if ((options & FILE_OPEN_REPARSE_POINT) && (access & DELETE) && is_symbolic_link( path ))
++                fd->link_name = path;
++            else
++                free( path );
+         }
+ 
+         closed_fd->unix_fd = fd->unix_fd;
+@@ -2000,7 +2029,7 @@
+         }
+ 
+         /* can't unlink files if we don't have permission to access */
+-        if ((options & FILE_DELETE_ON_CLOSE) && !(flags & O_CREAT) &&
++        if ((options & FILE_DELETE_ON_CLOSE) && !(flags & O_CREAT) && !fd->link_name &&
+             !(st.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)))
+         {
+             set_error( STATUS_CANNOT_DELETE );
+@@ -2667,7 +2696,7 @@
+         return;
+     }
+ 
+-    if (flags & FILE_DISPOSITION_DELETE)
++    if ((flags & FILE_DISPOSITION_DELETE) && !fd->link_name)
+     {
+         struct fd *fd_ptr;
+ 
+@@ -2729,6 +2758,7 @@
+     struct stat st, st2;
+     char *name;
+     const unsigned int replace = flags & FILE_RENAME_REPLACE_IF_EXISTS;
++    const int is_link = fd->link_name && !create_link;
+ 
+     if (!fd->inode || !fd->unix_name)
+     {
+@@ -2773,7 +2803,8 @@
+ 
+     if (!stat( name, &st ))
+     {
+-        if (!fstat( fd->unix_fd, &st2 ) && st.st_ino == st2.st_ino && st.st_dev == st2.st_dev)
++        if (is_link ? !strcmp( fd->link_name, name ) :
++            (!fstat( fd->unix_fd, &st2 ) && st.st_ino == st2.st_ino && st.st_dev == st2.st_dev))
+         {
+             if (create_link && !replace) set_error( STATUS_OBJECT_NAME_COLLISION );
+             free( name );
+@@ -2815,7 +2846,7 @@
+ 
+         /* link() expects that the target doesn't exist */
+         /* rename() cannot replace files with directories */
+-        if (create_link || S_ISDIR( st2.st_mode ))
++        if (create_link || (!is_link && S_ISDIR( st2.st_mode )))
+         {
+             if (unlink( name ))
+             {
+@@ -2833,12 +2864,21 @@
+         return;
+     }
+ 
+-    if (rename( fd->unix_name, name ))
++    if (rename( is_link ? fd->link_name : fd->unix_name, name ))
+     {
+         file_set_error();
+         goto failed;
+     }
+ 
++    if (is_link)  /* the file or directory it points to keeps its name */
++    {
++        free( fd->nt_name );
++        fd->nt_name = dup_nt_name( root, nt_name, &fd->nt_namelen );
++        free( fd->link_name );
++        fd->link_name = name;
++        return;
++    }
++
+     if (is_file_executable( fd->unix_name ) != is_file_executable( name ) && !fstat( fd->unix_fd, &st ))
+     {
+         if (is_file_executable( name ))
+--- a/dlls/shell32/shlfileop.c
++++ b/dlls/shell32/shlfileop.c
+@@ -356,6 +356,11 @@
+     HANDLE  hFind;
+     WIN32_FIND_DATAW wfd;
+     WCHAR   szTemp[MAX_PATH];
++    DWORD   attr = GetFileAttributesW(pszDir);
++
++    /* only a link itself is deleted, not what is in the directory it points to */
++    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT))
++        return SHNotifyRemoveDirectoryW(pszDir);
+ 
+     PathCombineW(szTemp, pszDir, L"*");
+     hFind = FindFirstFileW(szTemp, &wfd);
