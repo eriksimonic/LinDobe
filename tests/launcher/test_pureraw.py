@@ -20,7 +20,13 @@ class PureRAW(unittest.TestCase):
             self.assertEqual(self.run_sh('aw_pureraw_settings', t)[1], [])  # no prefix yet
             (t / 'user.reg').touch()
             log = self.run_sh('aw_pureraw_settings; aw_pureraw_settings', t)[1]
-            self.assertEqual(log, [f'regedit /S Z:{ROOT}/config/pureraw.reg'])
+            self.assertEqual(log, [rf'reg import \\?\unix{ROOT}/config/pureraw.reg'])
+
+    def test_settings_again_when_they_change(self):
+        """also after the first version of this, which left an empty file"""
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t); (t / 'user.reg').touch(); (t / '.lindobe-pureraw').touch()
+            self.assertEqual(len(self.run_sh('aw_pureraw_settings; aw_pureraw_settings', t)[1]), 1)
 
     def test_settings_again_after_a_failure(self):
         with tempfile.TemporaryDirectory() as t:
@@ -28,10 +34,18 @@ class PureRAW(unittest.TestCase):
             self.run_sh('aw_pureraw_settings', t, wine='return 1')
             self.assertEqual(len(self.run_sh('aw_pureraw_settings', t)[1]), 1)
 
-    def test_only_purerawv6(self):
-        keys = [l for l in (ROOT / 'config/pureraw.reg').read_text().splitlines() if l.startswith('[')]
-        self.assertEqual(len(keys), 2)
-        for key in keys: self.assertIn('\\AppDefaults\\PureRAWv6.exe\\', key)
+    def test_only_pureraw(self):
+        """and both of its programs get the same C++ runtime"""
+        keys = {}
+        for line in (ROOT / 'config/pureraw.reg').read_text().splitlines():
+            if line.startswith('['): values = keys[line.strip('[]').split('AppDefaults\\')[1]] = []
+            elif line.startswith('"'): values.append(line)
+        self.assertEqual(sorted(keys), [r'PureRAWv6.exe\DllOverrides', r'PureRAWv6.exe\Environment',
+                                        r'PureRAWv6_saver.exe\DllOverrides'])
+        saver = keys[r'PureRAWv6_saver.exe\DllOverrides']
+        self.assertEqual(len(saver), 8)
+        for value in saver: self.assertTrue(value.endswith('"="native,builtin"'), value)
+        self.assertEqual(keys[r'PureRAWv6.exe\DllOverrides'], ['"microsoft.windowsappruntime.bootstrap"="builtin"'] + saver)
 
     def test_folder(self):
         """found without starting Wine, whose services would keep $(...) open"""

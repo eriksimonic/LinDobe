@@ -33,6 +33,33 @@ class Drives(unittest.TestCase):
     def test_flatpak_disk_on_mnt(self):
         self.assertEqual(self.run_map([('/', '/mnt')], flatpak=True), (0, {'d:': '/mnt'}))
 
+    def test_windows_path(self):
+        """through Z: when it is the whole file system, else through the drive that has the file (#219)"""
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t).resolve(); dd = t / 'prefix/dosdevices'; dd.mkdir(parents=True)
+            for d in ('prefix/drive_c/Users', 'disk/in it', 'else'): (t / d).mkdir(parents=True)
+            for f in ('prefix/drive_c/Users/a b.psd', 'disk/in it/c.psd', 'else/d.psd'): (t / f).touch()
+            (t / 'link.psd').symlink_to('disk/in it/c.psd')
+            (dd / 'c:').symlink_to('../drive_c'); (dd / 'com1').symlink_to('/dev/null')
+            def paths(**drives):
+                for letter, target in drives.items(): (dd / f'{letter}:').symlink_to(target)
+                r = subprocess.run(['bash', '-c', 'set -euo pipefail; source "$1/bin/drives.sh"; shift 1\n'
+                                    'for f; do aw_win_path "$f"; done', 'x', str(ROOT), 'prefix/drive_c/Users/a b.psd',
+                                    str(t / 'link.psd'), str(t / 'else/d.psd')], capture_output=True, text=True, cwd=t,
+                                   env=dict(os.environ, WINEPREFIX=str(t / 'prefix')))
+                self.assertEqual((r.returncode, r.stderr), (0, ''))
+                for letter in drives: (dd / f'{letter}:').unlink()
+                return r.stdout.splitlines()
+            win = str(t).replace('/', '\\')
+            c, unix = r'C:\Users\a b.psd', '\\\\?\\unix' + win
+            self.assertEqual(paths(z='/'), [rf'Z:{win}\prefix\drive_c\Users\a b.psd', rf'Z:{win}\disk\in it\c.psd',
+                                            rf'Z:{win}\else\d.psd'])
+            self.assertEqual(paths(), [c, rf'{unix}\disk\in it\c.psd', rf'{unix}\else\d.psd'])
+            self.assertEqual(paths(d=t / 'disk', e=t / 'disk/in it', f=t / 'gone'),
+                             [c, r'E:\c.psd', rf'{unix}\else\d.psd'])
+            self.assertEqual(paths(z=t / 'else'), [c, rf'{unix}\disk\in it\c.psd', r'Z:\d.psd'])
+            self.assertEqual(paths(d='/'), [c, rf'D:{win}\disk\in it\c.psd', rf'D:{win}\else\d.psd'])
+
 
 if __name__ == '__main__':
     unittest.main()

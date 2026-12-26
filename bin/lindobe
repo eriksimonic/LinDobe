@@ -229,7 +229,7 @@ aw_map_drives
 # Linux paths (from a file manager or a .desktop %F) become Windows paths.
 args=()
 for a in "$@"; do
-  if [ -e "$a" ]; then args+=("Z:$(realpath "$a" | sed 's|/|\\|g')"); else args+=("$a"); fi
+  if [ -e "$a" ]; then args+=("$(aw_win_path "$a")"); else args+=("$a"); fi
 done
 # Creative Cloud (Chromium): with GPU vsync a page change can stay off screen until a repaint.
 [ "$cmd" = cc ] && args=(--disable-gpu-vsync "${args[@]}")

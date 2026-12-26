@@ -1,12 +1,19 @@
 # shellcheck shell=bash
 # DxO PureRAW 6 (#212). Everything here reaches only PureRAWv6.exe and what it starts, also from Lightroom's plug-in.
 
-# config/pureraw.reg, once per prefix: Qt draws with OpenGL and its web pages without the GPU (patch 0298), and Wine's
-# stand-in replaces the library that looks for the Windows App Runtime package (patch 0312).
+# config/pureraw.reg, once per prefix and again when a new version of LinDobe changes it:
+# - Qt draws with OpenGL and its web pages without the GPU (patch 0298)
+# - Wine's stand-in replaces the library that looks for the Windows App Runtime package (patch 0312)
+# - PureRAW uses the Microsoft C++ runtime in its own folder. Wine prefers its own copies, which lack a function that
+#   PureRAW needs for processing, and with which its licence check without internet fails.
+# "reg" and not "regedit", which always reports success; \\?\unix because a prefix can be without Z:.
 aw_pureraw_settings() {
-  [ -f "$WINEPREFIX/user.reg" ] && [ ! -e "$WINEPREFIX/.lindobe-pureraw" ] || return 0
-  wine regedit /S "Z:$LINDOBE_SRC/config/pureraw.reg" </dev/null >/dev/null 2>&1 || return 0
-  touch "$WINEPREFIX/.lindobe-pureraw"
+  local reg="$LINDOBE_SRC/config/pureraw.reg" stamp="$WINEPREFIX/.lindobe-pureraw" want
+  [ -f "$WINEPREFIX/user.reg" ] || return 0
+  want=$(cksum < "$reg") || return 0
+  [ "$(cat "$stamp" 2>/dev/null)" != "$want" ] || return 0
+  wine reg import "\\\\?\\unix$reg" </dev/null >/dev/null 2>&1 || return 0
+  echo "$want" > "$stamp"
 }
 
 # PureRAW shows "Trial version" with a valid licence unless it starts in its own folder, as its Windows shortcut does.

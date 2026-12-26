@@ -5,8 +5,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class Theme(unittest.TestCase):
-    def run_theme(self, portal, calls='aw_follow_theme', mode='auto', applied=None, server='none', tool='gdbus'):
-        """portal: what the desktop's portal answers -> (exit code, colour files imported, applied colours)"""
+    def run_theme(self, portal, calls='aw_follow_theme', mode='auto', applied=None, server='none', tool='gdbus',
+                  key=True, fails=''):
+        """portal: what the desktop's portal answers, key: the prefix has colours of its own, fails: the reg command that
+        fails -> (exit code, colour files imported, applied colours)"""
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t); prefix = t / 'prefix'; prefix.mkdir(); (prefix / 'user.reg').touch()
             if mode: (prefix / '.lindobe-theme').write_text(mode + '\n')
@@ -16,17 +18,20 @@ class Theme(unittest.TestCase):
             script = ('set -euo pipefail; LINDOBE_SRC=$1; source "$1/bin/theme.sh"\n'
                       'aw_server_state() { echo "$SERVER"; }\n'
                       'wine() { case "$*" in\n'
-                      '"regedit /E Z:"*) f=${3#Z:}; echo saved > "$f"; echo save >> "$LOG" ;;\n'
-                      '"regedit /S Z:"*) echo "${3#Z:}" >> "$LOG" ;;\n'
+                      '"reg $FAILS "*) return 1 ;;\n'
+                      '"reg query HKCU"*Colors) [ -n "$KEY" ] ;;\n'
+                      r'"reg export HKCU"*Colors\ \\\\\?\\unix/*\ /y) echo saved > "${4#*unix}"; echo save >> "$LOG" ;;' '\n'
+                      r'"reg import \\\\"?"\\unix/"*) f=${3#*unix}; grep -qs "^\[-" "$f" && f=remove; echo "$f" >> "$LOG" ;;' '\n'
                       '"reg delete "*ModernLook*) echo classic >> "$LOG" ;;\n'
                       '*) echo "unexpected: $*" >> "$LOG" ;; esac; }\n'
                       'command() { [ "$2" = "$TOOL" ]; }\n'
                       'timeout() { [ -n "$PORTAL" ] && echo "$PORTAL"; }\n' + calls)
             r = subprocess.run(['bash', '-c', script, 'x', str(ROOT)], capture_output=True, text=True, env=dict(
-                os.environ, WINEPREFIX=str(prefix), LOG=str(t / 'log'), PORTAL=portal, SERVER=server, TOOL=tool))
+                os.environ, WINEPREFIX=str(prefix), LOG=str(t / 'log'), PORTAL=portal, SERVER=server, TOOL=tool,
+                KEY='x' if key else '', FAILS=fails or 'none'))
             log = (t / 'log').read_text().split() if (t / 'log').exists() else []
             f = prefix / '.lindobe-theme-applied'
-            self.assertEqual(f.exists(), (prefix / '.lindobe-theme-before.reg').exists())
+            if not fails: self.assertEqual(f.exists(), (prefix / '.lindobe-theme-before.reg').exists())
             for name in log:
                 if name.endswith('-colors.reg'): self.assertTrue(os.path.exists(name), name)
             return r.returncode, [os.path.basename(n) for n in log], f.read_text().strip() if f.exists() else None
@@ -60,6 +65,19 @@ class Theme(unittest.TestCase):
         self.assertEqual(self.run_theme('(<<uint32 1>>,)', calls='aw_theme classic', applied='dark', server='here'),
                          (0, [], 'dark'))
         self.assertEqual(self.run_theme('(<<uint32 1>>,)', mode='classic', applied='dark'), (0, back, None))
+
+    def test_without_colours_of_its_own(self):
+        """nothing to save, and going back removes ours"""
+        self.assertEqual(self.run_theme('(<<uint32 1>>,)', key=False), (0, ['dark-colors.reg'], 'dark'))
+        self.assertEqual(self.run_theme('(<<uint32 1>>,)', key=False, calls='aw_follow_theme\naw_theme classic'),
+                         (0, ['dark-colors.reg', 'classic', 'remove'], None))
+
+    def test_a_failure_is_not_taken_for_done(self):
+        """regedit reported success even when it had found no file (#219)"""
+        self.assertEqual(self.run_theme('(<<uint32 1>>,)', fails='import'), (0, ['save'], None))
+        self.assertEqual(self.run_theme('(<<uint32 1>>,)', fails='export'), (0, [], None))
+        self.assertEqual(self.run_theme('(<<uint32 1>>,)', calls='aw_theme classic', applied='dark', fails='import'),
+                         (0, ['classic'], 'dark'))
 
     def test_new_installation_is_marked(self):
         """setup-prefix.sh marks only a prefix that it makes, before the first boot"""

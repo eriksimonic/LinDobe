@@ -8,6 +8,7 @@
 # "classic", also without that file: the look from before 0.8.9. scripts/setup-prefix.sh writes "auto" when it makes a
 # new installation, so an existing one changes only when its user picks another mode. The colour files also turn on the
 # flat frames, menus and controls (ModernLook, patch 0311); .lindobe-theme-before.reg has the colours to go back to.
+# "reg" and not "regedit", which always reports success; \\?\unix because a prefix can be without Z: (#219).
 
 aw_desktop_theme() {  # prints dark, light, or nothing when the desktop doesn't say
   local out="" cmd=org.freedesktop.portal.Desktop path=/org/freedesktop/portal/desktop
@@ -45,16 +46,20 @@ aw_follow_theme() {
   if [ "$want" = classic ]; then
     wine reg delete 'HKCU\Software\Wine\LinDobe' /v ModernLook /f </dev/null >/dev/null 2>&1 || true
     if [ -s "$before" ]; then
-      wine regedit /S "Z:$before" </dev/null >/dev/null 2>&1 || return 0
+      wine reg import "\\\\?\\unix$before" </dev/null >/dev/null 2>&1 || return 0
     fi
     rm -f "$WINEPREFIX/.lindobe-theme-applied" "$before"
     echo "Dialogs and menus look as before. The new look: lindobe theme auto|dark|light"
     return 0
   fi
   if [ -z "$have" ]; then
-    wine regedit /E "Z:$before" 'HKEY_CURRENT_USER\Control Panel\Colors' </dev/null >/dev/null 2>&1 || return 0
+    if wine reg query 'HKCU\Control Panel\Colors' </dev/null >/dev/null 2>&1; then
+      wine reg export 'HKCU\Control Panel\Colors' "\\\\?\\unix$before" /y </dev/null >/dev/null 2>&1 || return 0
+    else  # no colours of its own: going back means removing ours
+      printf 'REGEDIT4\r\n\r\n[-HKEY_CURRENT_USER\\Control Panel\\Colors]\r\n' > "$before"
+    fi
   fi
-  wine regedit /S "Z:$LINDOBE_SRC/config/$want-colors.reg" </dev/null >/dev/null 2>&1 || return 0
+  wine reg import "\\\\?\\unix$LINDOBE_SRC/config/$want-colors.reg" </dev/null >/dev/null 2>&1 || return 0
   echo "$want" > "$WINEPREFIX/.lindobe-theme-applied"
   echo "Dialogs and menus: $want colours. Change this with: lindobe theme auto|dark|light|keep|classic"
 }
