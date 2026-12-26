@@ -28,7 +28,7 @@ panel that shows such items, explorer keeps the icon as before.
  	vulkan.c \
 --- /dev/null
 +++ b/dlls/winewayland.drv/systray.c
-@@ -0,0 +1,914 @@
+@@ -0,0 +1,929 @@
 +/*
 + * Wayland driver system tray: icons in the desktop's panel (StatusNotifierItem over D-Bus)
 + *
@@ -604,12 +604,16 @@ panel that shows such items, explorer keeps the icon as before.
 +    p_dbus_message_unref(reply);
 +}
 +
++static void close_connection(DBusConnection *connection)
++{
++    p_dbus_connection_flush(connection);
++    p_dbus_connection_close(connection);
++    p_dbus_connection_unref(connection);
++}
++
 +static void disconnect_icon(struct tray_icon *icon)
 +{
-+    if (!icon->connection) return;
-+    p_dbus_connection_flush(icon->connection);
-+    p_dbus_connection_close(icon->connection);
-+    p_dbus_connection_unref(icon->connection);
++    if (icon->connection) close_connection(icon->connection);
 +    icon->connection = NULL;
 +}
 +
@@ -645,29 +649,32 @@ panel that shows such items, explorer keeps the icon as before.
 +    return ret;
 +}
 +
-+static BOOL connect_icon(struct tray_icon *icon)
++/* a new connection to the session bus, or NULL when no panel shows the icon */
++static DBusConnection *open_connection(void)
 +{
++    DBusConnection *connection;
 +    DBusError error;
 +
-+    if (icon->connection) return TRUE;
 +    p_dbus_error_init(&error);
-+    if (!(icon->connection = p_dbus_bus_get_private(DBUS_BUS_SESSION, &error)))
++    if (!(connection = p_dbus_bus_get_private(DBUS_BUS_SESSION, &error)))
 +    {
 +        WARN("no session bus: %s\n", debugstr_a(error.message));
 +        p_dbus_error_free(&error);
-+        return FALSE;
++        return NULL;
 +    }
-+    p_dbus_connection_set_exit_on_disconnect(icon->connection, FALSE);
-+    if (!has_tray_host(icon->connection))
-+    {
-+        disconnect_icon(icon);
-+        return FALSE;
-+    }
++    p_dbus_connection_set_exit_on_disconnect(connection, FALSE);
++    if (has_tray_host(connection)) return connection;
++    close_connection(connection);
++    return NULL;
++}
++
++static BOOL connect_icon(struct tray_icon *icon)
++{
++    if (icon->connection) return TRUE;
++    if (!(icon->connection = open_connection())) return FALSE;
 +    p_dbus_bus_add_match(icon->connection, "type='signal',sender='org.freedesktop.DBus',"
 +                         "member='NameOwnerChanged',arg0='" WATCHER_NAME "'", NULL);
 +    register_item(icon);
-+    p_dbus_connection_flush(icon->connection);
-+    wake_event_thread();
 +    return TRUE;
 +}
 +
@@ -819,6 +826,7 @@ panel that shows such items, explorer keeps the icon as before.
 +    }
 +    if (nid->uFlags & NIF_INFO) show_notification(icon, nid);
 +    p_dbus_connection_flush(icon->connection);
++    wake_event_thread();   /* a new connection, or flushing has read a message */
 +    return TRUE;
 +}
 +
@@ -840,6 +848,7 @@ panel that shows such items, explorer keeps the icon as before.
 +{
 +    WCHAR class_name[64];
 +    UNICODE_STRING str = { 0, sizeof(class_name), class_name };
++    DBusConnection *connection;
 +    struct tray_icon *icon;
 +    LRESULT ret = -1;
 +
@@ -860,7 +869,13 @@ panel that shows such items, explorer keeps the icon as before.
 +            wide_to_utf8(class_name, NtUserGetClassName(nid->hWnd, FALSE, &str), icon->name, sizeof(icon->name));
 +            if (!icon->name[0]) strcpy(icon->name, "wine");
 +            list_add_tail(&icon_list, &icon->entry);
-+            if (modify_icon(icon, nid)) ret = TRUE;
++            if (!modify_icon(icon, nid)) delete_icon(icon);
++            else if (icon->connection) ret = TRUE;
++            else if ((connection = open_connection()))   /* hidden for now, a panel will show it later */
++            {
++                close_connection(connection);
++                ret = TRUE;
++            }
 +            else delete_icon(icon);
 +        }
 +        break;
@@ -928,9 +943,9 @@ panel that shows such items, explorer keeps the icon as before.
 +        {
 +            handle_message(icon, msg);
 +            p_dbus_message_unref(msg);
++            p_dbus_connection_flush(icon->connection);   /* may read further messages: nothing else announces those */
 +        }
-+        if (p_dbus_connection_get_is_connected(icon->connection)) p_dbus_connection_flush(icon->connection);
-+        else disconnect_icon(icon);   /* the session bus is gone */
++        if (!p_dbus_connection_get_is_connected(icon->connection)) disconnect_icon(icon);   /* the session bus is gone */
 +    }
 +    pthread_mutex_unlock(&systray_mutex);
 +}

@@ -1,4 +1,4 @@
-/* trayicon.c [seconds] (patches 0920, 0921): adds a tray icon and prints what the panel sends to it. After 3 s the icon and the tip change,
+/* trayicon.c [seconds] (patches 0319, 0320): adds a tray icon and prints what the panel sends to it. After 3 s the icon and the tip change,
  * after 5 s it is hidden, after 7 s shown again with a balloon. A right click shows a menu, whose entry ends the test.
  * x86_64-w64-mingw32-gcc -O1 -o trayicon.exe trayicon.c -lgdi32 -lshell32 */
 #define _WIN32_WINNT 0x0600

@@ -274,9 +274,9 @@ to WineHQ; help with that is very welcome.
 | 0315 | dwrite | Lines break around inline objects as on Windows, and objects are measured again after every change. Two labels of Photoshop's Adjustments panel lay on top of each other |
 | 0316 | win32u | Scroll bar controls are drawn when they are painted, not whenever the mouse moves over them. Photoshop's scroll bars turned white |
 | 0317 | dwrite | Spaces at line ends, shortened text, underlines, text cursor positions and selections work as on Windows. A text of spaces only could crash a program |
+| 0318 | services | The security service (SamSs) starts before other automatic services. Adobe's AGMService asks for it while it starts, and every start of Wine waited 3 seconds for a lock |
 | 0319 | winewayland | Native Wayland mode: tray icons go to the desktop's panel (StatusNotifierItem over D-Bus) and balloons become notifications. Without a panel that takes them, explorer shows its small window as before |
 | 0320 | winewayland | Native Wayland mode: the menu of a program without a visible window is shown |
-| 0318 | services | The security service (SamSs) starts before other automatic services. Adobe's AGMService asks for it while it starts, and every start of Wine waited 3 seconds for a lock |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
