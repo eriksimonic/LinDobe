@@ -19,7 +19,7 @@ measurements, pixel comparisons against the same export made on Windows, or a sc
 - Photoshop reports Windows 10 to itself (it crashes at start on the Windows 11 build
   number); everything else reports Windows 11.
 - NVIDIA is the best-tested graphics card; Intel Iris Xe and one AMD RX 7900 XTX have been tested
-  less. On AMD and Intel, CUDA-based features (Premiere's CUDA GPU engine, NVENC export) are not
+  less ([AMD testers wanted](https://github.com/le-birnes/LinDobe/issues/224)). On AMD and Intel, CUDA-based features (Premiere's CUDA GPU engine, NVENC export) are not
   available, just like on Windows.
 
 ## Photoshop 2026
