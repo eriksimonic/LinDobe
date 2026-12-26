@@ -12,6 +12,7 @@ source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 source "$LINDOBE_SRC/bin/drives.sh"
 source "$LINDOBE_SRC/bin/theme.sh"
+source "$LINDOBE_SRC/bin/pureraw.sh"
 source "$LINDOBE_SRC/bin/fonts.sh"
 # One setup at a time: two at once (a double start in the hub) download into the same files and break each other.
 # flock -o keeps the lock out of the programs setup starts, so a wineserver left running does not hold it.
@@ -192,6 +193,7 @@ wine reg add 'HKCU\Software\Wine\X11 Driver' /v Decorated /d N /f >/dev/null
 # images follow them (patch 0304), and so does what Lightroom computes itself (patch 0306). The dark dialog colours have
 # 2 more blue than red and green on purpose: 0306 tells Lightroom's dialogs from its main window by that.
 aw_follow_theme setup
+aw_pureraw_settings
 wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null
 # HiDPI: Wine draws at 96 DPI unless told otherwise, so on a 2x or 1.5x desktop Adobe's UI is tiny.
 # A scale chosen with --dpi N stays; otherwise each app start follows the desktop's (bin/lindobe, .lindobe-dpi).

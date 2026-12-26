@@ -19,6 +19,7 @@ source "$LINDOBE_SRC/bin/app-catalog.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
 source "$LINDOBE_SRC/bin/drives.sh"
 source "$LINDOBE_SRC/bin/theme.sh"
+source "$LINDOBE_SRC/bin/pureraw.sh"
 source "$LINDOBE_SRC/bin/fonts.sh"
 use_ie_licensing() {  # Adobe's Chromium licensing window draws nothing under Wine; without it Adobe uses the IE one
   local f r=1
@@ -220,6 +221,7 @@ follow_desktop_dpi() {
 }
 follow_desktop_dpi
 aw_follow_theme
+aw_pureraw_settings
 aw_map_drives
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.
 [ -n "$(old_lindobe_menu_entries)" ] &&
@@ -227,7 +229,7 @@ aw_map_drives
 # Linux paths (from a file manager or a .desktop %F) become Windows paths.
 args=()
 for a in "$@"; do
-  if [ -e "$a" ]; then args+=("Z:$(realpath "$a" | sed 's|/|\\|g')"); else args+=("$a"); fi
+  if [ -e "$a" ]; then args+=("$(aw_win_path "$a")"); else args+=("$a"); fi
 done
 # Creative Cloud (Chromium): with GPU vsync a page change can stay off screen until a repaint.
 [ "$cmd" = cc ] && args=(--disable-gpu-vsync "${args[@]}")
@@ -300,6 +302,8 @@ if [ "$exe" = "$WINEPREFIX/drive_c/Program Files/Mister Horse Product Manager/Pr
    [ "${program,,}" = 'c:/program files/mister horse product manager/productmanager.exe' ]; then
   cd "$WINEPREFIX/drive_c" || exit 1
 fi
+own_folder=$(aw_pureraw_folder "$exe")
+[ -z "$own_folder" ] || cd "$own_folder" || exit 1
 wine "$exe" "${args[@]}" > "$log" 2>&1
 rc=$?
 # Adobe's background helpers outlive the app: AdobeIPCBroker.exe (started with every app) stays running after the

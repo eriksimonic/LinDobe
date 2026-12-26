@@ -5,6 +5,7 @@
 # through Z:\media\... Runs before each app start and in setup; Wine sees new letters at once.
 #   aw_map_drives            add letters for new mounts (prints one line per new letter)
 #   aw_list_drives           print every drive letter of the prefix and where it points
+#   aw_win_path FILE         print the Windows path of a file
 # Letters LinDobe made are listed in $WINEPREFIX/.lindobe-drives, so it never touches a letter made by the user
 # or by winecfg. A disk that is unplugged keeps its letter (the link waits for it; files opened from it keep
 # their path); the letter is reused only when every other one is taken.
@@ -69,4 +70,22 @@ aw_list_drives() {
     fi
     printf '%s  %s%s\n' "$(echo "${l##*/}" | tr a-z A-Z)" "$t" "$tag"
   done
+}
+
+# Through Z:, as always. A prefix can be without Z: (#219): then through the drive that has the file, else as
+# \\?\unix\..., which Wine understands without any drive.
+aw_win_path() {
+  local dd="$WINEPREFIX/dosdevices" f l t best="" drive='\\?\unix'
+  f=$(realpath "$1")
+  if [ "$(readlink "$dd/z:")" = / ]; then drive=Z:
+  else
+    for l in "$dd"/?:; do
+      t=$(realpath -e "$l" 2>/dev/null) || continue
+      t=${t%/}
+      [[ "$f" = "$t"/* ]] && [ "${#t}" -ge "${#best}" ] || continue
+      best=$t drive=${l##*/}; drive=${drive^}
+    done
+  fi
+  f=${f#"$best"}
+  printf '%s\n' "$drive${f//\//\\}"
 }

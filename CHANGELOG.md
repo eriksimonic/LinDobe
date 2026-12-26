@@ -7,6 +7,8 @@
 - **The labels in Photoshop's Adjustments panel no longer overlap.** "Presets" and "Single adjustments" lay on top of each other (patch 0315).
 - **Photoshop's scroll bars stay dark.** The ones beside a picture turned white when the mouse left them (patch 0316).
 - **Spaces at the end of a line work as on Windows.** In programs that use Windows' own text layout, the text cursor and the selection had no place behind them, centred text could be slightly off, and a text made of spaces only could crash the program (patch 0317).
+- **DxO PureRAW 6 works without setting anything by hand (#212),** on its own and from Lightroom Classic's plug-in, with the graphics card doing the processing. Install it with `lindobe run`. What it needs is set only for PureRAW, so your Adobe apps don't change. Contributed (#219, patch 0312).
+- **LinDobe also works without a `Z:` drive.** If you had removed that letter, which gives Windows programs all of your Linux files, `lindobe theme` did nothing and files opened from the file manager weren't found (#219).
 
 ## 0.8.9 - 2026-12-25
 
