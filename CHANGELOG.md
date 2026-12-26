@@ -15,6 +15,7 @@
 - **A minimized window stays minimized in native Wayland mode.** It came straight back on KDE, GNOME and COSMIC, a maximized Lightroom Classic or Creative Cloud for example. A click in the panel or dock brings it back as it was. Contributed (#231, patch 0322).
 - **Lightroom Classic in native Wayland mode: no dark box over the title any more,** and the photo's info text is a part of the window instead of floating above everything. Contributed (#234, patches 0325 and 0327).
 - **No crash when a window gets too narrow for a file name.** It happened with names shortened in the middle and at the end, in Lightroom Classic for example. Contributed (#234, patch 0326).
+- **"Show in Explorer" opens your desktop's file manager** with the file selected, in Photoshop and Lightroom Classic for example. New installations start with that; in yours, `lindobe files desktop` turns it on, together with your desktop's own Open and Save dialogs, and `lindobe files wine` turns both off. Dialogs with an app's own buttons, like Photoshop's, stay as they are. Contributed (#232, patches 0323 and 0324).
 
 ## 0.8.9 - 2026-12-25
 
