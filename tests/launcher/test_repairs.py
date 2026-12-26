@@ -1,6 +1,6 @@
 """What the launcher puts right at a start: font paths from the Flatpak (bin/fonts.sh), a graphics card that Adobe turned
 off (bin/gpu-retry.sh), and no links into a runtime that Wine can write to (scripts/setup-prefix.sh)."""
-import os, pathlib, subprocess, tempfile, time, unittest
+import os, pathlib, subprocess, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SYSTEM = r'''WINE REGISTRY Version 2
@@ -55,17 +55,30 @@ class Repairs(unittest.TestCase):
         (self.prefix / 'system.reg').write_text(SYSTEM.replace('app', 'opt'))
         self.assertEqual(self.sh('aw_fix_flatpak_fonts'), ('', []))
 
-    def test_graphics_card_is_tried_again_once_a_day(self):
+    def test_graphics_card_is_tried_again(self):
         folder = self.prefix / 'drive_c/users/me/AppData/Roaming/Adobe/CameraRaw/GPU/Adobe Photoshop Lightroom Classic'
         folder.mkdir(parents=True)
-        flag = folder / 'TempDisableGPU2'
-        self.assertEqual(self.sh('aw_retry_gpu')[0], '')
-        flag.touch(); self.sh('aw_retry_gpu', LINDOBE_RETRY_GPU='0'); self.assertTrue(flag.exists())
-        self.sh('aw_retry_gpu'); self.assertFalse(flag.exists())
-        flag.touch(); self.assertIn('twice', self.sh('aw_retry_gpu')[0]); self.assertTrue(flag.exists())
-        yesterday = time.time() - 90000
-        os.utime(folder / '.lindobe-gpu-retry', (yesterday, yesterday))
-        self.sh('aw_retry_gpu'); self.assertFalse(flag.exists())
+        source = self.prefix / 'source'; source.mkdir(); (source / 'VERSION').write_text('1.0\n')
+        def start(**env): return self.sh('aw_retry_gpu', LINDOBE_SRC=str(source), **env)[0]
+        for name in ('TempDisableGPU2', 'TempDisableGPU3'):
+            flag = folder / name
+            self.assertEqual(start(), '')
+            flag.touch(); start(LINDOBE_RETRY_GPU='0'); self.assertTrue(flag.exists())
+            self.assertIn('Trying it again', start()); self.assertFalse(flag.exists())
+            flag.touch()                                                                   # failed again
+            for _ in range(2): self.assertIn('twice in a row', start()); self.assertTrue(flag.exists())
+            self.assertIn('Trying', start(LINDOBE_RETRY_GPU='1')); self.assertFalse(flag.exists())
+            start(); flag.touch(); start(); self.assertFalse(flag.exists())                # worked in between
+            flag.touch(); start(); self.assertTrue(flag.exists())
+            (source / 'VERSION').write_text(name); start(); self.assertFalse(flag.exists())  # a new version
+            start()
+
+    @unittest.skipIf(os.geteuid() == 0, 'root may write everywhere')
+    def test_a_folder_that_cannot_be_written(self):
+        folder = self.prefix / 'drive_c/users/me/AppData/Roaming/Adobe/CameraRaw/GPU/Adobe Photoshop Camera Raw'
+        folder.mkdir(parents=True); (folder / 'TempDisableGPU2').touch(); folder.chmod(0o555)
+        self.addCleanup(folder.chmod, 0o755)
+        self.assertEqual(self.sh('true && aw_retry_gpu; echo on', LINDOBE_SRC=str(self.prefix)), ('on\n', []))
 
     def test_the_retry_comes_before_the_steps_that_can_start_wine(self):
         lines = (ROOT / 'bin/lindobe').read_text().splitlines()
