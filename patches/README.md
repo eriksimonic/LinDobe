@@ -642,3 +642,12 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   configure event did it, and COSMIC sends one when it minimizes a maximized window. tests/misc/minmax.c.
   Checked before the merge: KDE Plasma came back 3 of 3 before and 0 of 3 after, and its task bar restores the window
   maximized; GNOME's Mutter 51 2 of 3 and 0 of 3; Creative Cloud on KDE.
+- 0325 (2026-12-26): new; winewayland attaches the last contents of a layered subsurface when it is shown, draws it again
+  when it is moved, and attaches nothing to a hidden one. tests/misc/layeredshow.c: 4 of 4 cases wrong before on COSMIC.
+  Checked before the merge: 4 wrong before and 4 right after on KDE Plasma and on Sway 1.12, too.
+- 0326 (2026-12-26): new; user32 resets under and after when an end ellipsis replaces a path ellipsis that didn't fit,
+  instead of failing an assertion. tests/misc/pathellipsis.c.
+  Up to the crash the texts are the same as before. Windows 11 shortens some paths in another way, an older difference.
+- 0327 (2026-12-26): new; winewayland's floating_panel_parent (0235) leaves out WS_EX_TRANSPARENT windows.
+  tests/misc/wloverlay.c.
+  Checked with Lightroom Classic on KDE: the Loupe Info text, menus above it, a change of module, minimize and restore.

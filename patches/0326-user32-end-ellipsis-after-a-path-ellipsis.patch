@@ -1,0 +1,30 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] user32: Reset pellip->under/after instead of asserting on narrow path+end ellipsis.
+
+When DrawText is called with both DT_PATH_ELLIPSIS and DT_END_ELLIPSIS on
+a narrow control, TEXT_PathEllipsify sets pellip->under > 0 and then
+TEXT_Ellipsify can return before <= pellip->before if the path-ellipsified
+string still does not fit. Reset pellip->under and pellip->after to 0
+instead of crashing on assert(pellip->under == 0 && pellip->after == 0).
+---
+--- a/dlls/user32/text.c
++++ b/dlls/user32/text.c
+@@ -740,14 +740,13 @@
+             else
+             {
+                 /* If we are here after a path ellipsification it must be
+-                 * because even the ellipsis itself didn't fit.
++                 * because even the ellipsis itself didn't fit, so the end
++                 * ellipsis replaces it completely.
+                  */
+-                assert (pellip->under == 0 && pellip->after == 0);
+                 pellip->before = before;
+                 pellip->len = len_ellipsis;
+-                /* pellip->after remains as zero as does
+-                 * pellip->under
+-                 */
++                pellip->after = 0;
++                pellip->under = 0;
+             }
+             ellipsified = 1;
+         }

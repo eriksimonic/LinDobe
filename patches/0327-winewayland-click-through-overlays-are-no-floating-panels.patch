@@ -1,0 +1,20 @@
+From: Erik Simonic <eriksimonic@users.noreply.github.com>
+Subject: [PATCH] winewayland.drv: a click-through overlay is no floating panel.
+
+An overlay with WS_EX_TRANSPARENT, such as Lightroom Classic's Loupe Info,
+belongs to the picture under it. As a floating panel it became an xdg_popup.
+Keep it a subsurface of its window.
+
+Test: tests/misc/wloverlay.c.
+---
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -219,7 +219,7 @@ static HWND floating_panel_parent(HWND hwnd, BOOL fullscreen)
+     HWND owner, parent = NULL;
+ 
+     if (!(style & WS_POPUP) || (style & (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU)) || fullscreen) return NULL;
+-    if (!(ex_style & WS_EX_NOACTIVATE) || (ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST))) return NULL;
++    if (!(ex_style & WS_EX_NOACTIVATE) || (ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT))) return NULL;
+     if (!NtUserGetWindowRelative(hwnd, GW_CHILD)) return NULL;
+ 
+     for (owner = NtUserGetWindowRelative(hwnd, GW_OWNER); owner && owner != hwnd && !parent;
