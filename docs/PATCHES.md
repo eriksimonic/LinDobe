@@ -293,6 +293,8 @@ to WineHQ; help with that is very welcome.
 | 0334 | winex11 | A window that is maximized right after it is shown opens maximized, such as Bridge's at every start and Audition's at times. The wish got lost while the desktop was still busy with showing the window |
 | 0335 | win32u | The title bar follows a title, icon or color that changes while the program has switched redrawing off for a moment. Lightroom Classic's title was always one module behind |
 | 0336 | dwrite | Signs that an app's font lacks come from another font instead of being an empty box: bullets, arrows, mathematical and technical signs, box drawing and more, and several scripts |
+| 0341 | comctl32 | A slider lets go of a mouse capture that it did not take. In Lightroom Classic's Panorama Merge Preview every click went to the slider after the dialog had lost the focus, so no button worked |
+| 0342 | gdiplus | Lightroom Classic only: the projections and deghost amounts in its merge dialogs follow a dark palette. They were light, with light text |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

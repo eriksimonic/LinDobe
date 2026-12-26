@@ -694,3 +694,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0336 (2026-12-26): new; more ranges in dwrite's list of fallback fonts, with DejaVu and GNU FreeFont as second choices.
   tests/dwrite/fallback.c: 9354 of 58118 characters had no font before, 1069 after, most of them emoji. Audition's status line
   shows its signs. Wine's dwrite tests analyzer, font and layout: no failures, one todo done.
+- 0341 (2026-12-26): new; comctl32's trackbar releases a capture without a drag after WM_SETFOCUS and when the button goes up.
+  Lightroom Classic calls SetCapture for its sliders at every WM_SETFOCUS. tests/misc/slidercap.c: 2 of 4 cases wrong before,
+  none after. Wine's comctl32 test trackbar: no failures.
+- 0342 (2026-12-26): new; gdiplus draws the toggle buttons of Lightroom's HDR and panorama dialogs in the shades of the dark
+  palette, only in views that were filled with its dialog colour (see 0306). Wine's gdiplus tests graphics and pen: no failures.
