@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`lindobe version` and `lindobe help`.** Both are commands now, and the help lists all of them: the last ones were missing. In the Flatpak, a command that doesn't run Wine is done at once in a pipe or a script, too. It kept them waiting for two minutes.
+
 ## 0.9.1 - 2026-12-26
 
 - **A click beside Lightroom Classic's "What's New" no longer hides it.** The dark layer behind it came to the front, and nothing in the program reacted any more. On KDE, dialogs also keep the keyboard now when you click the window behind them, for example in Acrobat. Esc and Enter did nothing before (patch 0345).

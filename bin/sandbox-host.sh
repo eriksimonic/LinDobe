@@ -88,11 +88,11 @@ aw_forward() {  # hand "lindobe $@" to the host sandbox; exits with its exit cod
   exit "${rc:-1}"
 }
 
-aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gone
-  local dir="$1" req idle=0 seen=0
+aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gone. $2: the command that started it
+  local dir="$1" owner="${2:-}" req idle=0 seen=0
   exec 3<>"$dir/requests"                 # read and write: no end-of-file while nobody is asking
   while :; do
-    if read -r -t 5 -u 3 req; then
+    if read -r -t "${aw_broker_wait:-5}" -u 3 req; then
       case "$req" in "$dir"/req.*) ;; *) continue ;; esac
       [ -f "$req/argv" ] || continue
       (
@@ -108,10 +108,11 @@ aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gon
       ) &
       continue
     fi
-    # No request for 5 s: leave once Wine has gone from this prefix and nothing handed over is still running.
+    # No request for 5 s: leave once Wine has gone from this prefix and nothing handed over is still running. Wine that
+    # was never here has gone, too, when the command that started this sandbox has ended ("lindobe drives", an error).
     case "$(aw_server_state)" in
       here|elsewhere) seen=1; idle=0 ;;
-      *) idle=$((idle + 1)) ;;
+      *) idle=$((idle + 1)); [ -z "$owner" ] || kill -0 "$owner" 2>/dev/null || seen=1 ;;
     esac
     if [ -z "$(jobs -rp)" ] && { [ $seen = 1 ] && [ $idle -ge 2 ] || [ $idle -ge 24 ]; }; then
       rm -f "$dir/requests"; exec 3>&-; exit 0
@@ -119,31 +120,32 @@ aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gon
   done
 }
 
-if [ -e /.flatpak-info ] && [ -z "${LINDOBE_HOSTED:-}" ] && command -v python3 >/dev/null; then
-  case "$cmd" in
-    setup|launchers|report|update|shell|fix-signin|mcp|""|-h|--help|__broker) ;;   # mcp: its server needs stdin; it runs
-                                                                            # Adobe programs through "lindobe run"
-    *)
-      aw_dir=$(aw_host_dir)
-      if [ -n "$aw_dir" ] && (umask 077; mkdir -p "$aw_dir"); then   # 077: Wine refuses a /tmp/.wine-<uid> others can read
-        exec 8>"$aw_dir/host.lock"; flock 8      # one launch at a time decides who hosts
-        if aw_broker_alive "$aw_dir"; then
-          exec 8>&-
-          aw_forward "$aw_dir" "$cmd" "$@"
-        fi
-        if [ "$cmd" != off ]; then
-          case "$(aw_server_state)" in
-            elsewhere)
-              echo "Wine for this prefix is running in another LinDobe sandbox that cannot take over this command." >&2
-              echo "Close the other app first, or run: flatpak kill ${FLATPAK_ID:-io.github.le_birnes.LinDobe}" >&2 ;;
-            *)  # become the host: the broker lives in this sandbox while Wine runs here
-              [ -p "$aw_dir/requests" ] || mkfifo "$aw_dir/requests"
-              setsid -f "$LINDOBE_SRC/bin/lindobe" __broker "$aw_dir" > /dev/null 2>&1 < /dev/null 8>&-
-              for _ in $(seq 20); do aw_broker_alive "$aw_dir" && break; sleep 0.1; done ;;
-          esac
-        fi
-        exec 8>&-
-      fi ;;
-  esac
+aw_needs_host() {  # does "lindobe $1" run Wine in the prefix's one sandbox? Not setup and the commands around it, not mcp
+  # (its server needs stdin, and it runs Adobe programs through "lindobe run"), and not a command that doesn't exist.
+  case "$1" in run|pipe|winecfg|regedit|drives|theme|files|off) return 0 ;; esac
+  cut -d'|' -f1 "$ADOBE_APP_CATALOG" | grep -qxF -- "$1"
+}
+
+if [ -e /.flatpak-info ] && [ -z "${LINDOBE_HOSTED:-}" ] && command -v python3 >/dev/null && aw_needs_host "$cmd"; then
+  aw_dir=$(aw_host_dir)
+  if [ -n "$aw_dir" ] && (umask 077; mkdir -p "$aw_dir"); then   # 077: Wine refuses a /tmp/.wine-<uid> others can read
+    exec 8>"$aw_dir/host.lock"; flock 8      # one launch at a time decides who hosts
+    if aw_broker_alive "$aw_dir"; then
+      exec 8>&-
+      aw_forward "$aw_dir" "$cmd" "$@"
+    fi
+    if [ "$cmd" != off ]; then
+      case "$(aw_server_state)" in
+        elsewhere)
+          echo "Wine for this prefix is running in another LinDobe sandbox that cannot take over this command." >&2
+          echo "Close the other app first, or run: flatpak kill ${FLATPAK_ID:-io.github.le_birnes.LinDobe}" >&2 ;;
+        *)  # become the host: the broker lives in this sandbox while Wine runs here
+          [ -p "$aw_dir/requests" ] || mkfifo "$aw_dir/requests"
+          setsid -f "$LINDOBE_SRC/bin/lindobe" __broker "$aw_dir" $$ > /dev/null 2>&1 < /dev/null 8>&-
+          for _ in $(seq 20); do aw_broker_alive "$aw_dir" && break; sleep 0.1; done ;;
+      esac
+    fi
+    exec 8>&-
+  fi
 fi
-[ "$cmd" = __broker ] && { aw_broker "$1"; exit 0; }
+[ "$cmd" = __broker ] && { aw_broker "$1" "${2:-}"; exit 0; }

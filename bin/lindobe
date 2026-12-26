@@ -13,8 +13,9 @@
 #   lindobe files [desktop|wine]            Open and Save dialogs and Show in Explorer: your desktop's or Wine's
 #   lindobe update [--yes|--check]          install LinDobe's newest release
 #   lindobe mcp [setup|status|serve|watch|call|run|uninstall] [APP...]  let AI assistants work in the Adobe apps (docs/MCP.md)
-#   lindobe pipe PROGRAM [ARGS]   run a Windows program with stdin and stdout connected (for scripts)
+#   lindobe pipe PROGRAM [ARGS]             run a Windows program with stdin and stdout connected (for scripts)
 #   lindobe mcp aftereffects [setup|status|serve|uninstall]  connect AI assistants to After Effects (docs/AFTER-EFFECTS-MCP.md)
+#   lindobe version                         LinDobe's version
 source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/app-catalog.sh"
 source "$LINDOBE_SRC/bin/desktop-dpi.sh"
@@ -169,8 +170,9 @@ PY
     # sign-in library fall back to the IE one. Your sign-in and licence are unchanged.
     use_ie_licensing && echo "done" || echo "nothing to do (helper not present or already renamed)"
     exit 0 ;;
-  ""|-h|--help)
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  version|--version|-V) echo "LinDobe $(cat "$LINDOBE_SRC/VERSION")"; exit 0 ;;
+  ""|help|-h|--help)
+    sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"
     printf 'Apps: %s\n' "$(cut -d'|' -f1 "$ADOBE_APP_CATALOG" | paste -sd '|')"
     echo 'Buy the dogs a treat! https://ferrarivoz.com/treat/'
     exit 0 ;;
