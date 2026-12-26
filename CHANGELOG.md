@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Photoshop and the other apps end cleanly when LinDobe is stopped at the same moment.** The launcher asked Wine which programs were running, and if Wine ended just then, a leftover of that question kept the launcher waiting forever. It now reads the answer from a file, so nothing can hold it.
+
 ## 0.8.9 - 2026-12-25
 
 - **LinDobe has a mascot.** A small pixel dog sits in the LinDobe window, in the installer and beside your apps. It hammers while LinDobe sets itself up, holds the key when you sign in, looks worried when something went wrong and takes a nap when nothing happens. If animations are off in your desktop's settings, it sits still.
