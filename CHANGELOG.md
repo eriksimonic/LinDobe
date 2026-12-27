@@ -16,6 +16,7 @@
 - **Creative Cloud comes back at once** after you closed its window. LinDobe took the hidden program for a stuck one, ended it and started it again, which took more than ten seconds.
 - **`lindobe off` ends an app that has closed its window but hangs.** It said the app may be asking to save, although there was nothing to see.
 - **A warning at the start of an app no longer holds it up** on desktops without a notification service, where it could take a minute.
+- **An app no longer hangs by chance when one of its windows or panels closes.** If another part of the app changed that window at the same moment, the app could wait forever, with a busy processor. An empty command from another program had the same effect. Both faults are in Wine itself (patches 0362, 0363).
 - **Lists of files no longer harm the app that shows them.** For each After Effects project in Bridge or in Wine's Open dialog, Wine closed something else the app had open, by mistake. So Bridge could stay in the background after you closed it, and other apps could get into trouble at random. InDesign's documents also have their icon now (patch 0361).
 - **Programs whose dialogs turn pages no longer crash.** That can happen with your own C# or VB.NET program when it shows a .NET TaskDialog with several pages (patch 0358).
 - **No more scraps of text in Lightroom Classic's Preferences.** After a change of the page, bits of the previous one stayed beside and below the titles of the frames and in the separator lines (patches 0354 and 0355).

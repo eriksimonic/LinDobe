@@ -318,6 +318,8 @@ to WineHQ; help with that is very welcome.
 | 0359 | server, win32u, user32, wow64win | An app that is already open comes to the front when you open a file with it from the file manager or click it in the menu again |
 | 0360 | ntdll | An open Lightroom Classic takes a photo from the file manager, also when its path has no space |
 | 0361 | shell32 | Lists of files with icons, in Bridge and Wine's Open dialog for example, no longer close another file, event or thread of the app. InDesign's documents have their icon |
+| 0362 | server | An app no longer hangs when another thread or process touches one of its windows at the moment it closes |
+| 0363 | win32u | An empty DDE command from another program no longer hangs the app that gets it |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

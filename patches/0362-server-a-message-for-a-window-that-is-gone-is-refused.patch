@@ -1,0 +1,32 @@
+server: Refuse a message for a window that is gone.
+
+PostMessage asks for the window's thread first and then puts the message into the queue of that thread, in two steps. When the
+window is destroyed in between, its messages have been removed already, and this one stays: for a window that no longer exists.
+Now PostMessage fails with ERROR_INVALID_WINDOW_HANDLE, as it does a moment later.
+
+For most messages that does no harm. But win32u posts messages of its own when another thread or process touches a window: when it
+changes the opacity, or when a child window of a graphics process comes or goes. PeekMessage( PM_NOREMOVE ) handles such a message
+by taking it out with a second request, for this window only. The server refuses that for a window that is gone, so the message
+stays, and PeekMessage finds it again, without end: the program hangs and keeps a processor core busy. MFC's idle loop and that
+of many other programs call PeekMessage like this.
+
+Wine 11.23 has the same fault.
+
+Test: tests/misc/peekgone.c: four runs hung after 255 to 3149 windows. With this patch three runs got through 101157.
+
+--- a/server/queue.c
++++ b/server/queue.c
+@@ -3337,6 +3337,13 @@
+             set_queue_bits( recv_queue, QS_SENDMESSAGE );
+             break;
+         case MSG_POSTED:
++            /* the window may have been destroyed, together with its messages, since the sender looked up its thread */
++            if (msg->win && !get_user_object( msg->win, NTUSER_OBJ_WINDOW ))
++            {
++                set_win32_error( ERROR_INVALID_WINDOW_HANDLE );
++                free_message( msg );
++                break;
++            }
+             list_add_tail( &recv_queue->msg_list[POST_MESSAGE], &msg->entry );
+             set_queue_bits( recv_queue, QS_POSTMESSAGE|QS_ALLPOSTMESSAGE );
+             if (msg->msg == WM_HOTKEY)

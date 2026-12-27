@@ -1,0 +1,29 @@
+win32u: Don't look for a DDE message that can't be unpacked again and again.
+
+Wine leaves out a posted DDE message that it can't unpack, WM_DDE_EXECUTE without a command for example. With PM_NOREMOVE it stays
+in the queue, and PeekMessage found it again, without end: any program could hang another one like this by posting one empty
+command, if that one looks for messages without removing them, as MFC's idle loop does.
+
+PeekMessage( PM_NOREMOVE ) reports it now. The next call that removes messages leaves it out as before.
+
+Wine 11.23 has the same fault.
+
+Test: tests/misc/peekgone.c, "peekgone.exe dde".
+
+--- a/dlls/win32u/message.c
++++ b/dlls/win32u/message.c
+@@ -3227,8 +3227,12 @@
+                 if (size) memcpy( params->data, buffer, size );
+                 status = KeUserModeCallback( NtUserUnpackDDEMessage, params, len, (void **)&result, &len );
+                 free( params );
+-                if (status) continue; /* ignore it */
+-                if (len == sizeof(*result))
++                if (status)
++                {
++                    /* ignore it, but with PM_NOREMOVE it stays in the queue and would be found again and again */
++                    if (flags & PM_REMOVE) continue;
++                }
++                else if (len == sizeof(*result))
+                 {
+                     info.msg.wParam = result->wparam;
+                     info.msg.lParam = result->lparam;
