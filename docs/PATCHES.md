@@ -305,6 +305,10 @@ to WineHQ; help with that is very welcome.
 | 0346 | winex11 | A program isn't minimized any more while GNOME or Cinnamon shows another workspace, nor for a moment when its window opens on GNOME |
 | 0347 | winex11 | GNOME: windows open where the program wants them, not lower by the height of the title bar, and get their size back after full screen |
 | 0348 | winex11 | Cinnamon: a window that starts maximized knows its real position, and one that the program restores right away doesn't stay maximized |
+| 0349 | win32u | Check marks and submenu arrows that a program draws itself can be seen in a dark menu. Photoshop's were black there |
+| 0350 | winex11 | The new look's menus keep their round corners. A window that gets its size late lost its shape, so the corners were black |
+| 0351 | comctl32 | No white dots at the round corners of fields and lists in the dark look, in Lightroom Classic's export window for example |
+| 0352 | win32u | Pictures with transparency are blended into menus, as on Windows. InDesign's blue dots beside new functions were on black boxes |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

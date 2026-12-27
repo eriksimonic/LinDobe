@@ -737,3 +737,16 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   state if the one that the window was mapped with arrives late. tests/misc/showmax.c, "maximized, then restored" on Cinnamon: 14
   of 16 wrong before, none of 20 after. Wine's user32 tests win and msg with 0345 to 0348: fewer failures on GNOME, the same on
   Cinnamon and KDE.
+- 0349 (2026-12-26): new, follow-up to 0302; win32u gives the check marks and submenu arrows that a program draws into its own
+  items the colour of the text in a dark menu (fix_own_mark), and draws no second arrow beside the program's.
+  tests/misc/ownmarks.c: 6 wrong before in the dark classic look, 7 in the modern one, none after. Photoshop's File and Window
+  menus.
+- 0350 (2026-12-26): new; winex11's sync_empty_window_shape takes away only the empty shape, no longer the region that the first
+  flush has just set. A menu of the modern look with tests/misc/xshape.py: 1 rectangle before, 7 after.
+- 0351 (2026-12-26): new; comctl32 fills the corners of edit, combo box and IP address controls with the colour beside them
+  before it asks the parent (COMCTL32_FillCorners). tests/misc/roundcorners.c in the dark modern look: 93 differences before,
+  none after; in the other looks no pixel changes. Wine's comctl32 tests combo, edit, ipaddress, button and misc, uxtheme test
+  system: the same before and after.
+- 0352 (2026-12-26): new; win32u blends 32-bit DIB sections with alpha in menus, and draws a mark that is higher than the system's
+  whole if it fits. tests/misc/menualpha.c: 4 wrong before, none after. InDesign's File menu. Wine's user32 tests menu, combo and
+  edit: no failures before and after.

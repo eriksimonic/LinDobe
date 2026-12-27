@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **`lindobe version` and `lindobe help`.** Both are commands now, and the help lists all of them: the last ones were missing. In the Flatpak, a command that doesn't run Wine is done at once in a pipe or a script, too. It kept them waiting for two minutes.
+- **Photoshop's check marks and arrows can be seen in its dark menus.** They were black on dark grey (patch 0349).
+- **Clean corners in the new look.** Its menus had black corners, and in its dark version fields and lists had white dots at theirs, for example in Lightroom Classic's export window (patches 0350 and 0351).
+- **InDesign's blue dots beside new functions no longer have a black box around them** (patch 0352).
 
 ## 0.9.1 - 2026-12-26
 
