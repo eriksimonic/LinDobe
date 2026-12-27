@@ -17,6 +17,8 @@ import json, os, pathlib, sys
 root = pathlib.Path(os.environ['TEST_STATE'])
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
+if any(arg.endswith('gpu-info.py') for arg in args):
+    name = 'gpu-info'
 with (root / 'calls.jsonl').open('a') as f:
     f.write(json.dumps([name, args, os.environ['WINEPREFIX'], os.environ['LINDOBE_HOME']]) + '\\n')
 if name == 'wine':
@@ -39,6 +41,8 @@ elif name == 'wine' and args[:2] == ['reg', 'query']:
         sys.exit(1)
     if graphics:
         print(f'    Graphics    REG_SZ    {graphics}\\r')
+elif name == 'gpu-info':
+    print(os.environ.get('TEST_COMPUTE', ''))
 elif name == 'python3':
     counter = root / 'windows'
     count = int(counter.read_text()) if counter.exists() else 0
@@ -102,7 +106,7 @@ class LauncherTests(unittest.TestCase):
         self.state.mkdir()
         self.runtime = self.home / 'runtime/bin'
         self.runtime.mkdir(parents=True)
-        for name in ('wine', 'python3', 'sleep', 'nvidia-smi', 'flatpak'):
+        for name in ('wine', 'python3', 'sleep', 'nvidia-smi', 'flatpak', 'notify-send'):
             target = self.runtime / name
             target.write_text(SPY)
             target.chmod(0o755)
@@ -176,6 +180,19 @@ class LauncherTests(unittest.TestCase):
 
     def test_other_apps_do_not_warn_about_the_font(self):
         self.assertNotIn('Segoe UI', self.run_script('bin/lindobe', 'audition').stderr)
+
+    def test_missing_compute_driver_is_named_where_it_is_seen(self):
+        self.env['TEST_COMPUTE'] = "Premiere can't start"
+        for app in 'premiere', 'encoder', 'aftereffects':   # a warning, not a refusal
+            self.assertIn("WARNING: Premiere can't start", self.run_script('bin/lindobe', app).stderr)
+            self.assertEqual(self.calls('gpu-info')[-1][1][-2:], ['compute', app])
+        notes = [call[1] for call in self.calls('notify-send')]; self.assertEqual(len(notes), 3)
+        self.assertEqual(notes[0][2:4] + notes[0][-1:], ['-u', 'critical', "Premiere can't start"])   # stays until it is closed
+        self.assertEqual(len(self.launches()), 3)
+        self.assertNotIn('WARNING: Premiere', self.run_script('bin/lindobe', 'illustrator').stderr)
+        self.assertEqual(len(self.calls('gpu-info')), 3)   # the others aren't asked
+        del self.env['TEST_COMPUTE']
+        self.assertNotIn('WARNING', self.run_script('bin/lindobe', 'premiere').stderr)
 
     def test_newest_year_that_holds_the_program_is_started(self):
         (self.prefix / 'drive_c/Program Files/Adobe/Adobe Photoshop 2027').mkdir()   # left by an uninstall

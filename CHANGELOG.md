@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Premiere and Media Encoder say what they are missing.** On AMD and Intel graphics without the OpenCL driver of the card's maker, the 2027 versions show "No graphics processor suitable for GPU-accelerated rendering was found" and only "Exit". LinDobe now names the package to install, also in a notification when you start them from the menu. The Flatpak has these drivers inside.
 - **No more scraps of text in Lightroom Classic's Preferences.** After a change of the page, bits of the previous one stayed beside and below the titles of the frames and in the separator lines (patches 0354 and 0355).
 
 ## 0.9.2 - 2026-12-27

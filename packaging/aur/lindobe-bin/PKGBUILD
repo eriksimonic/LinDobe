@@ -22,6 +22,8 @@ optdepends=(
   'nvidia-utils: NVIDIA GPU (CUDA, NVENC through nvidia-libs)'
   'vulkan-intel: Intel GPU'
   'vulkan-radeon: AMD GPU'
+  'rocm-opencl-runtime: Premiere Pro, Media Encoder and After Effects on an AMD GPU'
+  'intel-compute-runtime: Premiere Pro, Media Encoder and After Effects on an Intel GPU'
   'p7zip: application icons for the desktop menu entries'
   'python-pillow: application icons for the desktop menu entries'
   'nodejs: lindobe mcp (AI assistants in the Adobe apps)'
