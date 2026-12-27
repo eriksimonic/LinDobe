@@ -28,11 +28,14 @@ old_lindobe_menu_entries() {
   return 0
 }
 
-aw_notify() {  # aw_notify <title> <text>: a desktop notification, for launches from the menu (no terminal to read)
-  if command -v notify-send >/dev/null; then notify-send -i dialog-warning "$1" "$2" 2>/dev/null
+aw_notify() {  # aw_notify <title> <text> [stay]: a desktop notification, for launches from the menu (no terminal to read)
+  local urgency=normal hints='{}' ms=10000
+  [ -z "${3:-}" ] || { urgency=critical; hints="{'urgency': <byte 2>}"; ms=0; }   # stays until it is closed
+  # In the Flatpak, notify-send goes through the portal, where nothing stays.
+  if command -v notify-send >/dev/null && ! [ $ms = 0 -a -e /.flatpak-info ]; then notify-send -a LinDobe -u $urgency -i dialog-warning "$1" "$2" 2>/dev/null
   elif command -v gdbus >/dev/null; then
     gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
-      --method org.freedesktop.Notifications.Notify LinDobe 0 dialog-warning "$1" "$2" '[]' '{}' 10000 >/dev/null 2>&1
+      --method org.freedesktop.Notifications.Notify LinDobe 0 dialog-warning "$1" "$2" '[]' "$hints" $ms >/dev/null 2>&1
   fi
   return 0
 }

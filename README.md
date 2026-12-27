@@ -80,9 +80,11 @@ Details for each app, and the known problems: [docs/STATUS.md](docs/STATUS.md).
 
 - **You need your own Adobe subscription.** LinDobe contains no Adobe software and doesn't crack or bypass
   anything: you download Creative Cloud from Adobe and sign in normally.
-- **NVIDIA is the best-tested graphics card.** On Intel Iris Xe, Photoshop and Premiere pass our main tests, and Premiere renders on the Intel GPU through OpenCL (install Intel's OpenCL driver). AMD has one tester so
-  far: Photoshop and Premiere work on an RX 7900 XTX, with AMD's OpenCL driver for Premiere. If you have a Radeon, [we'd love your help](https://github.com/le-birnes/LinDobe/issues/224). NVIDIA-only features (CUDA, NVENC) aren't available on AMD or
-  Intel, just like on Windows.
+- **NVIDIA is the best-tested graphics card.** On Intel Iris Xe, Photoshop and Premiere pass our main tests. AMD has one
+  tester so far: Photoshop and Premiere work on an RX 7900 XTX. If you have a Radeon,
+  [we'd love your help](https://github.com/le-birnes/LinDobe/issues/224). On AMD and Intel, Premiere and Media Encoder need
+  the OpenCL driver of the card's maker: the Flatpak has both inside, and otherwise LinDobe tells you which package is
+  missing. NVIDIA-only features (CUDA, NVENC) aren't available on AMD or Intel, just like on Windows.
 - **After Effects can use a lot of memory** while previewing Cinema 4D scenes. Turning off *Cache Frames When
   Idle* and *Multi-Frame Rendering* keeps it in check.
 - **AI assistants can work in the Adobe apps.** `lindobe mcp setup` connects Claude, Cursor and other MCP clients to

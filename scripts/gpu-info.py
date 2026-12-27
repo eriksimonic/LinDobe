@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The graphics devices as the drivers themselves name them, for `lindobe report`: Vulkan and OpenCL devices with their
 driver versions, and what AMD's OpenCL needs besides (/dev/kfd). vulkaninfo and clinfo are missing in the Flatpak and on
-many systems. Every driver is asked in a process of its own: one that crashes or hangs costs only its own lines."""
-import ctypes, glob, os, struct, subprocess, sys
+many systems. Every driver is asked in a process of its own: one that crashes or hangs costs only its own lines.
+`gpu-info.py compute premiere` says what keeps an app from computing on the graphics card, or nothing if all is well."""
+import ctypes, glob, grp, os, struct, subprocess, sys
 from ctypes import byref, c_char_p, c_int32, c_size_t, c_uint32, c_uint64, c_void_p
 
 
@@ -39,9 +40,14 @@ def vulkan():
               f'Vulkan {api >> 22}.{api >> 12 & 1023}.{api & 4095}')
 
 
-def opencl():
+def installed():
+    """the OpenCL drivers that are installed, by the names of their files"""
     folder = os.environ.get('OCL_ICD_VENDORS') or '/etc/OpenCL/vendors'
-    print('OpenCL drivers:', ' '.join(sorted(os.listdir(folder)) if os.path.isdir(folder) else []) or 'none')
+    return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+
+def platforms():
+    """the OpenCL library, a function that asks it, and its platforms"""
     cl = ctypes.CDLL('libOpenCL.so.1')
 
     def ask(call, thing, what):
@@ -49,9 +55,23 @@ def opencl():
         return buf.raw if call(c_void_p(thing), c_uint32(what), c_size_t(4096), buf, None) == 0 else b''
 
     n = c_uint32(); cl.clGetPlatformIDs(0, None, byref(n))
-    platforms = (c_void_p * n.value)(); cl.clGetPlatformIDs(n, platforms, None)
-    if not n.value: print('OpenCL: no platform')
-    for platform in platforms:
+    found = (c_void_p * n.value)(); cl.clGetPlatformIDs(n, found, None)
+    return cl, ask, found
+
+
+def makers():
+    """the makers of the OpenCL drivers that have a graphics card to compute with"""
+    cl, ask, found = platforms()
+    for platform in found:
+        count = c_uint32(); cl.clGetDeviceIDs(c_void_p(platform), c_uint64(4), 0, None, byref(count))   # 4: graphics cards
+        if count.value: print(text(ask(cl.clGetPlatformInfo, platform, 0x0903)))
+
+
+def opencl():
+    print('OpenCL drivers:', ' '.join(installed()) or 'none')
+    cl, ask, found = platforms()
+    if not found: print('OpenCL: no platform')
+    for platform in found:
         name = text(ask(cl.clGetPlatformInfo, platform, 0x0902)); count = c_uint32()
         result = c_int32(cl.clGetDeviceIDs(c_void_p(platform), c_uint64(0xFFFFFFFF), 0, None, byref(count))).value
         if result or not count.value: print(f'OpenCL: {name}: no device ({result})'); continue
@@ -63,20 +83,81 @@ def opencl():
             print(f'OpenCL: {name}: {chip}{f" ({board})" if board else ""}, driver {driver}, {version}, {memory / 2**30:.1f} GB')
 
 
-def amd(sys_root='/sys', kfd='/dev/kfd'):
-    """AMD's OpenCL works through /dev/kfd, not through Vulkan's device."""
-    if not any(words(p) == ['0x1002'] for p in glob.glob(f'{sys_root}/class/drm/card*/device/vendor')): return
-    chips = []
+def cards(sys_root='/sys'):
+    """the makers of the graphics cards, as numbers of the PCI list"""
+    return {w for p in glob.glob(f'{sys_root}/class/drm/card*/device/vendor') for w in words(p)}
+
+
+def chips(sys_root='/sys'):
+    """AMD's chips that the kernel offers for computing: (90010, 'gfx90a')"""
+    found = []
     for p in sorted(glob.glob(f'{sys_root}/class/kfd/kfd/topology/nodes/*/properties')):
         w = words(p); v = int(w[w.index('gfx_target_version') + 1]) if 'gfx_target_version' in w else 0
-        if v: chips.append(f'gfx{v // 10000}{v // 100 % 100:x}{v % 100:x}')
-    state = 'missing' if not os.path.exists(kfd) else 'usable' if os.access(kfd, os.R_OK | os.W_OK) else 'no permission'
-    print(f'AMD compute: {kfd} {state}, {" ".join(chips) or "no chip listed"}')
+        if v: found.append((v, f'gfx{v // 10000}{v // 100 % 100:x}{v % 100:x}'))
+    return found
+
+
+def access(kfd): return 'missing' if not os.path.exists(kfd) else 'usable' if os.access(kfd, os.R_OK | os.W_OK) else 'no permission'
+
+
+def amd(sys_root='/sys', kfd='/dev/kfd'):
+    """AMD's OpenCL works through /dev/kfd, not through Vulkan's device."""
+    if '0x1002' in cards(sys_root):
+        print(f'AMD compute: {kfd} {access(kfd)}, {" ".join(name for _, name in chips(sys_root)) or "no chip listed"}')
+
+
+PACKAGES = {'AMD': {'arch': 'rocm-opencl-runtime', 'fedora': 'rocm-opencl', 'suse': 'rocm-opencl'},
+            'Intel': {'arch': 'intel-compute-runtime', 'fedora': 'intel-opencl', 'suse': 'intel-opencl', 'debian': 'intel-opencl-icd'}}
+
+
+def compute(app='premiere', root='', flatpak=os.path.exists('/.flatpak-info')):
+    """Adobe computes on NVIDIA's cards with CUDA, on others with the OpenCL driver of the card's own maker; it refuses Mesa's.
+    Without, Premiere and Media Encoder 2027 offer only "Exit", and After Effects renders on the processor."""
+    if os.path.exists(f'{root}/proc/driver/nvidia/version'): return ''
+    try: p = subprocess.run([sys.executable, '-B', __file__, 'makers'], capture_output=True, text=True, errors='replace', timeout=10)
+    except subprocess.TimeoutExpired: return ''                                # unknown: say nothing rather than something wrong
+    if p.returncode < 0: return ''
+    if any(line.startswith(('Advanced Micro Devices', 'Intel', 'NVIDIA')) for line in p.stdout.splitlines()): return ''
+    system = {}
+    for path in f'{root}/etc/os-release', f'{root}/usr/lib/os-release':
+        if os.path.exists(path):
+            with open(path) as f: system = dict(line.strip().split('=', 1) for line in f if '=' in line)
+            break
+    family = f'{system.get("ID", "")} {system.get("ID_LIKE", "")}'.replace('"', '').split()
+    found = cards(f'{root}/sys'); drivers = ' '.join(installed()); why = []; missing = False
+
+    def lacks(maker, other):
+        package = next((name for f, name in PACKAGES[maker].items() if f in family), other)
+        why.append(f"{maker}'s OpenCL driver is missing: install {package}.")
+
+    if '0x10de' in found: why.append("NVIDIA's own driver is missing: Adobe computes on NVIDIA's cards with CUDA.")
+    if '0x1002' in found:
+        kfd = f'{root}/dev/kfd'; state = access(kfd); known = chips(f'{root}/sys')
+        if known and max(known)[0] < 90000:
+            why.append(f"AMD's OpenCL driver is for Radeon RX Vega (2017) and newer cards, this one is older ({max(known)[1]}).")
+        elif 'amdocl' not in drivers: lacks('AMD', "ROCm's OpenCL from AMD's repository"); missing = True
+        elif state == 'missing': why.append("AMD's OpenCL driver is there, but not /dev/kfd: the kernel offers no computing on this card.")
+        elif state == 'usable': why.append("AMD's OpenCL driver is there, but finds no card that it can use.")
+        else:
+            try: group = grp.getgrgid(os.stat(kfd).st_gid).gr_name
+            except KeyError: group = 'render'
+            why.append(f"AMD's OpenCL driver may not open /dev/kfd. Join its group and sign in again: "
+                       f"sudo usermod -aG {group} $USER")
+    if '0x8086' in found:
+        if 'intel' not in drivers: lacks('Intel', 'intel-opencl-icd'); missing = True
+        else: why.append("Intel's OpenCL driver is there, but finds no card that it can use. It's for the 11th generation (2020) "
+                         "and newer; older ones need its version 24.35, often called legacy.")
+    if missing and not flatpak: why.append("LinDobe's Flatpak has the drivers of AMD and Intel inside.")
+    if app == 'aftereffects': start = 'After Effects will render on the processor, without Advanced 3D.'
+    else: start = (f"{'Media Encoder' if app == 'encoder' else 'Premiere'} can't start without a graphics card to compute with: "
+                   'it will only offer Exit.')
+    return ' '.join([start] + (why or ['No card was found that Adobe can compute with.']))
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['compute']: print(compute(*sys.argv[2:3])); sys.exit()
     if len(sys.argv) > 1:
-        {'vulkan': vulkan, 'opencl': opencl, 'amd': amd}[sys.argv[1]](); sys.exit()
+        {'vulkan': vulkan, 'opencl': opencl, 'amd': amd, 'makers': makers}[sys.argv[1]](); sys.exit()
     for name, label in ('vulkan', 'Vulkan'), ('opencl', 'OpenCL'), ('amd', 'AMD compute'):
         try:
             p = subprocess.run([sys.executable, '-B', __file__, name], capture_output=True, text=True, errors='replace', timeout=20)

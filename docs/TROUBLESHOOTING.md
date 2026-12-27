@@ -39,11 +39,20 @@ First steps for any problem:
 
 ## Media
 
-- **Premiere on AMD: black frames while scrubbing, or the GPU isn't used.** Install AMD's OpenCL driver, for example
-  `rocm-opencl-runtime` on Arch. LinDobe sets the compile option this driver needs (#15). With Mesa's rusticl the black
-  frames were seen too, and we don't know yet whether that option helps there. To compare, `OCL_ICD_VENDORS=/nonexistent
-  lindobe premiere` starts Premiere on the software renderer. The Flatpak needs nothing installed:
-  it brings AMD's driver along (nobody has tried it on a Radeon yet, so [tell us how it goes](https://github.com/le-birnes/LinDobe/issues/224)).
+- **Premiere or Media Encoder shows a "System Compatibility Report" with nothing but "Exit"** ("No graphics processor suitable
+  for GPU-accelerated rendering was found"). The 2027 versions need a graphics card that they can compute with: with CUDA on
+  NVIDIA, on other cards with the OpenCL driver of the card's maker. Adobe doesn't accept Mesa's. Start `lindobe premiere` in a
+  terminal, it names what is missing (after 0.9.2, also in a notification).
+  - AMD: `rocm-opencl-runtime` on Arch, `rocm-opencl` on Fedora and openSUSE, AMD's own repository on Debian and Ubuntu. For
+    Radeon RX Vega (2017) and newer. AMD leaves older cards out, RX 400 and 500 for example, so these two apps can't start there.
+  - Intel: `intel-compute-runtime` on Arch, `intel-opencl` on Fedora and openSUSE, `intel-opencl-icd` on Debian and Ubuntu. For
+    the 11th generation (2020) and newer; older ones need version 24.35, often called legacy.
+  - The Flatpak has both inside. [Tell us how it goes on a Radeon](https://github.com/le-birnes/LinDobe/issues/224), nobody has
+    tried it yet.
+
+  After Effects starts without, but renders on the processor and has no Advanced 3D.
+- **Premiere on AMD: black frames while scrubbing.** LinDobe sets the compile option that AMD's driver needs (#15), so this should
+  be gone. If you still see them, please send us a report.
 
 | Symptom | What to do |
 |---|---|

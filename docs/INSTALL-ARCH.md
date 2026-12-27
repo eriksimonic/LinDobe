@@ -23,13 +23,16 @@ in the package.
 LinDobe renders through Vulkan (DXVK, vkd3d-proton), so a working Vulkan driver is
 required:
 
-| GPU | Packages |
-|---|---|
-| NVIDIA (GTX 900 series or newer) | `nvidia-open` (or `nvidia`, or `nvidia-open-dkms` for custom kernels) + `nvidia-utils` |
-| AMD (GCN 3 or newer) | `vulkan-radeon` (Mesa RADV) |
-| Intel (Gen 9 / Skylake or newer) | `vulkan-intel` (Mesa ANV) |
+| GPU | Packages | For Premiere, Media Encoder and After Effects |
+|---|---|---|
+| NVIDIA (GTX 900 series or newer) | `nvidia-open` (or `nvidia`, or `nvidia-open-dkms` for custom kernels) + `nvidia-utils` | nothing else, they use CUDA |
+| AMD (GCN 3 or newer) | `vulkan-radeon` (Mesa RADV) | `rocm-opencl-runtime`: Radeon RX Vega (2017) or newer |
+| Intel (Gen 9 / Skylake or newer) | `vulkan-intel` (Mesa ANV) | `intel-compute-runtime`: 11th generation (2020) or newer; for older ones `intel-compute-runtime-legacy` (AUR) |
 
 Check it with `vulkaninfo --summary` (package `vulkan-tools`): your GPU must be listed.
+
+The last column is an OpenCL driver from the card's maker. Without it, Premiere 2027 and Media Encoder 2027 don't start, and
+After Effects renders on the processor. Adobe doesn't accept Mesa's OpenCL. LinDobe tells you if it's missing.
 
 On **hybrid laptops** (Intel or AMD integrated GPU + NVIDIA), LinDobe detects the
 NVIDIA driver and renders on the NVIDIA GPU (PRIME render offload). To force or disable

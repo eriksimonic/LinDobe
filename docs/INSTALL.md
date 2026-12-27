@@ -34,7 +34,8 @@ This guide is for any Linux distribution. On Arch Linux or an Arch-based distrib
 You need:
 
 - a 64-bit x86 PC with a **Vulkan-capable GPU and driver** (NVIDIA proprietary driver,
-  or Mesa RADV / ANV for AMD / Intel), see [COMPATIBILITY.md](COMPATIBILITY.md);
+  or Mesa RADV / ANV for AMD / Intel), see [COMPATIBILITY.md](COMPATIBILITY.md). For Premiere and Media Encoder on AMD
+  and Intel also the maker's OpenCL driver; the Flatpak has both inside ([more](TROUBLESHOOTING.md#media));
 - an **Adobe Creative Cloud subscription** (LinDobe contains no Adobe software);
 - about **25 GB** of free disk space (Wine build ~8 GB, each Adobe app 3-10 GB);
 - for the best results, **fonts from your own Windows installation** (a Windows

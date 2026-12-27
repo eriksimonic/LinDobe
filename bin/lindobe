@@ -291,11 +291,15 @@ core_fonts() {
     while read -r f; do mkdir -p "$d"; cp -n "$f" "$d/"; done
 }
 core_fonts
-# Premiere on AMD: the GPU path known to work is AMD's OpenCL. A Flatpak sandbox can't see the host's driver files.
-if [ "$cmd" = premiere ] && [ ! -e /.flatpak-info ] && [ ! -e /proc/driver/nvidia/version ] &&
-   grep -qs 0x1002 /sys/class/drm/card[0-9]/device/vendor && ! ls /etc/OpenCL/vendors/amdocl*.icd >/dev/null 2>&1; then
-  echo "AMD GPU without AMD's OpenCL driver: Premiere may scrub black frames. Install rocm-opencl-runtime (see Troubleshooting)."
-fi
+# Without CUDA or an OpenCL driver of the card's maker, Premiere and Media Encoder only offer "Exit", and After Effects
+# renders on the processor. Adobe's window doesn't say which driver is missing, so say it here.
+case "$cmd" in premiere|aftereffects|encoder)
+  msg=$(python3 -B "$LINDOBE_SRC/scripts/gpu-info.py" compute "$cmd" 2>/dev/null)
+  if [ -n "$msg" ]; then
+    echo "WARNING: $msg" >&2
+    [ -t 2 ] || aw_notify "LinDobe: no graphics card to compute with" "$msg" stay
+  fi ;;
+esac
 # Video memory: NVIDIA on Linux refuses an allocation the GPU has no room for (Windows moves other memory out of the
 # way instead), so with the GPU nearly full Premiere's panels come up blank or stale and exports fail with a GPU render
 # error. Premiere alone grows to about 5 GB; Media Encoder keeps over 1 GB after an export.
@@ -363,7 +367,7 @@ if [ "$REPORTS" != off ] && grep -qE 'Unhandled exception|Unhandled page fault|p
   if [ "$REPORTS" = auto ]; then "${r[@]}" --auto >/dev/null 2>&1
   elif [ -t 0 ]; then echo "$cmd crashed."; "${r[@]}"
   else "${r[@]}" --save-only >/dev/null 2>&1
-       command -v notify-send >/dev/null && notify-send -i dialog-warning "LinDobe: $cmd crashed" \
+       command -v notify-send >/dev/null && notify-send -a LinDobe -i dialog-warning "LinDobe: $cmd crashed" \
          "A report was saved. Run 'lindobe report' in a terminal to review and send it."
   fi
 fi
