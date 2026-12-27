@@ -42,7 +42,8 @@ sudo apt install flatpak gnome-software-plugin-flatpak
 ```
 
 **Something not working?** Click **Report a problem** in the LinDobe window. It shows you the report before
-anything is sent. More help: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+anything is sent, and without a GitHub account you can copy it into a comment. More help:
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## What works
 

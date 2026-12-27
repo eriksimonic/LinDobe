@@ -11,8 +11,8 @@
 #
 # Sending: with the GitHub CLI logged in (`gh auth login`), the report becomes an issue
 # labelled "report" in the LinDobe repository. Without it, your browser opens a
-# pre-filled issue page for you to submit. Reports are always saved in
-# ~/.local/share/lindobe/reports/ as well.
+# pre-filled issue page for you to submit, with the main part of a long report
+# (scripts/report-page.py). Reports are always saved in ~/.local/share/lindobe/reports/ as well.
 set -uo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/lindobe/config"
@@ -43,6 +43,10 @@ fi
 
 # ---- collect ----
 os="$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")"
+# In the Flatpak that file describes its runtime; the computer's own is next to it.
+if [ -n "${FLATPAK_ID:-}" ] && [ -f /run/host/os-release ]; then
+  os="$(. /run/host/os-release; echo "${PRETTY_NAME:-unknown}") (Flatpak)"
+fi
 cpu="$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
 ram="$(awk '/MemTotal/{printf "%.0f GB", $2/1048576}' /proc/meminfo)"
 gpus="$(lspci 2>/dev/null | grep -Ei 'vga compatible|3d controller|display controller' | cut -d' ' -f2- || echo 'lspci not available')"
@@ -57,9 +61,8 @@ glx="unknown (no GL extension folder)"
 if [ -d /usr/lib/x86_64-linux-gnu/GL ]; then
   glx="$(ls /usr/lib/x86_64-linux-gnu/GL 2>/dev/null | tr '\n' ' ')"; [ -n "$glx" ] || glx="none"
 fi
-vk="$(command -v vulkaninfo >/dev/null && vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|driverInfo|apiVersion' | sed 's/^[[:space:]]*//' || echo 'vulkaninfo not installed')"
-ocl_icds="$(ls /etc/OpenCL/vendors 2>/dev/null | tr '\n' ' ')"
-ocl_devs="$(command -v clinfo >/dev/null && clinfo -l 2>/dev/null | sed 's/^[[:space:]]*//' || echo 'clinfo not available')"
+# Vulkan and OpenCL devices with their driver versions, from the drivers themselves
+devices="$(python3 -B "$LINDOBE_SRC/scripts/gpu-info.py" 2>/dev/null)" || devices="${devices:-python3 not available}"
 # pacman-conf, not pacman: Debian's /usr/games/pacman is the game, and it opened a window.
 mesa="$(command -v pacman-conf >/dev/null && pacman -Q mesa 2>/dev/null; command -v dpkg-query >/dev/null && dpkg-query -W libgl1-mesa-dri 2>/dev/null; command -v rpm >/dev/null && rpm -q mesa-dri-drivers 2>/dev/null)"
 desktop="${XDG_CURRENT_DESKTOP:-unknown} (${XDG_SESSION_TYPE:-unknown} session)"
@@ -109,22 +112,20 @@ OUT="$LINDOBE_HOME/reports/report-$TS.md"
   [ -n "${FLATPAK_ID:-}" ] && echo "| Flatpak GL extensions | $glx |"
   echo "| Mesa | ${mesa:-unknown} |"
   echo
+  if [ -n "$NOTE" ]; then echo "**What I was doing**"; echo; echo "$NOTE"; echo; fi
   echo "**GPUs**"
   echo '```'
   echo "$gpus"
-  echo "$vk"
   echo
-  echo "OpenCL drivers: ${ocl_icds:-none}"
-  echo "$ocl_devs"
+  echo "$devices"
   echo '```'
+  if [ -n "$crash" ]; then echo "**Crash lines**"; echo '```'; echo "$crash"; echo '```'; fi
   echo "**Memory** (when the report was made; Wine processes still running: ${wine_left:-0}, /dev/shm: ${shm:-?})"
   echo '```'
   echo "$mem"
   echo
   echo "$top_rss"
   echo '```'
-  if [ -n "$NOTE" ]; then echo "**What I was doing**"; echo; echo "$NOTE"; echo; fi
-  if [ -n "$crash" ]; then echo "**Crash lines**"; echo '```'; echo "$crash"; echo '```'; fi
   echo "<details><summary>Log tail (${LOG:+$(basename "$LOG")})</summary>"
   echo
   echo '```'
@@ -169,8 +170,8 @@ case "$ans" in [yY]*) ;; *) echo "not sent"; exit 0 ;; esac
 if gh_ok; then
   send_gh
 else
-  body="$(head -c 6000 "$OUT")"
-  url="https://github.com/$REPO/issues/new?labels=report&title=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$title")&body=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$body")"
-  echo "Opening your browser; review and press 'Submit new issue'. (The full report is in $OUT.)"
+  url="$(python3 -B "$LINDOBE_SRC/scripts/report-page.py" "$OUT" "$REPO")" || url="https://github.com/$REPO/issues/new"
+  echo "Opening your browser; review and press 'Submit new issue'. The full report is in $OUT:"
+  echo "if the page says that the log is missing, drop that file into the text field."
   xdg-open "$url" >/dev/null 2>&1 || echo "open this address: $url"
 fi

@@ -1,7 +1,7 @@
 """The LinDobe window (hub/): each page opens, with the pup in the right mood, on a made-up home and a stand-in for
 bin/lindobe, so nothing is downloaded or started. Needs GTK 4, libadwaita and a display:
   xvfb-run -a python3 -B -m unittest discover -s tests/hub -v"""
-import importlib.machinery, importlib.util, os, pathlib, shutil, sys, tempfile, time, unittest
+import importlib.machinery, importlib.util, os, pathlib, shutil, sys, tempfile, time, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 os.environ.update(GSK_RENDERER='cairo', GDK_DEBUG='no-portals', GTK_A11Y='none')
@@ -80,6 +80,28 @@ class Hub(unittest.TestCase):
         w.launch('photoshop'); self.assertEqual(w.pup.mood, 'happy'); self.until(w, 'apps', 'brush')
         w.signin_page(); self.until(w, 'signin', 'key')
         w.update_info = dict(latest='9', current='8'); w.update(); self.until(w, 'update', 'worried')
+
+    def test_report(self):
+        """a problem report: shown whole, copied for a comment, and sent with an address that GitHub takes"""
+        text = ('| App / command | photoshop |\n| Distribution | Example 1 |\n\n**Memory**\n<details><summary>Log</summary>\n\n```\n'
+                + ''.join(f'line {i} of the log\n' for i in range(900)) + '```\n')
+        (self.home / 'report-1.md').write_text(text); scripts = pathlib.Path(self.hub.SRC) / 'scripts'; scripts.mkdir()
+        (scripts / 'report.sh').write_text('#!/bin/bash\nprintf "%s|" "$@" > "$LINDOBE_HOME/asked"\necho "report saved: $LINDOBE_HOME/report-1.md"\n')
+        (scripts / 'report.sh').chmod(0o755); shutil.copy(ROOT / 'scripts/report-page.py', scripts)
+        w = self.open(); w.report_preview('', 'it froze, twice'); d = w.get_visible_dialog()
+        self.assertEqual((self.home / 'asked').read_text(), '--save-only|--note|it froze, twice|')
+        self.assertEqual(d.get_heading(), 'This is the whole report'); copied = []
+        with unittest.mock.patch.object(self.hub.Gtk, 'UriLauncher') as page:
+            for answer, pages in ('close', 0), ('cancel', 0), ('copy', 0), ('send', 1):
+                w.get_clipboard().set('something else'); d.emit('response', answer); self.assertEqual(page.call_count, pages, answer)
+                w.get_clipboard().read_text_async(None, lambda c, r: copied.append(c.read_text_finish(r)))
+                while not copied: self.hub.GLib.MainContext.default().iteration(True)
+                got = copied.pop()
+                if answer == 'copy':
+                    self.assertLess(len(got), 10000); self.assertTrue(got.startswith(text[:60]) and got.endswith(text[-5000:]))
+                else: self.assertEqual(got, text if answer == 'send' else 'something else', answer)
+        self.assertRegex(page.call_args.kwargs['uri'], r'^https://github\.com/.+/issues/new\?.*photoshop.*clipboard')
+        self.assertLess(len(page.call_args.kwargs['uri']), 3500)
 
     def test_still_without_animations(self):
         w = self.open(); s = w.get_settings(); s.set_property('gtk-enable-animations', False)

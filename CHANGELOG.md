@@ -7,6 +7,8 @@
 - **Clean corners in the new look.** Its menus had black corners, and in its dark version fields and lists had white dots at theirs, for example in Lightroom Classic's export window (patches 0350 and 0351).
 - **InDesign's blue dots beside new functions no longer have a black box around them** (patch 0352).
 - **The buttons in the title bar can be seen in the light look.** Minimize, maximize and close were light grey on white, in Premiere, After Effects and all dialogs for example (patch 0353).
+- **"Report a problem" works with a normal log.** GitHub answered with an error page, because it takes only so much text in an address. The page gets the main part now, and the whole report is in your clipboard. **Copy** is new: for people without a GitHub account, who can paste it into a comment. And what you type right after the question opens isn't lost any more.
+- **Reports say what the graphics drivers offer.** The Vulkan and OpenCL devices with their driver versions are in every report. In the Flatpak they were missing, and the distribution, too. With an AMD card, the report also names its chip and says whether OpenCL can use it.
 
 ## 0.9.1 - 2026-12-26
 

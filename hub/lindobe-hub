@@ -6,10 +6,10 @@ things are done, so the terminal route and this window always do the same:
   3. Creative Cloud: Adobe's current installer, downloaded from Adobe at that moment, then sign-in
   4. apps    open, close all, menu entries, report a problem
 After a LinDobe update the prefix is refreshed once (setup can safely run again)."""
-import ctypes, glob, json, os, platform, re, shutil, subprocess, sys, threading, urllib.parse
+import ctypes, glob, json, os, re, shutil, subprocess, sys, threading
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
-from gi.repository import Adw, Gio, GLib, GObject, Gtk
+from gi.repository import Adw, Gio, GLib, GObject, Gtk, Pango
 from pup import Balloon, Pup, style
 
 SRC = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -413,33 +413,37 @@ class Hub(Adw.ApplicationWindow):
         self.run([AW, 'off'], lambda s: None, lambda rc: self.toast(
             'All Adobe apps are closed' if rc == 0 else 'An app is still open, maybe asking to save'))
 
-    def report(self, app='hub'):
+    def report(self, app=''):  # without a name: the app of the newest log
         d = Adw.AlertDialog(heading='Report a problem', body='In a sentence or two: what were you doing, and what went wrong?')
-        e = Gtk.Entry(); d.set_extra_child(e)
+        e = Gtk.Entry(activates_default=True); d.set_extra_child(e); d.set_focus(e)
         d.add_response('cancel', 'Cancel'); d.add_response('make', 'Next'); d.set_default_response('make')
         d.connect('response', lambda _d, r: r == 'make' and self.report_preview(app, e.get_text()))
         d.present(self)
 
     def report_preview(self, app, note):
-        out = subprocess.run([os.path.join(SRC, 'scripts', 'report.sh'), '--app', app, '--note', note or '-', '--save-only'],
-                             capture_output=True, text=True).stdout
+        script = lambda *args: subprocess.run([os.path.join(SRC, 'scripts', args[0]), *args[1:]], capture_output=True, text=True).stdout
+        out = script('report.sh', '--save-only', *(('--app', app) if app else ()), *(('--note', note) if note else ()))
         m = re.search(r'report saved: (.+)', out)
         if not m: self.toast('The report could not be made'); return
         path = m.group(1).strip(); body = open(path).read()
-        tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR)
-        tv.get_buffer().set_text(body)
+        # a label: GTK 4.24's text view leaves torn bits of other lines behind when it is scrolled
+        view = Gtk.Label(label=body, selectable=True, wrap=True, wrap_mode=Pango.WrapMode.CHAR, xalign=0, yalign=0,
+                         css_classes=['monospace', 'view'])
         d = Adw.AlertDialog(heading='This is the whole report',
                             body='Names, paths, e-mail and IP addresses are removed. "Send" opens a GitHub page with it, '
-                                 'where you press "Submit new issue".')
-        d.set_extra_child(Gtk.ScrolledWindow(child=tv, min_content_height=320, min_content_width=480))
-        d.add_response('cancel', 'Do not send'); d.add_response('send', 'Send'); d.set_default_response('cancel')
-        d.set_response_appearance('send', Adw.ResponseAppearance.SUGGESTED)
+                                 'where you press "Submit new issue". No GitHub account? "Copy" it and paste it where we talk.')
+        d.set_extra_child(Gtk.ScrolledWindow(child=view, min_content_height=320, min_content_width=480))
+        d.add_response('cancel', 'Do not send'); d.add_response('copy', 'Copy'); d.add_response('send', 'Send')
+        d.set_default_response('cancel'); d.set_response_appearance('send', Adw.ResponseAppearance.SUGGESTED)
 
         def resp(_d, r):
-            if r != 'send': return
-            osname = platform.freedesktop_os_release().get('PRETTY_NAME', 'Linux')
-            q = urllib.parse.urlencode({'labels': 'report', 'title': f'[report] {app}: feedback on {osname}', 'body': body[:6000]})
-            Gtk.UriLauncher(uri=f'https://github.com/{REPO}/issues/new?{q}').launch(self, None, None)
+            if r not in ('copy', 'send'): return
+            self.get_clipboard().set(body if r == 'send' else script('report-page.py', path, REPO, 'comment'))
+            if r == 'copy': self.toast('Copied: paste it where you like, into a comment for example'); return
+            # GitHub takes only so much text in an address, so the page asks to paste the rest
+            page = script('report-page.py', path, REPO, 'clipboard').strip() or f'https://github.com/{REPO}/issues/new'
+            Gtk.UriLauncher(uri=page).launch(self, None, None)
+            self.toast('The whole report is in your clipboard, too')
         d.connect('response', resp); d.present(self)
 
     def run(self, args, on_line, on_done):
