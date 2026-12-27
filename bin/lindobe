@@ -50,12 +50,36 @@ photoshop_wintab() {  # Photoshop reads a pen through WinTab (pressure) only wit
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 # Flatpak: run every Wine command of a prefix in one sandbox (forwards to it, or becomes it).
 source "$LINDOBE_SRC/bin/sandbox-host.sh"
-# tasks LIMIT [OPTIONS]: what runs in this prefix, from Wine's tasklist, within LIMIT seconds (0: no limit). Through a file, not
-# a pipe: when Wine ends at that very moment, a leftover of the question waits forever, and with a pipe we would wait with it.
-tasks() {
+# ask LIMIT PROGRAM [ARGUMENTS]: what a Windows program answers, within LIMIT seconds (0: no limit). Through a file, not a pipe:
+# when Wine ends at that very moment, a leftover of the question waits forever, and with a pipe we would wait with it.
+ask() {
   local limit=$1 list r; shift; list=$(mktemp) || return 1
-  timeout -k 3 "$limit" wine tasklist "$@" >"$list" 2>/dev/null </dev/null; r=$?
-  cat "$list"; rm -f "$list"; [ $r != 137 ] || r=124; return $r
+  timeout -k 3 "$limit" wine "$@" >"$list" 2>/dev/null </dev/null; r=$?
+  tr -d '\r' <"$list"; rm -f "$list"; [ $r != 137 ] || r=124; return $r
+}
+tasks() { local limit=$1; shift; ask "$limit" tasklist "$@"; }   # tasks LIMIT [OPTIONS]: what runs in this prefix
+winclose() {   # our helper that knows the apps' windows (tools/winclose); a git checkout builds its own
+  local w="$LINDOBE_SRC/lib/winclose.exe" c="$LINDOBE_SRC/tools/winclose/winclose.c"
+  if [ ! -f "$w" ]; then
+    w="$LINDOBE_HOME/winclose.exe"
+    [ "$w" -nt "$c" ] || { rm -f "$w"; x86_64-w64-mingw32-gcc -O2 -o "$w" "$c" 2>/dev/null; } || return 1
+  fi
+  ask 30 "$w" "$@"
+}
+# stuck PROGRAM...: true when these run without a window and do nothing for ten seconds. One that works without a window is
+# still starting, or still ending: it gets time, a minute at most. Leaves "window", "hidden", "none" or nothing (nobody can
+# tell) in $state.
+stuck() {
+  local age time used=()
+  for _ in $(seq 60); do
+    read -r state age time < <(winclose --state "$@") || state=
+    [ "$state" = hidden ] || return 1
+    used+=("$time")
+    [ "${#used[@]}" -gt 10 ] && [ "$age" -gt 30000 ] && [ $((time - used[-11])) -lt 500 ] && return 0
+    [ "${#used[@]}" != 2 ] || [ $# != 1 ] || echo "${1%.exe} runs without a window. Giving it time to start or to end..."
+    sleep 1
+  done
+  return 1
 }
 case "$cmd" in
   run)         exe="$1"; shift ;;
@@ -122,9 +146,6 @@ PY
     if command -v python3 >/dev/null && ! server_running; then echo "All LinDobe processes stopped."; exit 0; fi
 
     if [ "${1:-}" != --force ]; then
-      W="$LINDOBE_SRC/lib/winclose.exe"
-      [ -f "$W" ] || W="$LINDOBE_HOME/winclose.exe"
-      [ -f "$W" ] || x86_64-w64-mingw32-gcc -O2 -o "$W" "$LINDOBE_SRC/tools/winclose/winclose.c"
       declare -A close_names=()
       while IFS='|' read -r command _ _ program _; do
         [ "$command" = cc ] && continue
@@ -136,21 +157,23 @@ PY
       # command waits five minutes. So each one gets a time limit; if Wine does not answer, stop it at once.
       responsive=1
       if [ "${#close_names[@]}" -gt 0 ]; then
-        timeout 30 wine "$W" "${close_names[@]}" >/dev/null 2>&1; [ $? = 124 ] && responsive=0
+        winclose "${close_names[@]}" >/dev/null; [ $? = 124 ] && responsive=0
         apps=$(printf '%s\n' "${close_names[@]}" | sed 's/[][\.^$*+?(){}|]/\\&/g' | paste -sd '|')
         apps="^($apps)"
         open_apps() { local out; out=$(tasks 15); [ $? = 124 ] && return 2
                       grep -qiE "$apps" <<<"$out"; }
-        for _ in $(seq 60); do
-          [ $responsive = 1 ] || break
+        for n in $(seq 40); do
           open_apps; r=$?
           [ $r = 2 ] && responsive=0
           [ $r = 0 ] || break
+          if stuck "${close_names[@]}"; then echo "An Adobe app had closed its window but did not end; ending it."; break; fi
+          if [ "$state" = hidden ]; then   # after a minute
+            echo "An Adobe app is still working without a window. Give it time, or run: lindobe off --force"; exit 1
+          elif [ "$n" = 40 ]; then
+            echo "An Adobe app is still open (maybe asking to save). Close it, or run: lindobe off --force"; exit 1
+          fi
           sleep 1
         done
-        if [ $responsive = 1 ] && open_apps; then
-          echo "An Adobe app is still open (maybe asking to save). Close it, or run: lindobe off --force"; exit 1
-        fi
       fi
       [ $responsive = 1 ] || echo "Wine is not responding; stopping it."
     fi
@@ -255,36 +278,14 @@ done
 # the GPU (with it, Creative Cloud is black there too and Lightroom Classic freezes). Lightroom Classic hands the options
 # to its Chromium and goes on using the GPU for photos.
 case "$cmd" in cc|lightroomclassic) aw_prefix_wayland && args=(--in-process-gpu --disable-gpu "${args[@]}") ;; esac
-prefix_uses_x11() {
-  local drivers
-  drivers=$(wine reg query 'HKCU\Software\Wine\Drivers' /v Graphics 2>/dev/null) || return 1
-  grep -Eq '^[[:space:]]*Graphics[[:space:]]+REG_SZ[[:space:]]+x11[[:space:]]*$' <<<"$drivers"
-}
-app_windows() {
-  python3 -c "
-import sys
-from Xlib import display
-d = display.Display()
-n = 0
-for w in d.screen().root.query_tree().children:
-    try:
-        c = w.get_wm_class()
-        n += bool(c and c[1].lower() == sys.argv[1].lower() and w.get_attributes().map_state == 2)
-    except Exception:
-        pass
-print(n)" "$1" 2>/dev/null
-}
 name="${exe##*\\}"
-# Only an explicit X11 prefix can use the X11 window list to detect a process stuck closing.
-if [ "$cmd" != run ] && tasks 0 | grep -qiF "$name" && prefix_uses_x11; then
-  has_win=$(app_windows "$name")
-  if [ "$has_win" = 0 ]; then
-    for _ in $(seq 10); do tasks 0 | grep -qiF "$name" || break; sleep 1; done
-    if tasks 0 | grep -qiF "$name" && prefix_uses_x11 && [ "$(app_windows "$name")" = 0 ]; then
-      wine taskkill /f /im "$name" >/dev/null 2>&1
-      echo "A previous ${name%.exe} was stuck closing (no window); ended it."
-    fi
-  elif [ -z "$has_win" ]; then
+# An app that has closed its windows but doesn't end would swallow this start: the new one hands its file over and leaves.
+# Creative Cloud only hides when you close it, and comes back.
+if [ "$cmd" != run ] && [ "$cmd" != cc ] && tasks 0 | grep -qiF "$name"; then
+  if stuck "$name"; then
+    wine taskkill /f /im "$name" >/dev/null 2>&1
+    echo "A previous ${name%.exe} was stuck closing (no window); ended it."
+  elif [ -z "$state" ]; then
     echo "${name%.exe} is still running. If nothing opens, it may be stuck closing: lindobe off"
   fi
 fi

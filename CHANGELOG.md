@@ -12,6 +12,10 @@
 - **Fixes in LinDobe's DXVK also reach you when you start the apps from the menu.** This file lies in your prefix, and after an update only LinDobe's window and `lindobe setup` renewed it. Now the start of an app does it, too. A DXVK that you installed yourself stays.
 - **A file you open from the file manager brings its app to the front.** When the app was open already, the file opened behind the file manager, and a second click on the app in the menu seemed to do nothing (patch 0359).
 - **An open Lightroom Classic takes every photo from the file manager.** It ignored those without a space in their path (patch 0360).
+- **Opening an app again too early no longer loses the file.** When you open a file while its app is still starting, or still ending after you closed it, LinDobe waits until the app can take it. Before, it could end the app that was just starting, and with Wine's Wayland driver nothing opened at all.
+- **Creative Cloud comes back at once** after you closed its window. LinDobe took the hidden program for a stuck one, ended it and started it again, which took more than ten seconds.
+- **`lindobe off` ends an app that has closed its window but hangs.** It said the app may be asking to save, although there was nothing to see.
+- **A warning at the start of an app no longer holds it up** on desktops without a notification service, where it could take a minute.
 - **Lists of files no longer harm the app that shows them.** For each After Effects project in Bridge or in Wine's Open dialog, Wine closed something else the app had open, by mistake. So Bridge could stay in the background after you closed it, and other apps could get into trouble at random. InDesign's documents also have their icon now (patch 0361).
 - **Programs whose dialogs turn pages no longer crash.** That can happen with your own C# or VB.NET program when it shows a .NET TaskDialog with several pages (patch 0358).
 - **No more scraps of text in Lightroom Classic's Preferences.** After a change of the page, bits of the previous one stayed beside and below the titles of the frames and in the separator lines (patches 0354 and 0355).

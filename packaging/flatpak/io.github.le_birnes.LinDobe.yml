@@ -83,20 +83,14 @@ modules:
         url: https://raw.githubusercontent.com/Winetricks/winetricks/20260125/src/winetricks
         sha256: 431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b
 
-  - name: python-modules             # Pillow (menu icons), python-xlib (bin/lindobe's stuck-app check)
+  - name: python-modules             # Pillow (menu icons)
     buildsystem: simple
     build-commands:
-      - pip3 install --no-index --no-build-isolation --find-links=. --prefix=/app pillow python-xlib
+      - pip3 install --no-index --no-build-isolation --find-links=. --prefix=/app pillow
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/1d/f2/1371707ce438ba9a43f9d24089828494ec6f9396e28cd7903aa704dd6306/pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
         sha256: e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d
-      - type: file
-        url: https://files.pythonhosted.org/packages/fc/b8/ff33610932e0ee81ae7f1269c890f697d56ff74b9f5b2ee5d9b7fa2c5355/python_xlib-0.33-py2.py3-none-any.whl
-        sha256: c3534038d42e0df2f1392a1b30a15a4ff5fdc2b86cfa94f072bf11b10a164398
-      - type: file
-        url: https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl
-        sha256: 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
 
   - name: selawik                    # Microsoft's open fallback for Segoe UI (OFL): setup makes Segoe UI from it
     buildsystem: simple
