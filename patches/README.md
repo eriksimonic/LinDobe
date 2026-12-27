@@ -794,3 +794,13 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   whole: InDesign's documents have their icon. tests/misc/iconkey.c: 9 of 32 checks failed before, none after. On a server that
   never gives out a handle twice, Photoshop's Open dialog with two After Effects projects and two InDesign documents closed four
   handles that don't exist, Bridge three at its start, now none.
+- 0362 (2026-12-27): new; the server takes a posted message only while its window exists. The sender looks up the window's thread
+  in a request of its own, so the window can be gone by then, and the message stayed in the queue. If it was one of win32u's own
+  (another thread or process changed the opacity, a graphics process opened or closed a child window), PeekMessage( PM_NOREMOVE )
+  never came back: it takes such a message out by its window, which the server refuses. Wine 11.23 has the same fault.
+  Perhaps the reason why Animate hung once while it was starting (2026-12-27, a busy computer): its main thread didn't leave this
+  call any more. Not proven, and rare. tests/misc/peekgone.c: four runs hung after 255 to 3149 windows, three with the patch got
+  through 101157.
+- 0363 (2026-12-27): new; PeekMessage( PM_NOREMOVE ) reports a DDE message that can't be unpacked instead of looking for the next
+  one: it stayed in the queue and was found again and again. One empty WM_DDE_EXECUTE was enough to hang a program. Found while
+  looking for other loops of the kind of 0362. tests/misc/peekgone.c, "dde".
