@@ -161,7 +161,8 @@ def compute(app='premiere', root='', flatpak=os.path.exists('/.flatpak-info')):
                        f"sudo usermod -aG {group} $USER")
     if '0x8086' in found:
         if older and 'legacy' not in os.environ.get('OCL_ICD_FILENAMES', '') + drivers:
-            why.append(f"This Intel chip ({older}) needs Intel's older OpenCL driver. Run this once, it fetches it (150 MB): lindobe setup")
+            lindobe = 'flatpak run --command=lindobe io.github.le_birnes.LinDobe' if flatpak else 'lindobe'
+            why.append(f"This Intel chip ({older}) needs Intel's older OpenCL driver. Run this once, it fetches it (150 MB): {lindobe} setup")
         elif 'intel' not in drivers and not older: lacks('Intel', 'intel-opencl-icd'); missing = True
         else: why.append("Intel's OpenCL driver is there, but finds no card that it can use.")
     if missing and not flatpak and not older: why.append("LinDobe's Flatpak has the drivers of AMD and Intel inside.")

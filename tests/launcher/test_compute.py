@@ -73,6 +73,8 @@ class Compute(unittest.TestCase):
             for drivers in [], ['intel.icd']:   # Intel's current driver doesn't help
                 text = self.says([f'0x8086:{number}'], drivers=drivers)
                 self.assertIn(f'This Intel chip ({name})', text); self.assertTrue(text.endswith('lindobe setup')); self.assertNotIn('Flatpak', text)
+        text = self.says(['0x8086:0x5917'], drivers=['intel.icd'], flatpak=True)
+        self.assertTrue(text.endswith(': flatpak run --command=lindobe io.github.le_birnes.LinDobe setup'), text)
         for card in '0x8086:0x9a49', '0x8086:0xa7a0', '0x8086:0x56a0', '0x8086:0x3185', '0x1002:0x5917', '0x8086':   # newer, Atom, not Intel's
             self.assertEqual(self.info.older_intel(self.computer([card]) + '/sys'), '')
         self.assertEqual(self.info.older_intel(self.computer(['0x1002:0x7550', '0x8086:0x3e92']) + '/sys'), 'Coffee Lake')
