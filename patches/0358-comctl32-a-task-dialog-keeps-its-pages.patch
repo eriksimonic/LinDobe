@@ -1,0 +1,80 @@
+comctl32: Keep a copy of the page a task dialog turns to.
+
+A program shows another page in an open task dialog with TDM_NAVIGATE_PAGE and hands over a description of it. Wine kept only the
+address of that description and went on reading the callback, the flags and the sizes from it as long as the page was shown.
+Programs may free it right after the message, and .NET does. The next timer tick or click then called into freed memory: the
+program crashed, or the new page's buttons did nothing.
+
+Three smaller faults of the same message: the timer of the page before went on, the window kept the title of its first page
+(Windows takes the new page's, says a comment in .NET's source), and Close stayed out of the window's menu after a page that
+can't be cancelled.
+
+Test: tests/misc/taskpages.c. It crashed, now all of its 38 checks are right. A .NET 10 program with three pages crashed in 11 of
+15 runs, now in none of 25.
+
+--- a/dlls/comctl32_v6/taskdialog.c
++++ b/dlls/comctl32_v6/taskdialog.c
+@@ -50,6 +50,7 @@
+ {
+     HWND hwnd;
+     const TASKDIALOGCONFIG *taskconfig;
++    TASKDIALOGCONFIG page; /* taskconfig points here once the page's controls are made */
+     DWORD last_timer_tick;
+     HFONT font;
+     HFONT main_instruction_font;
+@@ -1131,6 +1132,7 @@
+ static void taskdialog_init(struct taskdialog_info *dialog_info, HWND hwnd)
+ {
+     const TASKDIALOGCONFIG *taskconfig = dialog_info->taskconfig;
++    TASKDIALOGCONFIG page = *taskconfig;
+     NONCLIENTMETRICSW ncm;
+     HDC hdc;
+     INT id;
+@@ -1138,8 +1140,11 @@
+     ncm.cbSize = sizeof(ncm);
+     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0);
+ 
++    /* A program may free the description of a page as soon as TDM_NAVIGATE_PAGE returns, and .NET does. The texts and
++     * buttons are read only here; the callback, the flags and the sizes are needed later as well. */
+     memset(dialog_info, 0, sizeof(*dialog_info));
+-    dialog_info->taskconfig = taskconfig;
++    dialog_info->page = page;
++    dialog_info->taskconfig = &dialog_info->page;
+     dialog_info->hwnd = hwnd;
+     dialog_info->font = CreateFontIndirectW(&ncm.lfMessageFont);
+ 
+@@ -1189,6 +1194,22 @@
+     taskdialog_layout(dialog_info);
+ }
+ 
++/* The title of the page that a dialog turns to, found as for its first one */
++static void taskdialog_update_title(struct taskdialog_info *dialog_info)
++{
++    const TASKDIALOGCONFIG *taskconfig = dialog_info->taskconfig;
++    const WCHAR *title = NULL;
++    WCHAR buffer[MAX_PATH];
++
++    if (!IS_INTRESOURCE(taskconfig->pszWindowTitle))
++        title = taskconfig->pszWindowTitle;
++    else if (taskconfig->pszWindowTitle
++             && LoadStringW(taskconfig->hInstance, LOWORD(taskconfig->pszWindowTitle), buffer, ARRAY_SIZE(buffer)))
++        title = buffer;
++    if (!title) title = taskdialog_get_exe_name(buffer, ARRAY_SIZE(buffer));
++    SetWindowTextW(dialog_info->hwnd, title ? title : L"");
++}
++
+ static BOOL CALLBACK takdialog_destroy_control(HWND hwnd, LPARAM lParam)
+ {
+     DestroyWindow(hwnd);
+@@ -1223,8 +1244,10 @@
+     switch (msg)
+     {
+         case TDM_NAVIGATE_PAGE:
+-            dialog_info->taskconfig = (const TASKDIALOGCONFIG *)lParam;
+             taskdialog_destroy(dialog_info);
++            dialog_info->taskconfig = (const TASKDIALOGCONFIG *)lParam;
++            taskdialog_update_title(dialog_info);
++            GetSystemMenu(hwnd, TRUE); /* a page that can't be cancelled took Close out of it */
+             taskdialog_init(dialog_info, hwnd);
+             taskdialog_notify(dialog_info, TDN_DIALOG_CONSTRUCTED, 0, 0);
+             /* Default radio button click notification is sent before TDN_NAVIGATED */

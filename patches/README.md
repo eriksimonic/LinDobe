@@ -772,4 +772,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   Wayland mode, a window that another process draws still stays empty.
 - 0357 (2026-12-27): new; winex11 waits until the X server has the new size of a surface before the driver makes a swapchain for
   it. tests/misc/swapsize.c with "busy": 4 to 5 of 100 wrong before, 0 of 400 after. After Effects' six workspaces, three rounds
-  each. Together with DXVK's fix for the size (below).
+  each. Together with DXVK's fix for the size (above).
+- 0358 (2026-12-27): new; a task dialog keeps a copy of the page it turns to (TDM_NAVIGATE_PAGE). It kept a pointer into the
+  program's memory, which .NET's TaskDialog frees right after the message, so the next click or timer tick crashed. The new page
+  also gets its title and Close button, and the timer of the page before ends. tests/misc/taskpages.c: crashed before, 38 of 38
+  checks right after, 32-bit and 64-bit. A .NET 10 program with three pages: 11 of 15 runs crashed before, 0 of 25 after. Wine's
+  test comctl32 taskdialog: 2391 checks without a failure before and after.
