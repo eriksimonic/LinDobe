@@ -1,0 +1,66 @@
+win32u: Draw the title bar buttons in the colour of the title.
+
+Patch 0300 drew the signs in one fixed grey, which was made for the dark look. In the light one they were hardly visible. Now they
+have the colour of the title text, as on Windows: black in a light title bar, light in a dark one, and dimmed in an inactive window.
+
+A pressed button gets a shade between the title bar and its text, with the same small round corners at every size. It was an oval.
+From 200% on, the lines are two pixels wide.
+
+Test: tests/misc/capbuttons.c.
+
+--- a/dlls/win32u/defwnd.c
++++ b/dlls/win32u/defwnd.c
+@@ -1426,8 +1426,15 @@
+     return gradient ? COLOR_GRADIENTINACTIVECAPTION : COLOR_INACTIVECAPTION;
+ }
+ 
+-/* Flat caption button: no fill and no frame over the title bar. Glyphs are 1 px lines, 40% of
+- * the button height. Pressed, a rounded fill (red for close) with a white glyph. */
++static COLORREF mix_colors( COLORREF first, COLORREF second, int percent )
++{
++    return RGB( GetRValue(first) + (GetRValue(second) - GetRValue(first)) * percent / 100,
++                GetGValue(first) + (GetGValue(second) - GetGValue(first)) * percent / 100,
++                GetBValue(first) + (GetBValue(second) - GetBValue(first)) * percent / 100 );
++}
++
++/* Flat caption button: no fill and no frame over the title bar. Glyphs are thin lines, 40% of the button height, in the
++ * colour of the title's text, as on Windows. Pressed, a rounded fill, for close a red one with a white glyph. */
+ static BOOL draw_frame_caption( HDC dc, RECT *r, UINT flags, int bar_index )
+ {
+     int type = flags & 0xf;
+@@ -1452,24 +1459,28 @@
+ 
+     fill_rect( dc, r, get_sys_color_brush( bar_index ));
+ 
++    if (flags & DFCS_INACTIVE) glyph_color = get_sys_color( COLOR_GRAYTEXT );
++    else if (bar_index == COLOR_ACTIVECAPTION || bar_index == COLOR_GRADIENTACTIVECAPTION)
++        glyph_color = get_sys_color( COLOR_CAPTIONTEXT );
++    else glyph_color = get_sys_color( COLOR_INACTIVECAPTIONTEXT );
++
+     if (pushed)
+     {
+-        COLORREF fill = type == DFCS_CAPTIONCLOSE ? RGB( 196, 43, 28 ) : RGB( 75, 75, 75 );
++        COLORREF fill = RGB( 196, 43, 28 );
++
++        if (type != DFCS_CAPTIONCLOSE) fill = mix_colors( get_sys_color( bar_index ), glyph_color, 15 );
+ 
+         brush = NtGdiCreateSolidBrush( fill, NULL );
+         prev_brush = NtGdiSelectBrush( dc, brush );
+         prev_pen = NtGdiSelectPen( dc, GetStockObject( NULL_PEN ));
+-        NtGdiRoundRect( dc, r->left, r->top, r->right, r->bottom, r->bottom - r->top, r->bottom - r->top );
++        NtGdiRoundRect( dc, r->left, r->top, r->right, r->bottom, size, size );
+         NtGdiSelectPen( dc, prev_pen );
+         NtGdiSelectBrush( dc, prev_brush );
+         NtGdiDeleteObjectApp( brush );
+     }
+ 
+-    if (pushed) glyph_color = RGB( 255, 255, 255 );
+-    else if (flags & DFCS_INACTIVE) glyph_color = get_sys_color( COLOR_GRAYTEXT );
+-    else glyph_color = RGB( 170, 170, 170 );
+-
+-    pen = NtGdiCreatePen( PS_SOLID, 1, glyph_color, NULL );
++    if (pushed && type == DFCS_CAPTIONCLOSE) glyph_color = RGB( 255, 255, 255 );
++    pen = NtGdiCreatePen( PS_SOLID, max( 1, size / 8 ), glyph_color, NULL );
+     prev_pen = NtGdiSelectPen( dc, pen );
+     prev_brush = NtGdiSelectBrush( dc, GetStockObject( NULL_BRUSH ));
+ 

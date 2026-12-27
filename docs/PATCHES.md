@@ -309,6 +309,7 @@ to WineHQ; help with that is very welcome.
 | 0350 | winex11 | The new look's menus keep their round corners. A window that gets its size late lost its shape, so the corners were black |
 | 0351 | comctl32 | No white dots at the round corners of fields and lists in the dark look, in Lightroom Classic's export window for example |
 | 0352 | win32u | Pictures with transparency are blended into menus, as on Windows. InDesign's blue dots beside new functions were on black boxes |
+| 0353 | win32u | The buttons in the title bar have the colour of the title: black in the light look, where they were hardly visible, and dimmed in inactive windows |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
