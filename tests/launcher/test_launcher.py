@@ -34,25 +34,19 @@ elif name == 'wine' and args[:1] == ['tasklist'] and os.environ.get('TEST_LEFTOV
     if os.fork() == 0:   # a process that Wine's end left behind keeps the output open
         os.setsid()
         os.execv('/usr/bin/sleep', ['sleep', '12'])
-elif name == 'wine' and args[:2] == ['reg', 'query']:
-    if args[2:] != [r'HKCU\\Software\\Wine\\Drivers', '/v', 'Graphics']:
-        sys.exit(1)
-    graphics = os.environ.get('TEST_GRAPHICS', 'x11')
-    if graphics == 'error':
-        sys.exit(1)
-    if graphics:
-        print(f'    Graphics    REG_SZ    {graphics}\\r')
-elif name == 'gpu-info':
-    print(os.environ.get('TEST_COMPUTE', ''))
-elif name == 'python3':
-    counter = root / 'windows'
+elif name == 'wine' and args[0].endswith('winclose.exe') and args[1:2] == ['--state']:
+    counter = root / 'states'   # what it says the first time, the second time and so on
     count = int(counter.read_text()) if counter.exists() else 0
     counter.write_text(str(count + 1))
-    values = os.environ.get('TEST_WINDOWS', '1').split(',')
+    values = os.environ.get('TEST_STATES', 'window').split(',')
     value = values[min(count, len(values) - 1)]
     if value == 'error':
         sys.exit(1)
-    print(value)
+    print(value.replace('GROWING', str(count * 300)), end='\\r\\n')
+elif name == 'gpu-info':
+    print(os.environ.get('TEST_COMPUTE', ''))
+elif name == 'python3':   # "lindobe off": does the server still hold its lock?
+    sys.exit(1 if any(call.startswith('["wineserver"') for call in (root / 'calls.jsonl').read_text().splitlines()) else 0)
 elif name == 'flatpak':
     os.execv(os.environ['TEST_LAUNCHER'], [os.environ['TEST_LAUNCHER']] + args[3:])
 '''
@@ -103,6 +97,8 @@ class LauncherTests(unittest.TestCase):
             target = self.source / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
+        (self.source / 'lib').mkdir()
+        (self.source / 'lib/winclose.exe').touch()
         self.home = self.root / 'wine home'
         self.prefix = self.home / 'prefix'
         self.data = self.root / 'data'
@@ -111,7 +107,7 @@ class LauncherTests(unittest.TestCase):
         self.state.mkdir()
         self.runtime = self.home / 'runtime/bin'
         self.runtime.mkdir(parents=True)
-        for name in ('wine', 'python3', 'sleep', 'nvidia-smi', 'flatpak', 'notify-send'):
+        for name in ('wine', 'wineserver', 'python3', 'sleep', 'nvidia-smi', 'flatpak', 'notify-send'):
             target = self.runtime / name
             target.write_text(SPY)
             target.chmod(0o755)
@@ -123,8 +119,8 @@ class LauncherTests(unittest.TestCase):
                         XDG_CONFIG_DIRS=str(self.root / 'empty'),
                         XDG_CACHE_HOME=str(self.root / 'cache'),
                         PATH=f'{self.runtime}:/usr/bin:/bin')
-        for key in ('LINDOBE_EXEC', 'REPORTS', 'TEST_RUNNING', 'TEST_WINDOWS',
-                    'TEST_EXIT_AFTER', 'TEST_EXE', 'TEST_GRAPHICS', 'GIO_EXTRA_MODULES'):
+        for key in ('LINDOBE_EXEC', 'REPORTS', 'TEST_RUNNING', 'TEST_STATES',
+                    'TEST_EXIT_AFTER', 'TEST_EXE', 'GIO_EXTRA_MODULES'):
             self.env.pop(key, None)
         config = Path(self.env['XDG_CONFIG_HOME']) / 'lindobe/config'
         config.parent.mkdir(parents=True)
@@ -155,7 +151,8 @@ class LauncherTests(unittest.TestCase):
 
     def launches(self):
         """Wine calls that start a program, excluding launcher diagnostics and cleanup."""
-        return [call for call in self.calls('wine') if call[1][0] not in ('reg', 'tasklist', 'taskkill')]
+        return [call for call in self.calls('wine')
+                if call[1][0] not in ('reg', 'tasklist', 'taskkill') and not call[1][0].endswith('winclose.exe')]
 
     def assert_not_killed(self):
         self.assertFalse(any(call[1][0] == 'taskkill' for call in self.calls('wine')))
@@ -217,7 +214,7 @@ class LauncherTests(unittest.TestCase):
         self.assertFalse((self.apps / 'adobewine-off.desktop').exists())
 
     def test_visible_apps_receive_files_without_exit_delay(self):
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='1')
+        self.env.update(TEST_RUNNING='1', TEST_STATES='window')
         catalog = (ROOT / 'config/apps.txt').read_text().splitlines()
         for line in catalog:
             command, _, _, executable, _, _ = line.split('|')
@@ -258,7 +255,7 @@ class LauncherTests(unittest.TestCase):
     def test_multiple_files_keep_argument_boundaries(self):
         other = self.root / 'Another file.psd'
         other.touch()
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='1')
+        self.env.update(TEST_RUNNING='1', TEST_STATES='window')
         self.run_script('bin/lindobe', 'photoshop', self.file, other)
         self.assertEqual(self.launches()[-1][1][1:],
                          ['Z:' + str(path).replace('/', '\\') for path in (self.file, other)])
@@ -271,61 +268,80 @@ class LauncherTests(unittest.TestCase):
         self.run_script('bin/lindobe', 'run', 'C:\\tool.exe', self.file)
         self.assertIsNone(self.launches()[-1][4])
 
-    def test_wayland_apps_receive_files_when_x11_has_no_windows(self):
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0', TEST_GRAPHICS='wayland')
-        for command, executable, suffix in (('photoshop', 'Photoshop.exe', '.psd'),
-                                            ('aftereffects', 'AfterFX.exe', '.aep')):
-            with self.subTest(app=command):
-                self.env['TEST_EXE'] = executable
-                project = self.file.with_suffix(suffix)
-                project.touch()
-                result = self.run_script('bin/lindobe', command, project)
-                self.assertNotIn('is still running', result.stdout)
-                self.assertEqual(self.launches()[-1][1][-1], 'Z:' + str(project).replace('/', '\\'))
-        self.assertEqual(self.calls('python3'), [])
-        self.assertEqual(self.calls('sleep'), [])
-        self.assert_not_killed()
+    def kills(self):
+        return [call[1] for call in self.calls('wine') if call[1][0] == 'taskkill']
 
-    def test_unknown_graphics_driver_does_not_authorize_termination(self):
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0')
-        for graphics in ('', 'error', 'x11,wayland'):
-            with self.subTest(graphics=graphics):
-                self.env['TEST_GRAPHICS'] = graphics
-                result = self.run_script('bin/lindobe', 'photoshop', self.file)
-                self.assertNotIn('is still running', result.stdout)
-        self.assertEqual(self.calls('python3'), [])
-        self.assertEqual(self.calls('sleep'), [])
-        self.assert_not_killed()
-
-    def test_windowless_process_gets_exit_grace_before_targeted_kill(self):
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0')
-        self.run_script('bin/lindobe', 'photoshop', self.file)
-        self.assertEqual(len(self.calls('sleep')), 10)
-        kills = [call[1] for call in self.calls('wine') if call[1][0] == 'taskkill']
-        self.assertEqual(kills, [['taskkill', '/f', '/im', 'Photoshop.exe']])
-
-    def test_exiting_process_is_not_killed(self):
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0', TEST_EXIT_AFTER='2')
-        self.run_script('bin/lindobe', 'photoshop', self.file)
-        self.assertEqual(len(self.calls('sleep')), 1)
-        self.assert_not_killed()
-
-    def test_window_appearing_during_grace_is_not_killed(self):
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0,1')
-        self.run_script('bin/lindobe', 'photoshop', self.file)
-        self.assert_not_killed()
-
-    def test_missing_window_inspection_does_not_wait_or_kill(self):
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='error')
+    def start(self, states, **env):
+        """Start Photoshop with a file while one is running already; TEST_STATES: how that one is, once a second."""
+        self.env.update(TEST_RUNNING='1', TEST_STATES=states, **env)
         result = self.run_script('bin/lindobe', 'photoshop', self.file)
-        self.assertIn('is still running', result.stdout)
+        self.assertEqual(self.launches()[-1][1][-1], 'Z:' + str(self.file).replace('/', '\\'))   # started in any case
+        return result.stdout
+
+    def test_app_that_closed_without_ending_is_ended(self):
+        self.assertIn('was stuck closing', self.start('hidden 60000 5000'))
+        self.assertEqual(len(self.calls('sleep')), 10)
+        self.assertEqual(self.kills(), [['taskkill', '/f', '/im', 'Photoshop.exe']])
+
+    def test_app_that_ends_late_is_not_killed(self):
+        self.start('hidden 60000 5000,hidden 61000 5100,none')
+        self.assertEqual(len(self.calls('sleep')), 2)
+        self.assert_not_killed()
+
+    def test_app_that_still_works_without_a_window_is_not_killed(self):   # it may be writing its files
+        self.start('hidden 60000 GROWING')
+        self.assertEqual(len(self.calls('sleep')), 60)
+        self.assert_not_killed()
+
+    def test_app_that_is_still_starting_is_not_killed(self):   # an impatient second double-click
+        self.start(','.join(f'hidden {1000 * n} 5000' for n in range(25)) + ',window')
+        self.assertEqual(len(self.calls('sleep')), 25)
+        self.assert_not_killed()
+
+    def test_nothing_happens_when_the_windows_are_unknown(self):
+        self.assertIn('is still running', self.start('error'))
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
 
-    def test_failed_window_recheck_does_not_kill(self):
-        self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0,error')
-        self.run_script('bin/lindobe', 'photoshop', self.file)
+    def test_app_is_not_killed_when_the_second_look_fails(self):
+        self.assertIn('is still running', self.start('hidden 60000 5000,error'))
         self.assert_not_killed()
+
+    def test_creative_cloud_in_the_background_is_left_alone(self):   # its X only hides the window
+        self.env.update(TEST_RUNNING='1', TEST_STATES='hidden 60000 5000', TEST_EXE='Creative Cloud.exe')
+        self.run_script('bin/lindobe', 'cc')
+        self.assertEqual(len(self.launches()), 1)
+        self.assertEqual(self.calls('sleep'), [])
+        self.assert_not_killed()
+
+    def off(self, states, *args):
+        info = self.prefix.stat()   # what the server of a running prefix holds
+        lock = Path(f'/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}/lock')
+        lock.parent.mkdir(parents=True, mode=0o700)
+        self.addCleanup(shutil.rmtree, lock.parent)
+        lock.touch()
+        self.env.update(TEST_RUNNING='1', TEST_STATES=states)
+        return subprocess.run(['bash', str(self.source / 'bin/lindobe'), 'off', *args],
+                              env=self.env, text=True, capture_output=True, timeout=30)
+
+    def test_off_waits_for_an_app_that_may_be_asking(self):
+        result = self.off('window')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('maybe asking to save', result.stdout)
+        self.assertEqual(self.calls('wineserver'), [])
+
+    def test_off_ends_an_app_that_has_closed_its_window(self):
+        result = self.off('hidden 60000 5000')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('did not end', result.stdout)
+        self.assertEqual(len(self.calls('sleep')), 10)
+        self.assertEqual([call[1] for call in self.calls('wineserver')], [['-k']])
+
+    def test_off_does_not_end_an_app_that_still_works(self):
+        result = self.off('hidden 60000 GROWING')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('still working', result.stdout)
+        self.assertEqual(self.calls('wineserver'), [])
 
     def gio(self, *args):
         available = subprocess.run(['/usr/bin/python3', '-c', 'from gi.repository import Gio'],
