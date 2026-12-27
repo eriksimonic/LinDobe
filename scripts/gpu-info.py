@@ -106,25 +106,41 @@ def amd(sys_root='/sys', kfd='/dev/kfd'):
         print(f'AMD compute: {kfd} {access(kfd)}, {" ".join(name for _, name in chips(sys_root)) or "no chip listed"}')
 
 
+OLDER = {0x16: 'Broadwell', 0x19: 'Skylake', 0x59: 'Kaby Lake', 0x87: 'Amber Lake', 0x3e: 'Coffee Lake', 0x9b: 'Comet Lake',
+         0x8a: 'Ice Lake'}
+
+
+def older_intel(sys_root='/sys'):
+    """the generation, if Intel's current OpenCL driver leaves this chip out: 5th to 10th (Atom chips lack AVX2, which Adobe needs)"""
+    for p in glob.glob(f'{sys_root}/class/drm/card*/device/vendor'):
+        number = int((words(p[:-len('vendor')] + 'device') or ['0'])[0], 16)
+        if words(p) == ['0x8086'] and number >> 8 in OLDER: return OLDER[number >> 8]
+    return ''
+
+
 PACKAGES = {'AMD': {'arch': 'rocm-opencl-runtime', 'fedora': 'rocm-opencl', 'suse': 'rocm-opencl'},
             'Intel': {'arch': 'intel-compute-runtime', 'fedora': 'intel-opencl', 'suse': 'intel-opencl', 'debian': 'intel-opencl-icd'}}
+
+
+def ready(root=''):
+    """Has this computer a graphics card that Adobe can compute with? Also True when a driver crashes or hangs: unknown, so say nothing"""
+    if os.path.exists(f'{root}/proc/driver/nvidia/version'): return True
+    try: p = subprocess.run([sys.executable, '-B', __file__, 'makers'], capture_output=True, text=True, errors='replace', timeout=10)
+    except subprocess.TimeoutExpired: return True
+    return p.returncode < 0 or any(line.startswith(('Advanced Micro Devices', 'Intel', 'NVIDIA')) for line in p.stdout.splitlines())
 
 
 def compute(app='premiere', root='', flatpak=os.path.exists('/.flatpak-info')):
     """Adobe computes on NVIDIA's cards with CUDA, on others with the OpenCL driver of the card's own maker; it refuses Mesa's.
     Without, Premiere and Media Encoder 2027 offer only "Exit", and After Effects renders on the processor."""
-    if os.path.exists(f'{root}/proc/driver/nvidia/version'): return ''
-    try: p = subprocess.run([sys.executable, '-B', __file__, 'makers'], capture_output=True, text=True, errors='replace', timeout=10)
-    except subprocess.TimeoutExpired: return ''                                # unknown: say nothing rather than something wrong
-    if p.returncode < 0: return ''
-    if any(line.startswith(('Advanced Micro Devices', 'Intel', 'NVIDIA')) for line in p.stdout.splitlines()): return ''
+    if ready(root): return ''
     system = {}
     for path in f'{root}/etc/os-release', f'{root}/usr/lib/os-release':
         if os.path.exists(path):
             with open(path) as f: system = dict(line.strip().split('=', 1) for line in f if '=' in line)
             break
     family = f'{system.get("ID", "")} {system.get("ID_LIKE", "")}'.replace('"', '').split()
-    found = cards(f'{root}/sys'); drivers = ' '.join(installed()); why = []; missing = False
+    found = cards(f'{root}/sys'); older = older_intel(f'{root}/sys'); drivers = ' '.join(installed()); why = []; missing = False
 
     def lacks(maker, other):
         package = next((name for f, name in PACKAGES[maker].items() if f in family), other)
@@ -144,10 +160,12 @@ def compute(app='premiere', root='', flatpak=os.path.exists('/.flatpak-info')):
             why.append(f"AMD's OpenCL driver may not open /dev/kfd. Join its group and sign in again: "
                        f"sudo usermod -aG {group} $USER")
     if '0x8086' in found:
-        if 'intel' not in drivers: lacks('Intel', 'intel-opencl-icd'); missing = True
-        else: why.append("Intel's OpenCL driver is there, but finds no card that it can use. It's for the 11th generation (2020) "
-                         "and newer; older ones need its version 24.35, often called legacy.")
-    if missing and not flatpak: why.append("LinDobe's Flatpak has the drivers of AMD and Intel inside.")
+        if older and 'legacy' not in os.environ.get('OCL_ICD_FILENAMES', '') + drivers:
+            lindobe = 'flatpak run --command=lindobe io.github.le_birnes.LinDobe' if flatpak else 'lindobe'
+            why.append(f"This Intel chip ({older}) needs Intel's older OpenCL driver. Run this once, it fetches it (150 MB): {lindobe} setup")
+        elif 'intel' not in drivers and not older: lacks('Intel', 'intel-opencl-icd'); missing = True
+        else: why.append("Intel's OpenCL driver is there, but finds no card that it can use.")
+    if missing and not flatpak and not older: why.append("LinDobe's Flatpak has the drivers of AMD and Intel inside.")
     if app == 'aftereffects': start = 'After Effects will render on the processor, without Advanced 3D.'
     else: start = (f"{'Media Encoder' if app == 'encoder' else 'Premiere'} can't start without a graphics card to compute with: "
                    'it will only offer Exit.')
@@ -156,6 +174,7 @@ def compute(app='premiere', root='', flatpak=os.path.exists('/.flatpak-info')):
 
 if __name__ == '__main__':
     if sys.argv[1:2] == ['compute']: print(compute(*sys.argv[2:3])); sys.exit()
+    if sys.argv[1:2] == ['older-intel']: print('' if ready() else older_intel()); sys.exit()   # for setup: fetch Intel's older driver?
     if len(sys.argv) > 1:
         {'vulkan': vulkan, 'opencl': opencl, 'amd': amd, 'makers': makers}[sys.argv[1]](); sys.exit()
     for name, label in ('vulkan', 'Vulkan'), ('opencl', 'OpenCL'), ('amd', 'AMD compute'):

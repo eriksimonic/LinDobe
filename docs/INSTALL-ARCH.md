@@ -27,7 +27,7 @@ required:
 |---|---|---|
 | NVIDIA (GTX 900 series or newer) | `nvidia-open` (or `nvidia`, or `nvidia-open-dkms` for custom kernels) + `nvidia-utils` | nothing else, they use CUDA |
 | AMD (GCN 3 or newer) | `vulkan-radeon` (Mesa RADV) | `rocm-opencl-runtime`: Radeon RX Vega (2017) or newer |
-| Intel (Gen 9 / Skylake or newer) | `vulkan-intel` (Mesa ANV) | `intel-compute-runtime`: 11th generation (2020) or newer; for older ones `intel-compute-runtime-legacy` (AUR) |
+| Intel (Gen 9 / Skylake or newer) | `vulkan-intel` (Mesa ANV) | `intel-compute-runtime`: 11th generation (2020) or newer; for the 5th to 10th, `lindobe setup` fetches Intel's older driver |
 
 Check it with `vulkaninfo --summary` (package `vulkan-tools`): your GPU must be listed.
 
@@ -95,8 +95,8 @@ Without Windows fonts, run plain `lindobe setup`: it makes Segoe UI, which Adobe
 needs, from the open font Selawik that LinDobe includes. You can add the Windows fonts later
 by running the command above.
 
-The setup downloads DXVK 3.1.1, vkd3d-proton 3.0.1 and, on NVIDIA, nvidia-libs 1.0.2
-(checksums verified), then installs wine-gecko, wine-mono, `d3dcompiler_47`,
+The setup downloads DXVK 3.1.1, vkd3d-proton 3.0.1, on NVIDIA nvidia-libs 1.0.2 and on older Intel
+graphics Intel's OpenCL driver (checksums verified), then installs wine-gecko, wine-mono, `d3dcompiler_47`,
 `corefonts` and `tahoma` through winetricks. It takes 5-10 minutes.
 
 ## 4. Creative Cloud, sign-in, apps

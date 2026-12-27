@@ -117,7 +117,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - patches-deps/dxvk-3.1.1-intel-device-information-counter.patch (2026-11-05): DXVK's d3d11 offers Intel's
   "Intel Device Information" counter (Intel GPUDetect protocol: Version 2, Size 24, GPU generation from the PCI id) on
   Intel adapters. Premiere reads it and otherwise rejects Intel GPUs as "Hardware out of date". With 0127 and 0128,
-  Premiere renders with OpenCL on an Iris Xe (7/7 real-click tests).
+  Premiere renders with OpenCL on an Iris Xe (7/7 real-click tests). Extended 2026-12-27 by Broadwell, Skylake and Kaby Lake
+  (numbers 16, 18, 19 of GPUDetect's list): Adobe's GPUSniffer 2027 didn't initialize a UHD 620 (8086:5917) without a number.
 - 0134 (2026-11-08): dxgi WaitForVBlank uses the existing D3DKMT wait from 0047. JUCE 8.0.10's VBlankThread
   in Mister Horse Product Manager 3.7.7 otherwise cannot finish shutdown while constructing its window.
   tests/vblank/dxgi.c: two attached outputs change from E_NOTIMPL to successful waits. Refresh-based pacing,

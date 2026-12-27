@@ -146,7 +146,8 @@ mkdir -p ~/.local/bin && ln -sf "$PWD/bin/lindobe" ~/.local/bin/lindobe
 lindobe setup --windows-fonts /mnt/windows/Windows/Fonts
 ```
 
-This downloads DXVK, vkd3d-proton and (on NVIDIA) nvidia-libs, checks their checksums,
+This downloads DXVK, vkd3d-proton, (on NVIDIA) nvidia-libs and (on Intel graphics of the 5th to
+10th generation) Intel's older OpenCL driver, checks their checksums,
 installs wine-gecko, wine-mono, Microsoft's shader compiler and the core fonts through
 winetricks, and applies the settings the Adobe apps need. Leave out `--windows-fonts` if
 you have no Windows fonts at hand; setup then makes Segoe UI from Selawik, which

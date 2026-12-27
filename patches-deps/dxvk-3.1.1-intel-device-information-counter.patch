@@ -2,7 +2,7 @@ diff --git a/src/d3d11/d3d11_device.cpp b/src/d3d11/d3d11_device.cpp
 index 97df7a0..d1d241b 100644
 --- a/src/d3d11/d3d11_device.cpp
 +++ b/src/d3d11/d3d11_device.cpp
-@@ -1275,10 +1275,54 @@ namespace dxvk {
+@@ -1275,10 +1275,57 @@ namespace dxvk {
      const D3D11_COUNTER_DESC*         pCounterDesc,
            ID3D11Counter**             ppCounter) {
      InitReturnPtr(ppCounter);
@@ -52,13 +52,16 @@ index 97df7a0..d1d241b 100644
 +    if (hi == 0x6400) return 1275;                       // Lunar Lake
 +    if (hi == 0xb000) return 1300;                       // Panther Lake
 +    if (hi == 0x8a00) return 0x1d;                       // Ice Lake LP
-+    if (hi == 0x9b00 || hi == 0x3e00) return 0x14;       // Comet / Coffee Lake
++    if (hi == 0x9b00 || hi == 0x3e00 || id == 0x87ca) return 0x14;   // Comet / Coffee / Whiskey Lake
++    if (hi == 0x5900 || id == 0x87c0) return 0x13;       // Kaby / Amber Lake
++    if (hi == 0x1900) return 0x12;                       // Skylake
++    if (hi == 0x1600) return 0x10;                       // Broadwell
 +    return 0;
 +  }
    
    
    HRESULT STDMETHODCALLTYPE D3D11Device::CreateDeferredContext(
-@@ -1736,9 +1780,9 @@ namespace dxvk {
+@@ -1736,9 +1783,9 @@ namespace dxvk {
  
  
    void STDMETHODCALLTYPE D3D11Device::CheckCounterInfo(D3D11_COUNTER_INFO* pCounterInfo) {
@@ -71,7 +74,7 @@ index 97df7a0..d1d241b 100644
      pCounterInfo->NumDetectableParallelUnits  = 0;
    }
    
-@@ -1753,6 +1797,24 @@ namespace dxvk {
+@@ -1753,6 +1800,24 @@ namespace dxvk {
            UINT*               pUnitsLength,
            LPSTR               szDescription,
            UINT*               pDescriptionLength) {

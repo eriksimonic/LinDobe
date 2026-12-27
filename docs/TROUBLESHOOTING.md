@@ -46,7 +46,9 @@ First steps for any problem:
   - AMD: `rocm-opencl-runtime` on Arch, `rocm-opencl` on Fedora and openSUSE, AMD's own repository on Debian and Ubuntu. For
     Radeon RX Vega (2017) and newer. AMD leaves older cards out, RX 400 and 500 for example, so these two apps can't start there.
   - Intel: `intel-compute-runtime` on Arch, `intel-opencl` on Fedora and openSUSE, `intel-opencl-icd` on Debian and Ubuntu. For
-    the 11th generation (2020) and newer; older ones need version 24.35, often called legacy.
+    the 11th generation (2020) and newer. The 5th to 10th need Intel's older driver, on every distribution and in the Flatpak: run
+    `lindobe setup` once (after 0.9.2; Flatpak: `flatpak run --command=lindobe io.github.le_birnes.LinDobe setup`), it fetches
+    the driver from Intel, 150 MB. The smallest chips (HD 510, UHD 610) are too small for Adobe.
   - The Flatpak has both inside. [Tell us how it goes on a Radeon](https://github.com/le-birnes/LinDobe/issues/224), nobody has
     tried it yet.
 

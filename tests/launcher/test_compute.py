@@ -12,9 +12,11 @@ class Compute(unittest.TestCase):
         self.info = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.info)
 
     def computer(self, cards, system='ID=cachyos\nID_LIKE=arch\n', chips=(), drivers=(), makers='', code=0, kfd=0o666, nvidia=False):
-        """a computer with these cards (PCI numbers of the makers), AMD chips, OpenCL drivers and makers that have a device"""
+        """a computer with these cards (PCI numbers: maker or maker:card), AMD chips, OpenCL drivers and makers that have a device"""
         root = pathlib.Path(tempfile.mkdtemp(dir=self.dir)); self.info.installed = lambda: list(drivers)
-        for i, card in enumerate(cards): self.write(root / f'sys/class/drm/card{i}/device/vendor', f'{card}\n')
+        for i, card in enumerate(cards):
+            maker, _, number = card.partition(':'); device = root / f'sys/class/drm/card{i}/device'
+            self.write(device / 'vendor', f'{maker}\n'); self.write(device / 'device', f'{number or "0x9a49"}\n')
         for i, chip in enumerate((0, *chips)): self.write(root / f'sys/class/kfd/kfd/topology/nodes/{i}/properties', f'gfx_target_version {chip}\n')
         self.write(root / 'etc/os-release', system)
         if nvidia: self.write(root / 'proc/driver/nvidia/version', 'NVRM version')
@@ -63,7 +65,35 @@ class Compute(unittest.TestCase):
         text = self.says(['0x8086'], app='aftereffects')
         self.assertIn('After Effects will render on the processor', text); self.assertNotIn('Exit', text)
         inside = self.says(['0x8086'], drivers=['amdocl64.icd', 'intel.icd'], flatpak=True, system='ID=org.gnome.Platform\n')
-        self.assertIn('11th generation', inside); self.assertNotIn('Flatpak', inside); self.assertNotIn('install', inside)
+        self.assertIn('finds no card', inside); self.assertNotIn('Flatpak', inside); self.assertNotIn('install', inside)
+
+    def test_older_intel_chips_need_the_older_driver(self):
+        for number, name in (('0x5917', 'Kaby Lake'), ('0x1916', 'Skylake'), ('0x1616', 'Broadwell'), ('0x3e9b', 'Coffee Lake'),
+                             ('0x9b41', 'Comet Lake'), ('0x87ca', 'Amber Lake'), ('0x8a52', 'Ice Lake')):
+            for drivers in [], ['intel.icd']:   # Intel's current driver doesn't help
+                text = self.says([f'0x8086:{number}'], drivers=drivers)
+                self.assertIn(f'This Intel chip ({name})', text); self.assertTrue(text.endswith('lindobe setup')); self.assertNotIn('Flatpak', text)
+        text = self.says(['0x8086:0x5917'], drivers=['intel.icd'], flatpak=True)
+        self.assertTrue(text.endswith(': flatpak run --command=lindobe io.github.le_birnes.LinDobe setup'), text)
+        for card in '0x8086:0x9a49', '0x8086:0xa7a0', '0x8086:0x56a0', '0x8086:0x3185', '0x1002:0x5917', '0x8086':   # newer, Atom, not Intel's
+            self.assertEqual(self.info.older_intel(self.computer([card]) + '/sys'), '')
+        self.assertEqual(self.info.older_intel(self.computer(['0x1002:0x7550', '0x8086:0x3e92']) + '/sys'), 'Coffee Lake')
+
+    def test_setup_is_not_named_again_once_the_older_driver_is_there(self):
+        self.addCleanup(os.environ.pop, 'OCL_ICD_FILENAMES', None); os.environ['OCL_ICD_FILENAMES'] = '/x/libigdrcl_legacy1.so'
+        text = self.says(['0x8086:0x5917'], drivers=['intel.icd']); self.assertIn('finds no card', text); self.assertNotIn('setup', text)
+
+    def test_the_older_driver_reaches_the_apps(self):
+        home = self.dir / 'home'; driver = home / 'deps/intel-opencl/libigdrcl_legacy1.so'
+
+        def env(**more):
+            kept = {k: v for k, v in os.environ.items() if k not in ('OCL_ICD_FILENAMES', 'LD_LIBRARY_PATH')}
+            return subprocess.run(['bash', '-c', '. "$1"; echo "${OCL_ICD_FILENAMES-none} ${LD_LIBRARY_PATH-none}"', '-', ROOT / 'bin/env.sh'],
+                                  env={**kept, 'LINDOBE_HOME': str(home), **more}, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(env(), 'none none')
+        self.write(driver, ''); self.assertEqual(env(), f'{driver} {driver.parent}')
+        self.assertEqual(env(LD_LIBRARY_PATH='/mine'), f'{driver} {driver.parent}:/mine')
+        self.assertEqual(env(OCL_ICD_FILENAMES='/other.so'), '/other.so none')                     # the user's own choice counts
 
 
 if __name__ == '__main__': unittest.main()
