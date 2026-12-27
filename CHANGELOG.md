@@ -6,6 +6,7 @@
 - **Photoshop's check marks and arrows can be seen in its dark menus.** They were black on dark grey (patch 0349).
 - **Clean corners in the new look.** Its menus had black corners, and in its dark version fields and lists had white dots at theirs, for example in Lightroom Classic's export window (patches 0350 and 0351).
 - **InDesign's blue dots beside new functions no longer have a black box around them** (patch 0352).
+- **The buttons in the title bar can be seen in the light look.** Minimize, maximize and close were light grey on white, in Premiere, After Effects and all dialogs for example (patch 0353).
 
 ## 0.9.1 - 2026-12-26
 

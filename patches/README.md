@@ -750,3 +750,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0352 (2026-12-26): new; win32u blends 32-bit DIB sections with alpha in menus, and draws a mark that is higher than the system's
   whole if it fits. tests/misc/menualpha.c: 4 wrong before, none after. InDesign's File menu. Wine's user32 tests menu, combo and
   edit: no failures before and after.
+- 0353 (2026-12-26): new, follow-up to 0300; win32u draws the buttons of its own title bars in the colour of the title's text, no
+  longer in one grey that was hardly visible in the light look. Pressed ones get a rounded shade instead of an oval. In
+  tests/misc/capbuttons.c, 22 of 27 states were wrong before, none after, at 96, 144 and 192 dpi. All apps in the light look.
