@@ -20,7 +20,8 @@ args = sys.argv[1:]
 if any(arg.endswith('gpu-info.py') for arg in args):
     name = 'gpu-info'
 with (root / 'calls.jsonl').open('a') as f:
-    f.write(json.dumps([name, args, os.environ['WINEPREFIX'], os.environ['LINDOBE_HOME']]) + '\\n')
+    f.write(json.dumps([name, args, os.environ['WINEPREFIX'], os.environ['LINDOBE_HOME'],
+                        os.environ.get('WINE_QUOTE_FILES')]) + '\\n')
 if name == 'wine':
     (root / 'wine-cwd').write_text(os.getcwd())
 if name == 'wine' and args == ['tasklist']:
@@ -260,6 +261,12 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
 
+    def test_files_get_quotes_as_from_explorer_but_not_for_your_own_programs(self):   # 0360, Lightroom Classic
+        self.run_script('bin/lindobe', 'lightroomclassic', self.file)
+        self.assertEqual(self.launches()[-1][4], '1')
+        self.run_script('bin/lindobe', 'run', 'C:\\tool.exe', self.file)
+        self.assertIsNone(self.launches()[-1][4])
+
     def test_wayland_apps_receive_files_when_x11_has_no_windows(self):
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0', TEST_GRAPHICS='wayland')
         for command, executable, suffix in (('photoshop', 'Photoshop.exe', '.psd'),
@@ -341,7 +348,7 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][1], [str(self.prefix / 'drive_c/Program Files/'
                                         'Mister Horse Product Manager/ProductManager.exe'), URI])
-        self.assertEqual(calls[0][2:], [str(self.prefix), str(self.home)])
+        self.assertEqual(calls[0][2:4], [str(self.prefix), str(self.home)])
         self.assertEqual((self.state / 'wine-cwd').read_text(), str(self.prefix / 'drive_c'))
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()

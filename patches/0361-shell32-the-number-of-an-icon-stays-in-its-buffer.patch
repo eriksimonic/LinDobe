@@ -1,0 +1,84 @@
+shell32: Don't write behind the buffer for the number of a file type's icon.
+
+ParseField copied as many characters as the buffer holds and put the end of the text behind it. The buffer for an icon's number
+had room for five characters, and the handle of the open registry key lay behind it. A number like -1001 set the lowest byte of
+that handle to 0, so shell32 left the key open and closed another handle of the program: 0x800 instead of 0x868, whatever it was.
+Every list of files with icons does this for each file with such an icon, Wine's Open dialog for example. All of After Effects'
+file types have one.
+
+In Bridge it was the handle of a thread. A later thread got the same number, and at the end Bridge waited for that one forever:
+the window was gone, the process stayed.
+
+Longer numbers were cut off. InDesign's and other types have a negative one that is written without its sign, 4294967106 for
+-190, and got a plain sheet of paper for an icon. In the ANSI variant a path that gets longer when its variables are expanded was
+cut off as well.
+
+Test: tests/misc/iconkey.c: 9 of 32 checks failed, now none does.
+
+--- a/dlls/shell32/classes.c
++++ b/dlls/shell32/classes.c
+@@ -214,7 +214,7 @@
+ {
+     DWORD dwType, size = len * sizeof(WCHAR);
+     WCHAR sTemp[MAX_PATH];
+-    WCHAR sNum[5];
++    WCHAR sNum[16];
+ 
+     if (!RegQueryValueExW(hkey, NULL, 0, &dwType, (LPBYTE)szDest, &size))
+     {
+@@ -223,8 +223,8 @@
+         ExpandEnvironmentStringsW(szDest, sTemp, MAX_PATH);
+         lstrcpynW(szDest, sTemp, len);
+       }
+-      if (ParseFieldW (szDest, 2, sNum, 5))
+-          *picon_idx = wcstol(sNum, NULL, 10);
++      if (ParseFieldW (szDest, 2, sNum, ARRAY_SIZE(sNum)))
++          *picon_idx = StrToIntW(sNum); /* may be a negative one written without sign, like 4294967106 */
+       else
+           *picon_idx=0; /* sometimes the icon number is missing */
+       ParseFieldW (szDest, 1, szDest, len);
+@@ -236,19 +236,19 @@
+ 
+ static BOOL HCR_RegGetDefaultIconA(HKEY hkey, LPSTR szDest, DWORD len, int* picon_idx)
+ {
+-	DWORD dwType;
++	DWORD dwType, size = len;
+ 	char sTemp[MAX_PATH];
+-	char  sNum[5];
++	char  sNum[16];
+ 
+-	if (!RegQueryValueExA(hkey, NULL, 0, &dwType, (LPBYTE)szDest, &len))
++	if (!RegQueryValueExA(hkey, NULL, 0, &dwType, (LPBYTE)szDest, &size))
+ 	{
+           if (dwType == REG_EXPAND_SZ)
+ 	  {
+ 	    ExpandEnvironmentStringsA(szDest, sTemp, MAX_PATH);
+ 	    lstrcpynA(szDest, sTemp, len);
+ 	  }
+-	  if (ParseFieldA (szDest, 2, sNum, 5))
+-             *picon_idx=atoi(sNum);
++	  if (ParseFieldA (szDest, 2, sNum, ARRAY_SIZE(sNum)))
++             *picon_idx=StrToIntA(sNum);
+           else
+              *picon_idx=0; /* sometimes the icon number is missing */
+ 	  ParseFieldA (szDest, 1, szDest, len);
+--- a/dlls/shell32/shellord.c
++++ b/dlls/shell32/shellord.c
+@@ -110,7 +110,7 @@
+ 	}
+ 
+ 	/* copy part till the next ',' to dst */
+-	while ( *src!='\0' && *src!=',' && (len--)>0 ) *(dst++)=*(src++);
++	while ( *src!='\0' && *src!=',' && --len ) *(dst++)=*(src++);
+ 
+ 	/* finalize the string */
+ 	*dst=0x0;
+@@ -140,7 +140,7 @@
+ 	}
+ 
+ 	/* copy part till the next ',' to dst */
+-	while ( *src != 0x0 && *src != ',' && (len--)>0 ) *(dst++) = *(src++);
++	while ( *src != 0x0 && *src != ',' && --len ) *(dst++) = *(src++);
+ 
+ 	/* finalize the string */
+ 	*dst = 0x0;
