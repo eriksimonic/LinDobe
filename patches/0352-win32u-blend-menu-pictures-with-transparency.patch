@@ -1,0 +1,114 @@
+win32u: Blend menu pictures with transparency.
+
+Windows blends an item's picture (hbmpItem) and its own marks (hbmpChecked, hbmpUnchecked) into the menu if they are 32-bit DIB
+sections with premultiplied alpha ("Visual Style Menus" in Microsoft's documentation). Wine copied them with their black
+background: InDesign's blue dots beside new functions were on black boxes.
+
+A mark should have the size of the system's check mark. One that is higher but fits into the item was cut at the bottom and sat too
+low; now all of it is drawn.
+
+Test: tests/misc/menualpha.c.
+
+--- a/dlls/win32u/menu.c
++++ b/dlls/win32u/menu.c
+@@ -2418,6 +2418,53 @@
+     return TRUE;
+ }
+ 
++/* Windows blends the picture of a menu item, and its own check mark, into the menu if it is a 32-bit DIB section with
++ * premultiplied alpha ("Visual Style Menus" in Microsoft's documentation). Without any alpha the picture is opaque. */
++static BOOL has_alpha( HDC hdc, HBITMAP bitmap )
++{
++    BITMAPINFO info = {{ sizeof(info.bmiHeader) }};
++    BOOL ret = FALSE;
++    DIBSECTION dib;
++    DWORD *bits;
++    int i, count;
++
++    if (NtGdiExtGetObjectW( bitmap, sizeof(dib), &dib ) != sizeof(dib)) return FALSE;
++    if (dib.dsBm.bmBitsPixel != 32 || dib.dsBmih.biCompression != BI_RGB) return FALSE;
++
++    info.bmiHeader.biWidth = dib.dsBm.bmWidth;
++    info.bmiHeader.biHeight = -dib.dsBm.bmHeight;
++    info.bmiHeader.biPlanes = 1;
++    info.bmiHeader.biBitCount = 32;
++    count = dib.dsBm.bmWidth * dib.dsBm.bmHeight;
++    if (!(bits = malloc( count * sizeof(*bits) ))) return FALSE;
++    if (NtGdiGetDIBitsInternal( hdc, bitmap, 0, dib.dsBm.bmHeight, bits, &info, DIB_RGB_COLORS, 0, 0 ))
++        for (i = 0; i < count && !ret; i++) ret = (bits[i] >> 24) != 0;
++    free( bits );
++    return ret;
++}
++
++static void draw_item_picture( HDC hdc, int x, int y, int width, int height, HBITMAP bitmap, int src_x, DWORD rop )
++{
++    static const BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
++    BOOL alpha = has_alpha( hdc, bitmap );
++    HDC mem_hdc = NtGdiCreateCompatibleDC( hdc );
++    BITMAP bm = { 0 };
++
++    NtGdiExtGetObjectW( bitmap, sizeof(bm), &bm );
++    TRACE( "%p %dx%d depth %d alpha %d at %d,%d %dx%d\n", bitmap, bm.bmWidth, bm.bmHeight, bm.bmBitsPixel, alpha,
++           x, y, width, height );
++    NtGdiSelectBitmap( mem_hdc, bitmap );
++    if (alpha)
++    {
++        width = min( width, bm.bmWidth - src_x );
++        height = min( height, bm.bmHeight );
++        NtGdiAlphaBlend( hdc, x, y, width, height, mem_hdc, src_x, 0, width, height,
++                         *(const DWORD *)&blend, 0 );
++    }
++    else NtGdiBitBlt( hdc, x, y, width, height, mem_hdc, src_x, 0, rop, 0, 0 );
++    NtGdiDeleteObjectApp( mem_hdc );
++}
++
+ static void draw_bitmap_item( HWND hwnd, HDC hdc, struct menu_item *item, const RECT *rect,
+                               struct menu *menu, HWND owner, UINT odaction )
+ {
+@@ -2428,7 +2475,6 @@
+     HBITMAP bmp = bmp_to_draw;
+     BITMAP bm;
+     DWORD rop;
+-    HDC mem_hdc;
+ 
+     /* Check if there is a magic menu item associated with this item */
+     if (IS_MAGIC_BITMAP( bmp_to_draw ))
+@@ -2542,17 +2588,13 @@
+     if (!bmp || !NtGdiExtGetObjectW( bmp, sizeof(bm), &bm )) return;
+ 
+ got_bitmap:
+-    mem_hdc = NtGdiCreateCompatibleDC( hdc );
+-    NtGdiSelectBitmap( mem_hdc, bmp );
+-
+     /* handle fontsize > bitmap_height */
+     top = (h>bm.bmHeight) ? rect->top + (h - bm.bmHeight) / 2 : rect->top;
+     left=rect->left;
+     rop= ((item->fState & MF_HILITE) && !IS_MAGIC_BITMAP(bmp_to_draw)) ? NOTSRCCOPY : SRCCOPY;
+     if ((item->fState & MF_HILITE) && item->hbmpItem)
+         NtGdiGetAndSetDCDword( hdc, NtGdiSetBkColor, get_sys_color( COLOR_HIGHLIGHT ), NULL );
+-    NtGdiBitBlt( hdc, left, top, w, h, mem_hdc, bmp_xoffset, 0, rop, 0, 0 );
+-    NtGdiDeleteObjectApp( mem_hdc );
++    draw_item_picture( hdc, left, top, w, h, bmp, bmp_xoffset, rop );
+ }
+ 
+ /* Draw a single menu item */
+@@ -2832,13 +2874,13 @@
+                 item->hUnCheckBit;
+             if (bm)  /* we have a custom bitmap */
+             {
+-                HDC mem_hdc = NtGdiCreateCompatibleDC( hdc );
++                int height = check_bitmap_height;
++                BITMAP info;
+ 
+-                NtGdiSelectBitmap( mem_hdc, bm );
+-                NtGdiBitBlt( hdc, rect.left + side, (y - check_bitmap_height) / 2,
+-                             check_bitmap_width, check_bitmap_height,
+-                             mem_hdc, 0, 0, SRCCOPY, 0, 0 );
+-                NtGdiDeleteObjectApp( mem_hdc );
++                /* it should have the size of the system's check mark; a higher one (InDesign) is not cut if it fits */
++                if (NtGdiExtGetObjectW( bm, sizeof(info), &info ) && info.bmHeight > height &&
++                    info.bmHeight <= rect.bottom - rect.top) height = info.bmHeight;
++                draw_item_picture( hdc, rect.left + side, (y - height) / 2, check_bitmap_width, height, bm, 0, SRCCOPY );
+                 checked = TRUE;
+             }
+             else if (item->fState & MF_CHECKED) /* standard bitmaps */

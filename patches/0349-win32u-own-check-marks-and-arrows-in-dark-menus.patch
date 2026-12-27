@@ -1,0 +1,124 @@
+win32u: Make check marks and arrows that programs draw visible in dark menus.
+
+Programs that draw their menu items themselves also draw check marks and the arrow of a submenu, with DrawFrameControl. It knows
+only black, which is hard to see in a dark menu (Photoshop). Such a mark now gets the colour of the item's text, but only if:
+
+- it stands alone on a plain background, in the square at one end of the item where DrawFrameControl puts it,
+- the text's colour stands out more there than black does.
+
+A program that draws its own arrow takes the place of it out of the clipping region, so that the system adds none. In a dark menu
+the system's arrow was drawn on top of it, in another shade. Now it's drawn only where the program has drawn none.
+
+Test: tests/misc/ownmarks.c.
+
+--- a/dlls/win32u/menu.c
++++ b/dlls/win32u/menu.c
+@@ -2363,19 +2363,61 @@
+     return menu->Height;
+ }
+ 
++static void get_popup_arrow_rect( const RECT *item, UINT arrow_width, UINT arrow_height, RECT *rect )
++{
++    rect->left = item->right - arrow_width - 1;
++    rect->top = (item->top + item->bottom - arrow_height) / 2;
++    rect->right = rect->left + arrow_width;
++    rect->bottom = rect->top + arrow_height;
++}
++
+ static void draw_popup_arrow( HDC hdc, RECT rect, UINT arrow_width, UINT arrow_height )
+ {
+     HDC mem_hdc = NtGdiCreateCompatibleDC( hdc );
+     HBITMAP prev_bitmap;
++    RECT arrow;
+ 
++    get_popup_arrow_rect( &rect, arrow_width, arrow_height, &arrow );
+     prev_bitmap = NtGdiSelectBitmap( mem_hdc, get_arrow_bitmap() );
+-    NtGdiBitBlt( hdc, rect.right - arrow_width - 1,
+-                 (rect.top + rect.bottom - arrow_height) / 2,
+-                 arrow_width, arrow_height, mem_hdc, 0, 0, SRCCOPY, 0, 0 );
++    NtGdiBitBlt( hdc, arrow.left, arrow.top, arrow_width, arrow_height, mem_hdc, 0, 0, SRCCOPY, 0, 0 );
+     NtGdiSelectBitmap( mem_hdc, prev_bitmap );
+     NtGdiDeleteObjectApp( mem_hdc );
+ }
+ 
++static int get_brightness( COLORREF color )
++{
++    return (GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114) / 1000;
++}
++
++/* Programs that draw their items themselves may draw check marks and a submenu's arrow, too, and these are black:
++ * DrawFrameControl knows no other colour. They can hardly be seen in a dark menu, so give them the colour of the item's
++ * text where that stands out more. Only a mark that stands alone on a plain background counts, and 'rect' is the square
++ * at one end of the item where DrawFrameControl puts it. Returns whether there is one. */
++static BOOL fix_own_mark( HDC hdc, const RECT *rect, COLORREF text )
++{
++    const COLORREF black = RGB( 0, 0, 0 );
++    COLORREF back = NtGdiGetPixel( hdc, rect->left, (rect->top + rect->bottom) / 2 ), pixel;
++    BOOL found = FALSE;
++    int x, y;
++
++    if (back == black || back == CLR_INVALID) return FALSE;
++    for (y = rect->top; y < rect->bottom; y++)
++    {
++        for (x = rect->left; x < rect->right; x++)
++        {
++            pixel = NtGdiGetPixel( hdc, x, y );
++            if (pixel == black) found = TRUE;
++            else if (pixel != back && pixel != CLR_INVALID) return FALSE;  /* a text or a picture */
++        }
++    }
++    if (!found || abs( get_brightness( text ) - get_brightness( back )) <= get_brightness( back )) return found;
++
++    for (y = rect->top; y < rect->bottom; y++)
++        for (x = rect->left; x < rect->right; x++)
++            if (NtGdiGetPixel( hdc, x, y ) == black) NtGdiSetPixel( hdc, x, y, text );
++    return TRUE;
++}
++
+ static void draw_bitmap_item( HWND hwnd, HDC hdc, struct menu_item *item, const RECT *rect,
+                               struct menu *menu, HWND owner, UINT odaction )
+ {
+@@ -2626,15 +2668,32 @@
+         /* Draw the popup-menu arrow */
+         NtGdiGetAndSetDCDword( hdc, NtGdiSetBkColor, old_bk, NULL );
+         NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, old_text, NULL );
+-        if (!menu_bar && (item->fType & (MF_SEPARATOR | MF_POPUP)) && is_soft_menu( menu ))
++        if (!menu_bar)
+         {
+-            /* Photoshop draws a white line and a black arrow, for a light menu, and clips out the arrow drawn here */
++            /* Photoshop draws a white line, a black check mark and a black arrow, for a light menu, and clips out the
++             * arrow drawn here */
++            BOOL clipped, own_arrow = FALSE, soft_menu = is_soft_menu( menu );
++            RECT arrow;
++
++            get_popup_arrow_rect( &rect, arrow_width, arrow_height, &arrow );
++            clipped = !NtGdiRectVisible( hdc, &arrow );
+             NtGdiExtSelectClipRgn( hdc, old_clip, RGN_COPY );
+             clip = NtGdiCreateRectRgn( menu->items_rect.left, menu->items_rect.top,
+                                        menu->items_rect.right, menu->items_rect.bottom );
+             NtGdiExtSelectClipRgn( hdc, clip, RGN_AND );
+             NtGdiDeleteObjectApp( clip );
+-            if (item->fType & MF_SEPARATOR)
++            if (!(item->fType & MF_SEPARATOR))
++            {
++                int size = min( get_system_metrics( SM_CXMENUCHECK ), rect.right - rect.left );
++                RECT mark = rect;
++
++                mark.right = mark.left + size;
++                fix_own_mark( hdc, &mark, old_text );
++                mark = rect;
++                mark.left = mark.right - size;
++                own_arrow = fix_own_mark( hdc, &mark, old_text );
++            }
++            else if (soft_menu)
+             {
+                 fill_rect( hdc, &rect, get_sys_color_brush( bkgnd ));
+                 InflateRect( &rect, -soft_menu_side() - 1, 0 );
+@@ -2642,6 +2701,7 @@
+                 rect.bottom = rect.top + 1;
+                 fill_solid_rect( hdc, &rect, soft_menu_color( SOFT_MENU_LINE ));
+             }
++            if (clipped && (own_arrow || !soft_menu)) goto done;
+         }
+         if (item->fType & MF_POPUP)
+             draw_popup_arrow( hdc, rect, arrow_width, arrow_height );

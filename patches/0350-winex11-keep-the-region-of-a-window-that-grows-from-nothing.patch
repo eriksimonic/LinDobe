@@ -1,0 +1,25 @@
+winex11: Keep the region of a window that grows from nothing.
+
+A window without a size gets an empty shape. When it got its size, its first drawing gave it the shape of its region, and right
+after that Wine removed the shape together with the empty one. The window was a full rectangle then. The menus of the new look had
+black corners that way: they get their region while they have no size yet.
+
+Test: tests/misc/ownmarks.c shows such a menu, tests/misc/xshape.py lists the shapes of all windows on the screen.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -820,12 +820,13 @@
+         XShapeCombineRectangles( data->display, data->whole_window, ShapeBounding, 0, 0,
+                                  &empty_rect, 1, ShapeSet, YXBanded );
+     }
+-    else
++    else if (!surface || !surface->shape_region)
+     {
+         XShapeCombineMask( gdi_display, data->whole_window, ShapeBounding, 0, 0, None, ShapeSet );
+         /* invalidate surface shape to make sure it gets updated again */
+         if (surface) window_surface_set_shape( surface, 0 );
+     }
++    /* otherwise the window has a region, and the new surface's first flush has put it in place of the empty shape */
+ #endif
+ }
+ 

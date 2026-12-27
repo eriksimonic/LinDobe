@@ -1,0 +1,124 @@
+comctl32: Give round corners the colour beside the control.
+
+Fields and lists of the dark look have round corners, and ask their parent to draw what is behind them. Lightroom Classic's
+export window leaves out the places of its controls when it draws its background, also for this request. A new window is white
+where nothing was drawn yet, so fields and lists had white dots at their corners.
+
+Each corner now gets the colour that is right beside it, before the parent is asked. For a control that fills its parent, as the
+list in a ComboBoxEx does, it's the colour beside the parent (Acrobat's preferences).
+
+Test: tests/misc/roundcorners.c draws the same controls in a window that paints everything and in one that leaves them out.
+
+--- a/dlls/comctl32/comctl32.h
++++ b/dlls/comctl32/comctl32.h
+@@ -200,6 +200,7 @@
+ VOID COMCTL32_RefreshSysColors(void);
+ void COMCTL32_DrawInsertMark(HDC hDC, const RECT *lpRect, COLORREF clrInsertMark, BOOL bHorizontal);
+ void COMCTL32_EnsureBitmapSize(HBITMAP *pBitmap, int cxMinWidth, int cyMinHeight, COLORREF crBackground);
++void COMCTL32_FillCorners(HWND hwnd, HDC hdc, const RECT *rect);
+ void COMCTL32_GetFontMetrics(HFONT hFont, TEXTMETRICW *ptm);
+ BOOL COMCTL32_IsReflectedMessage(UINT uMsg);
+ BOOL COMCTL32_IsThemed(HWND hwnd);
+--- a/dlls/comctl32/commctrl.c
++++ b/dlls/comctl32/commctrl.c
+@@ -3191,6 +3191,52 @@
+ #endif
+ }
+ 
++/* A helper for controls whose theme part leaves its round corners to what is behind it
++ *
++ * Some parents leave out the places of their controls when they draw their background, also when
++ * DrawThemeParentBackground() asks for it (Lightroom Classic), and a new window is white where nothing was drawn yet.
++ * So each corner first gets the colour that is right beside it in the parent, or in the parent's parent where the
++ * control fills its parent (the list in a ComboBoxEx). rect is the control in hdc's coordinates.
++ */
++void COMCTL32_FillCorners(HWND hwnd, HDC hdc, const RECT *rect)
++{
++#if __WINE_COMCTL32_VERSION == 6
++    int i, todo = 0xf, size = MulDiv(4, GetDpiForWindow(hwnd), 96);
++    COLORREF color, prev = GetDCBrushColor(hdc);
++    HWND parent = hwnd;
++    RECT outer, square;
++    HDC parent_dc;
++    DWORD pid;
++
++    while (todo && (GetWindowLongW(parent, GWL_STYLE) & WS_CHILD))
++    {
++        parent = GetParent(parent);
++        if (!GetWindowThreadProcessId(parent, &pid) || pid != GetCurrentProcessId()) break;
++        if (!(parent_dc = GetDCEx(parent, 0, DCX_CACHE))) break;
++
++        GetWindowRect(hwnd, &outer);
++        InflateRect(&outer, 1, 1);
++        MapWindowPoints(NULL, parent, (POINT *)&outer, 2);
++        for (i = 0; i < 4; i++)
++        {
++            if (!(todo & (1 << i))) continue;
++            color = GetPixel(parent_dc, i & 1 ? outer.right - 1 : outer.left, i & 2 ? outer.bottom - 1 : outer.top);
++            if (color == CLR_INVALID) continue;
++            square = *rect;
++            if (i & 1) square.left = max(square.left, square.right - size);
++            else square.right = min(square.right, square.left + size);
++            if (i & 2) square.top = max(square.top, square.bottom - size);
++            else square.bottom = min(square.bottom, square.top + size);
++            SetDCBrushColor(hdc, color);
++            FillRect(hdc, &square, GetStockObject(DC_BRUSH));
++            todo &= ~(1 << i);
++        }
++        ReleaseDC(parent, parent_dc);
++    }
++    SetDCBrushColor(hdc, prev);
++#endif
++}
++
+ BOOL COMCTL32_IsThemed(HWND hwnd)
+ {
+ #if __WINE_COMCTL32_VERSION == 6
+--- a/dlls/comctl32/ipaddress.c
++++ b/dlls/comctl32/ipaddress.c
+@@ -169,7 +169,10 @@
+     {
+         int state = IPADDRESS_GetThemeTextState(infoPtr);
+         if (IsThemeBackgroundPartiallyTransparent(theme, EP_EDITTEXT, state))
++        {
++            COMCTL32_FillCorners(infoPtr->Self, hdc, rect);
+             DrawThemeParentBackground(infoPtr->Self, hdc, rect);
++        }
+         DrawThemeBackground(theme, hdc, EP_EDITTEXT, state, rect, 0);
+         return;
+     }
+--- a/dlls/comctl32_v6/combo.c
++++ b/dlls/comctl32_v6/combo.c
+@@ -830,7 +830,10 @@
+     else FillRect(paint_dc, &frame, GetSysColorBrush(COLOR_BTNFACE));
+ 
+     if (IsThemeBackgroundPartiallyTransparent(theme, CP_READONLY, state))
++    {
++        COMCTL32_FillCorners(lphc->self, paint_dc, &frame);
+         DrawThemeParentBackground(lphc->self, paint_dc, &frame);
++    }
+     DrawThemeBackground(theme, paint_dc, CP_READONLY, state, &frame, NULL);
+     if (!IsRectEmpty(&lphc->buttonRect))
+         /* in its normal state this part is only the arrow */
+@@ -874,6 +877,8 @@
+         InflateRect(&frame, COMBO_XBORDERSIZE(), COMBO_YBORDERSIZE());
+     }
+ 
++    if (CB_GETTYPE(lphc) != CBS_SIMPLE && IsThemeBackgroundPartiallyTransparent(theme, 0, CBXS_NORMAL))
++        COMCTL32_FillCorners(lphc->self, hdc, &frame);
+     DrawThemeBackground(theme, hdc, 0, IsWindowEnabled(lphc->self) ? CBXS_NORMAL : CBXS_DISABLED, &frame, NULL);
+ 
+     /* Paint button */
+--- a/dlls/comctl32_v6/edit.c
++++ b/dlls/comctl32_v6/edit.c
+@@ -3674,7 +3674,10 @@
+         dc = GetDCEx(hwnd, region, DCX_WINDOW|DCX_INTERSECTRGN);
+ 
+         if (IsThemeBackgroundPartiallyTransparent(theme, part, state))
++        {
++            COMCTL32_FillCorners(hwnd, dc, &r);
+             DrawThemeParentBackground(hwnd, dc, &r);
++        }
+         DrawThemeBackground(theme, dc, part, state, &r, 0);
+         ReleaseDC(hwnd, dc);
+     }
