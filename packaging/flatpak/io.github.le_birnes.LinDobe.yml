@@ -197,9 +197,11 @@ modules:
       - x86_64-w64-mingw32-gcc -O2 -o winclose.exe tools/winclose/winclose.c
       - x86_64-w64-mingw32-gcc -O2 -municode -o winlook.exe tools/mcp/winlook.c -lgdi32
       - x86_64-w64-mingw32-gcc -O2 -o d3d12fl.exe tools/d3d12fl/d3d12fl.c
+      - x86_64-w64-mingw32-windres -I tools/ask tools/ask/ask.rc ask-manifest.o
+      - x86_64-w64-mingw32-gcc -O2 -mwindows -o ask.exe tools/ask/ask.c ask-manifest.o -lcomctl32
       - mkdir -p /app/lindobe/lib
       - cp -r bin config scripts shims tools hub README.md LICENSE VERSION /app/lindobe/
-      - install -m644 d3d12.dll winclose.exe winlook.exe d3d12fl.exe /app/lindobe/lib/
+      - install -m644 d3d12.dll winclose.exe winlook.exe d3d12fl.exe ask.exe /app/lindobe/lib/
       - ln -sf /app/lindobe/bin/lindobe /app/bin/lindobe
       - ln -sf /app/lindobe/bin/lindobe /app/bin/adobewine   # the 0.6 command name
       - ln -sfn lindobe /app/adobewine   # 0.6 setup linked the prefix's Wine DLLs to /app/adobewine/runtime

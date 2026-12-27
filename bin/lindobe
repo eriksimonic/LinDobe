@@ -10,6 +10,7 @@
 #   lindobe winecfg|regedit|shell           Wine tools for this prefix
 #   lindobe drives [on|off]                 drive letters for your other disks (D:, E:, ...)
 #   lindobe theme [auto|dark|light|keep|classic]  look of dialogs and menus (auto: like your desktop, classic: as before 0.8.9)
+#   lindobe plugin FILE...|list|remove NAME  install a plug-in package (.ccx, .zxp) after a question, list or remove plug-ins
 #   lindobe files [desktop|wine]            Open and Save dialogs and Show in Explorer: your desktop's or Wine's
 #   lindobe update [--yes|--check]          install LinDobe's newest release
 #   lindobe mcp [setup|status|serve|watch|call|run|uninstall] [APP...]  let AI assistants work in the Adobe apps (docs/MCP.md)
@@ -80,6 +81,8 @@ case "$cmd" in
     aw_list_drives; exit 0 ;;
   theme)       aw_theme "$@"; exit $? ;;
   files)       aw_files "$@"; exit $? ;;
+  plugin)      # scripts/plugin.py, after the preparations for Wine below
+    case "${1:-}" in ""|-h|--help|help) exec python3 -B "$LINDOBE_SRC/scripts/plugin.py" "$@" ;; esac ;;
   mcp)
     # every Adobe app: tools/mcp (docs/MCP.md). "aftereffects" keeps its own commands from LinDobe 0.7 and 0.8.
     [ "${1:-}" = aftereffects ] || exec "$LINDOBE_SRC/tools/mcp/mcp.sh" "$@"
@@ -234,9 +237,14 @@ aw_fix_flatpak_fonts
 aw_follow_dxvk
 aw_pureraw_settings
 aw_map_drives
+[ "$cmd" != plugin ] || exec python3 -B "$LINDOBE_SRC/scripts/plugin.py" "$@"
 # Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.
 [ -n "$(old_lindobe_menu_entries)" ] &&
   { "$LINDOBE_SRC/scripts/install-launchers.sh" >/dev/null 2>&1 & }
+# An update can bring new file types: tell the desktop, if its menu has this LinDobe's entries.
+types="${XDG_DATA_HOME:-$HOME/.local/share}/mime/packages/lindobe.xml"
+[ -f "$types" ] && ! cmp -s "$types" "$LINDOBE_SRC/config/lindobe.xml" &&
+  { "$LINDOBE_SRC/scripts/install-launchers.sh" --refresh >/dev/null 2>&1 & }
 # Linux paths (from a file manager or a .desktop %F) become Windows paths.
 args=()
 for a in "$@"; do

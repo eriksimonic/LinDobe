@@ -1,8 +1,11 @@
 # Native file associations
 
-Run `lindobe launchers` after updating LinDobe to refresh file associations and
-application-menu entries. It needs `shared-mime-info` (`update-mime-database`)
-and `desktop-file-utils` (`update-desktop-database`).
+`lindobe launchers` registers the file associations and the application-menu
+entries. It needs `shared-mime-info` (`update-mime-database`) and
+`desktop-file-utils` (`update-desktop-database`). After an update of LinDobe, the
+next `lindobe` command or app start adds file types that are new, in the
+background. It leaves entries alone that you have changed or removed; `lindobe
+launchers` writes all of them anew.
 
 File-manager opening has two parts: identifying the file's MIME type, and finding
 an installed application whose desktop entry supports that type. Previously,
@@ -23,7 +26,7 @@ The desktop's icon theme supplies the artwork and colors; no Adobe icons are bun
 
 | Application | Native extensions |
 | --- | --- |
-| Photoshop | `.psd`, `.psb`, `.psdt` |
+| Photoshop | `.psd`, `.psb`, `.psdt`; presets: `.abr`, `.asl`, `.atn`, `.csh`, `.grd`, `.pat` |
 | Illustrator | `.ai`, `.ait` |
 | After Effects | `.aep`, `.aepx`, `.aet` |
 | Premiere Pro | `.prproj` |
@@ -34,9 +37,17 @@ The desktop's icon theme supplies the artwork and colors; no Adobe icons are bun
 | Lightroom Classic | `.lrcat` |
 
 The existing image, audio, PostScript, SVG and PDF handler declarations are
-unchanged. Importable media, presets, scripts, lock files and catalog sidecars
+unchanged. Importable media, scripts, lock files and catalog sidecars
 are not added as native documents. Apps without a native document format, such
 as Bridge, do not claim other apps' projects.
+
+Other programs use the endings of Photoshop's presets, too: `.csh` is a C shell
+script, `.pat` a GIMP pattern, `.asl` ACPI source code, `.grd` a Surfer grid. So
+these files are recognized by their first bytes, and the others keep their type.
+
+Plug-in packages (`.ccx`, `.zxp`) belong to no single app. They open with
+`lindobe plugin`, which asks and hands them to Adobe's installer:
+[Plug-ins and presets](PLUGINS.md).
 
 Registration does not write `mimeapps.list` or change an existing default
 application. The desktop can select a registered handler when there is no

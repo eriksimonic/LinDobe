@@ -122,7 +122,7 @@ aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gon
 
 aw_needs_host() {  # does "lindobe $1" run Wine in the prefix's one sandbox? Not setup and the commands around it, not mcp
   # (its server needs stdin, and it runs Adobe programs through "lindobe run"), and not a command that doesn't exist.
-  case "$1" in run|pipe|winecfg|regedit|drives|theme|files|off) return 0 ;; esac
+  case "$1" in run|pipe|winecfg|regedit|drives|theme|files|plugin|off) return 0 ;; esac
   cut -d'|' -f1 "$ADOBE_APP_CATALOG" | grep -qxF -- "$1"
 }
 

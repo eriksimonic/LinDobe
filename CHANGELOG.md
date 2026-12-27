@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Plug-in packages open with a double-click.** LinDobe shows what is in a `.ccx` or `.zxp` file and asks, then Adobe's own installer puts it in place. In a terminal: `lindobe plugin`. The new page [Plug-ins and presets](docs/PLUGINS.md) also covers the other kinds of plug-ins.
+- **Photoshop's brushes, actions, patterns, gradients, styles and shapes open with a double-click, too.** Files of other programs with the same endings keep theirs.
+- **New file types arrive with an update.** Until now they came only with `lindobe launchers`. Entries that you have changed or removed stay as they are.
 - **Premiere and Media Encoder say what they are missing.** On AMD and Intel graphics without the OpenCL driver of the card's maker, the 2027 versions show "No graphics processor suitable for GPU-accelerated rendering was found" and only "Exit". LinDobe now names the package to install, also in a notification when you start them from the menu. The Flatpak has these drivers inside.
 - **Laptops with Intel graphics of the 5th to 10th generation** (2015 to 2020, for example UHD 620) can start Premiere and Media Encoder 2027. Intel's current OpenCL driver leaves these chips out, so `lindobe setup` fetches the older one from Intel on such a computer, 150 MB; LinDobe's window does it by itself after the update. Adobe also didn't recognize the chips from before 2018, which was a gap in our DXVK. Tested without such a laptop, with Intel's driver pretending to have a UHD 620: if you have one, please tell us how it goes.
 - **Pictures are up to date at once.** Panels of extensions and Creative Cloud's pages often showed the state before your last click until you moved the mouse. The same happened to previews while an app was busy, and to the last picture of a quick sequence (patch 0356).

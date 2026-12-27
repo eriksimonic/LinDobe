@@ -189,6 +189,7 @@ lindobe photoshop        # or illustrator, premiere, audition, encoder, cc
 
 `lindobe launchers` also registers native project and session
 [file associations](FILE-ASSOCIATIONS.md), preserving your default-application preferences.
+[Plug-in packages](PLUGINS.md) (`.ccx`, `.zxp`) open with a double-click, too, or with `lindobe plugin FILE`.
 
 To close everything cleanly (the apps may ask to save): `lindobe off`.
 

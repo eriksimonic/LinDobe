@@ -57,4 +57,28 @@
     <generic-icon name="image-x-generic"/>
     <glob pattern="*.lrcat"/>
   </mime-type>
+  <!-- Photoshop reads these when they are opened. Only their contents tell a style or gradient from other files called .asl and
+       .grd, so there is no rule for those names. .csh is also a C shell script and .pat a GIMP pattern: with two rules for a
+       name, the contents decide. -->
+  <mime-type type="application/x-photoshop-preset">
+    <comment>Adobe Photoshop preset</comment>
+    <generic-icon name="image-x-generic"/>
+    <magic priority="60">
+      <match type="string" value="8BSL" offset="2"/>
+      <match type="string" value="8BGR" offset="0"/>
+      <match type="string" value="8BPT" offset="0"/>
+      <match type="string" value="cush" offset="0"/>
+    </magic>
+    <glob pattern="*.abr"/>
+    <glob pattern="*.atn"/>
+    <glob pattern="*.csh"/>
+    <glob pattern="*.pat"/>
+  </mime-type>
+  <mime-type type="application/x-adobe-plugin">
+    <comment>Adobe plug-in package</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.ccx"/>
+    <glob pattern="*.zxp"/>
+  </mime-type>
 </mime-info>
