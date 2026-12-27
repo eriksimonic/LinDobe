@@ -43,12 +43,12 @@ First steps for any problem:
 - **Premiere or Media Encoder shows a "System Compatibility Report" with nothing but "Exit"** ("No graphics processor suitable
   for GPU-accelerated rendering was found"). The 2027 versions need a graphics card that they can compute with: with CUDA on
   NVIDIA, on other cards with the OpenCL driver of the card's maker. Adobe doesn't accept Mesa's. Start `lindobe premiere` in a
-  terminal, it names what is missing (after 0.9.2, also in a notification).
+  terminal, it names what is missing (since 0.9.3, also in a notification).
   - AMD: `rocm-opencl-runtime` on Arch, `rocm-opencl` on Fedora and openSUSE, AMD's own repository on Debian and Ubuntu. For
     Radeon RX Vega (2017) and newer. AMD leaves older cards out, RX 400 and 500 for example, so these two apps can't start there.
   - Intel: `intel-compute-runtime` on Arch, `intel-opencl` on Fedora and openSUSE, `intel-opencl-icd` on Debian and Ubuntu. For
     the 11th generation (2020) and newer. The 5th to 10th need Intel's older driver, on every distribution and in the Flatpak: run
-    `lindobe setup` once (after 0.9.2; Flatpak: `flatpak run --command=lindobe io.github.le_birnes.LinDobe setup`), it fetches
+    `lindobe setup` once (since 0.9.3; Flatpak: `flatpak run --command=lindobe io.github.le_birnes.LinDobe setup`), it fetches
     the driver from Intel, 150 MB. The smallest chips (HD 510, UHD 610) are too small for Adobe.
   - The Flatpak has both inside. [Tell us how it goes on a Radeon](https://github.com/le-birnes/LinDobe/issues/224), nobody has
     tried it yet.
