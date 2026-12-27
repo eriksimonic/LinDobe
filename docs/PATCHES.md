@@ -310,6 +310,8 @@ to WineHQ; help with that is very welcome.
 | 0351 | comctl32 | No white dots at the round corners of fields and lists in the dark look, in Lightroom Classic's export window for example |
 | 0352 | win32u | Pictures with transparency are blended into menus, as on Windows. InDesign's blue dots beside new functions were on black boxes |
 | 0353 | win32u | The buttons in the title bar have the colour of the title: black in the light look, where they were hardly visible, and dimmed in inactive windows |
+| 0354 | comctl32 | No scraps of the previous page around the titles of frames in Lightroom Classic's Preferences; the frame's line leaves a small gap around the title |
+| 0355 | comctl32, user32 | Separator lines in Lightroom Classic's Preferences no longer show scraps of the previous page |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

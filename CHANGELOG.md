@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **No more scraps of text in Lightroom Classic's Preferences.** After a change of the page, bits of the previous one stayed beside and below the titles of the frames and in the separator lines (patches 0354 and 0355).
+
 ## 0.9.2 - 2026-12-27
 
 - **"Report a problem" works with a normal log.** GitHub answered with an error page, because it takes only so much text in an address. The page gets the main part now, and the whole report is in your clipboard. **Copy** is new: for people without a GitHub account, who can paste it into a comment. And what you type right after the question opens isn't lost any more.

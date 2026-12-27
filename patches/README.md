@@ -753,3 +753,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0353 (2026-12-26): new, follow-up to 0300; win32u draws the buttons of its own title bars in the colour of the title's text, no
   longer in one grey that was hardly visible in the light look. Pressed ones get a rounded shade instead of an oval. In
   tests/misc/capbuttons.c, 22 of 27 states were wrong before, none after, at 96, 144 and 192 dpi. All apps in the light look.
+- 0354 (2026-12-27): new; comctl32's group boxes paint the margin around their title: from 7 pixels (scaled) on, 4 pixels wider
+  and 2 rows higher than the text. Lightroom Classic leaves this place to the control when it erases a page. The numbers are
+  Lightroom's (33 titles); the 7 pixels are also in Microsoft's .NET source, there without scaling. Windows itself isn't measured
+  yet. tests/misc/groupbox.c at 96, 144 and 192 dpi: all titles wrong before, none after. All pages of Lightroom Classic's
+  Preferences in the new and the old look, and five of Acrobat's.
+- 0355 (2026-12-27): new; the inside of etched lines (SS_ETCHEDHORZ, SS_ETCHEDVERT) gets the parent's brush, in comctl32 and
+  user32. It's empty until a program makes the control larger. tests/misc/etched.c: 24 of 32 wrong before, none after. Wine's
+  tests comctl32 button, static and misc, user32 static and dialog, uxtheme system with 0354 and 0355: the same as before.

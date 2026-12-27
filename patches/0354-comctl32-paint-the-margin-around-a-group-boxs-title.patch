@@ -1,0 +1,92 @@
+comctl32: Paint the margin around the title of a group box.
+
+Lightroom Classic erases the inside of its group boxes itself and leaves the place of the title to the control: it begins at 7
+pixels, scaled to the screen, and is 4 pixels wider and 2 rows higher than the text. Wine painted the text only, so scraps of the
+page shown before stayed beside and below nearly all titles in the Preferences.
+
+The title has this margin now, and the line of the frame ends 2 pixels before the text and starts again 2 pixels after it. Without
+a theme the text stays where it was (at 96 dpi), and its background reaches as far to the right and down.
+
+The numbers are the ones that Lightroom uses, for all 33 titles. The 7 pixels before the title are also in Microsoft's .NET source
+(GroupBoxRenderer.cs), there without scaling. What Windows itself paints isn't measured yet.
+
+Test: tests/misc/groupbox.c.
+
+--- a/dlls/comctl32_v6/button.c
++++ b/dlls/comctl32_v6/button.c
+@@ -2188,7 +2188,7 @@
+     rcFrame.top += (tm.tmHeight / 2) - 1;
+     DrawEdge (hDC, &rcFrame, EDGE_ETCHED, BF_RECT | ((style & BS_FLAT) ? BF_FLAT : 0));
+ 
+-    InflateRect(&labelRect, -7, 1);
++    InflateRect(&labelRect, -MulDiv(7, GetDpiForWindow(infoPtr->hwnd), USER_DEFAULT_SCREEN_DPI), 1);
+     dtFlags = BUTTON_CalcLayoutRects(infoPtr, hDC, &labelRect, &imageRect, &textRect);
+ 
+     if (dtFlags != (UINT)-1)
+@@ -2198,10 +2198,11 @@
+          * But Windows doesn't clip label's rect, so do I.
+          */
+ 
+-        /* There is 1-pixel margin at the left, right, and bottom */
++        /* There is 1-pixel margin at the left. On the right and below, the background reaches as far as in
++         * GB_ThemedPaint(), programs that erase the inside themselves count on it. */
+         labelRect.left--;
+-        labelRect.right++;
+-        labelRect.bottom++;
++        labelRect.right += 3;
++        labelRect.bottom += 2;
+         FillRect(hDC, &labelRect, hbr);
+         BUTTON_DrawLabel(infoPtr, hDC, dtFlags, &imageRect, &textRect);
+     }
+@@ -2922,7 +2923,7 @@
+ 
+ static void GB_ThemedPaint(HTHEME theme, const BUTTON_INFO *infoPtr, HDC hDC, int state, UINT dtFlags, BOOL focused)
+ {
+-    RECT clientRect, contentRect, labelRect, imageRect, textRect, bgRect;
++    RECT clientRect, contentRect, labelRect, imageRect, textRect, textBackRect, bgRect;
+     HRGN region, textRegion = NULL;
+     LOGFONTW lf;
+     HFONT font, hPrevFont = NULL;
+@@ -2962,16 +2963,30 @@
+     GetTextMetricsW(hDC, &textMetric);
+     bgRect.top += (textMetric.tmHeight / 2) - 1;
+ 
++    /* The frame shows 7 pixels, scaled to the screen, before the title. The background of the title reaches 2 pixels
++     * beyond the text on both sides and 2 rows below it: programs that erase the inside of a group box themselves
++     * leave this place to the control. */
++    style = GetWindowLongW(infoPtr->hwnd, GWL_STYLE);
+     labelRect = clientRect;
+-    InflateRect(&labelRect, -7, 1);
++    if (style & BS_PUSHLIKE)
++        InflateRect(&labelRect, -7, 1);
++    else
++        InflateRect(&labelRect, -MulDiv(7, GetDpiForWindow(infoPtr->hwnd), USER_DEFAULT_SCREEN_DPI) - 1, 1);
+     dtFlags = BUTTON_CalcLayoutRects(infoPtr, hDC, &labelRect, &imageRect, &textRect);
++    textBackRect = textRect;
+     if (dtFlags != (UINT)-1 && !show_image_only(infoPtr))
+     {
+-        textRegion = CreateRectRgnIndirect(&textRect);
++        if (!(style & BS_PUSHLIKE))
++        {
++            InflateRect(&textBackRect, 2, 0);
++            textBackRect.bottom += 2;
++            IntersectRect(&textBackRect, &textBackRect, &clientRect);
++            UnionRect(&textBackRect, &textBackRect, &textRect);
++        }
++        textRegion = CreateRectRgnIndirect(&textBackRect);
+         ExtSelectClipRgn(hDC, textRegion, RGN_DIFF);
+     }
+ 
+-    style = GetWindowLongW(infoPtr->hwnd, GWL_STYLE);
+     if (style & BS_PUSHLIKE)
+     {
+         part = BP_PUSHBUTTON;
+@@ -2993,7 +3008,7 @@
+             SelectClipRgn(hDC, textRegion);
+             DeleteObject(textRegion);
+         }
+-        FillRect(hDC, &textRect, brush ? brush : GetSysColorBrush(COLOR_BTNFACE));
++        FillRect(hDC, &textBackRect, brush ? brush : GetSysColorBrush(COLOR_BTNFACE));
+         BUTTON_DrawThemedLabel(infoPtr, hDC, dtFlags, &imageRect, &textRect, theme, part, state);
+     }
+ 

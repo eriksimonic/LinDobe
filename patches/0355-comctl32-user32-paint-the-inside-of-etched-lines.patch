@@ -1,0 +1,84 @@
+comctl32, user32: Paint the inside of etched lines.
+
+An etched line (SS_ETCHEDHORZ, SS_ETCHEDVERT) is the edge of its window, and the inside is empty. A program can make the control
+larger later: Lightroom Classic's separators are 3 pixels high on a scaled screen. Nobody painted the row between the two edges, so
+it showed scraps of the page before. Now it gets the brush that the parent has for the control (WM_CTLCOLORSTATIC).
+
+Test: tests/misc/etched.c.
+
+--- a/dlls/comctl32_v6/static.c
++++ b/dlls/comctl32_v6/static.c
+@@ -50,6 +50,7 @@
+ static void STATIC_PaintBitmapfn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style );
+ static void STATIC_PaintEnhMetafn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style );
+ static void STATIC_PaintEtchedfn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style );
++static void STATIC_PaintEtchedLinefn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style );
+ 
+ struct static_extra_info
+ {
+@@ -83,8 +84,8 @@
+     STATIC_PaintOwnerDrawfn, /* SS_OWNERDRAW */
+     STATIC_PaintBitmapfn,    /* SS_BITMAP */
+     STATIC_PaintEnhMetafn,   /* SS_ENHMETAFILE */
+-    NULL,                    /* SS_ETCHEDHORZ */
+-    NULL,                    /* SS_ETCHEDVERT */
++    STATIC_PaintEtchedLinefn, /* SS_ETCHEDHORZ */
++    STATIC_PaintEtchedLinefn, /* SS_ETCHEDVERT */
+     STATIC_PaintEtchedfn,    /* SS_ETCHEDFRAME */
+ };
+ 
+@@ -922,6 +923,16 @@
+     }
+ }
+ 
++/* The line itself is the edge of the window, and the inside is empty. A program that makes the control larger later
++ * (Lightroom Classic: 3 pixels on a scaled screen) gets the background there. */
++static void STATIC_PaintEtchedLinefn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style )
++{
++    RECT rc;
++
++    GetClientRect( hwnd, &rc );
++    FillRect( hdc, &rc, hbrush );
++}
++
+ static void STATIC_PaintEtchedfn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style )
+ {
+     RECT rc;
+--- a/dlls/user32/static.c
++++ b/dlls/user32/static.c
+@@ -46,6 +46,7 @@
+ static void STATIC_PaintBitmapfn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style );
+ static void STATIC_PaintEnhMetafn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style );
+ static void STATIC_PaintEtchedfn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style );
++static void STATIC_PaintEtchedLinefn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style );
+ 
+ static COLORREF color_3dshadow, color_3ddkshadow, color_3dhighlight;
+ 
+@@ -73,8 +74,8 @@
+     STATIC_PaintOwnerDrawfn, /* SS_OWNERDRAW */
+     STATIC_PaintBitmapfn,    /* SS_BITMAP */
+     STATIC_PaintEnhMetafn,   /* SS_ENHMETAFILE */
+-    NULL,                    /* SS_ETCHEDHORZ */
+-    NULL,                    /* SS_ETCHEDVERT */
++    STATIC_PaintEtchedLinefn, /* SS_ETCHEDHORZ */
++    STATIC_PaintEtchedLinefn, /* SS_ETCHEDVERT */
+     STATIC_PaintEtchedfn,    /* SS_ETCHEDFRAME */
+ };
+ 
+@@ -822,6 +823,16 @@
+ }
+ 
+ 
++/* The line itself is the edge of the window, and the inside is empty. A program that makes the control larger later
++ * (Lightroom Classic: 3 pixels on a scaled screen) gets the background there. */
++static void STATIC_PaintEtchedLinefn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style )
++{
++    RECT rc;
++
++    GetClientRect( hwnd, &rc );
++    FillRect( hdc, &rc, hbrush );
++}
++
+ static void STATIC_PaintEtchedfn( HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style )
+ {
+     RECT rc;
