@@ -778,3 +778,19 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   also gets its title and Close button, and the timer of the page before ends. tests/misc/taskpages.c: crashed before, 38 of 38
   checks right after, 32-bit and 64-bit. A .NET 10 program with three pages: 11 of 15 runs crashed before, 0 of 25 after. Wine's
   test comctl32 taskdialog: 2391 checks without a failure before and after.
+- 0359 (2026-12-27): new; an app that is already open comes to the front when the user opens a file with it or clicks it in the
+  menu again. A process that was started from outside of Wine after the last input may set the foreground window, and so may the
+  ones it starts and the ones it names with AllowSetForegroundWindow (a stub before) or sends a DDE command (Acrobat). An open app
+  that was itself started from outside may do it once the user has started another one with windows that way: Creative Cloud's
+  second start uses a pipe. On Windows Explorer starts them and is in the foreground; what DDE does there isn't measured yet.
+  tests/misc/handover.c and handover.py: 5 and 10 failures before, none after, with KDE's, GNOME's and Cinnamon's window managers.
+- 0360 (2026-12-27): new; WINE_QUOTE_FILES=1 puts quotes around full paths in the command line of a program that is started from
+  outside of Wine, as Explorer does. bin/lindobe sets it for the Adobe apps, not for `lindobe run`. An open Lightroom Classic looks
+  for them in the command line of its second start and ignored photos without a space in their path. tests/misc/cmdline.c.
+- 0361 (2026-12-27): new; ParseField no longer writes behind its buffer. The number of a file type's icon had room for five
+  characters, and behind them lay the handle of the open registry key: with -1001 shell32 closed another handle of the program,
+  and that for each such file in a list with icons (Wine's file dialogs, Bridge). Bridge waited forever for a thread at its end.
+  This may also have been the stray close that DXVK's thread handles are protected from since 2026-12-10. Longer numbers are read
+  whole: InDesign's documents have their icon. tests/misc/iconkey.c: 9 of 32 checks failed before, none after. On a server that
+  never gives out a handle twice, Photoshop's Open dialog with two After Effects projects and two InDesign documents closed four
+  handles that don't exist, Bridge three at its start, now none.

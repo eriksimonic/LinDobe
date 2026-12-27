@@ -1,0 +1,432 @@
+server, win32u, user32: Let an app that is already open come to the front when the user opens a file with it.
+
+A double click in a file manager or a click in the menu starts the app a second time. The second start hands its file to the
+running app and wants to bring it to the front, but Wine refused: only a program that has the foreground, or has received input
+after it, may change it. On Windows the file manager is such a program, and what it starts may change it as well. Here it usually
+runs outside of Wine. So the file opened behind the file manager, and a second click in the menu seemed to do nothing.
+
+Until the next input to a Windows program, these may set the foreground window now:
+ - a program that was started from outside of Wine after the last input, and the ones it starts,
+ - a program that was started from outside of Wine itself, once the user has started another one with windows that way. Creative
+   Cloud's second start tells the first one through a pipe, and that one comes to the front by itself,
+ - a program that one of those, or the one in the foreground, names with AllowSetForegroundWindow. That function did nothing,
+ - a program that gets a DDE command from one of those. Acrobat hands its files over like this.
+
+Programs in the background still can't come to the front by themselves. What Windows does with DDE isn't measured yet.
+
+Test: tests/misc/handover.c and handover.py: 5 and 10 failures before, none after, with the window managers of KDE, GNOME and
+Cinnamon.
+
+--- a/dlls/user32/win.c
++++ b/dlls/user32/win.c
+@@ -778,9 +778,7 @@
+  */
+ BOOL WINAPI AllowSetForegroundWindow( DWORD procid )
+ {
+-    /* FIXME: If Win98/2000 style SetForegroundWindow behavior is
+-     * implemented, then fix this function. */
+-    return TRUE;
++    return NtUserAllowSetForegroundWindow( procid );
+ }
+ 
+ 
+--- a/dlls/win32u/input.c
++++ b/dlls/win32u/input.c
+@@ -2554,6 +2554,22 @@
+     return set_focus_window( hwnd );
+ }
+ 
++/**********************************************************************
++ *           NtUserAllowSetForegroundWindow  (win32u.@)
++ */
++BOOL WINAPI NtUserAllowSetForegroundWindow( DWORD pid )
++{
++    BOOL ret;
++
++    SERVER_START_REQ( allow_set_foreground_window )
++    {
++        req->pid = pid;
++        ret = !wine_server_call_err( req );
++    }
++    SERVER_END_REQ;
++    return ret;
++}
++
+ /*****************************************************************
+  *           NtUserSetForegroundWindow  (win32u.@)
+  */
+--- a/dlls/win32u/main.c
++++ b/dlls/win32u/main.c
+@@ -1171,6 +1171,11 @@
+     SYSCALL_FUNC( NtUserAddClipboardFormatListener );
+ }
+ 
++BOOL SYSCALL_API NtUserAllowSetForegroundWindow( DWORD pid )
++{
++    SYSCALL_FUNC( NtUserAllowSetForegroundWindow );
++}
++
+ ULONG SYSCALL_API NtUserAlterWindowStyle( HWND hwnd, UINT mask, UINT style )
+ {
+     SYSCALL_FUNC( NtUserAlterWindowStyle );
+--- a/dlls/win32u/win32syscalls.h
++++ b/dlls/win32u/win32syscalls.h
+@@ -798,7 +798,7 @@
+     SYSCALL_ENTRY( 0x131a, NtUserAddClipboardFormatListener, 4 ) \
+     SYSCALL_ENTRY( 0x131b, NtUserAddVisualIdentifier, 0 ) \
+     SYSCALL_ENTRY( 0x131c, NtUserAllowForegroundActivation, 0 ) \
+-    SYSCALL_ENTRY( 0x131d, NtUserAllowSetForegroundWindow, 0 ) \
++    SYSCALL_ENTRY( 0x131d, NtUserAllowSetForegroundWindow, 4 ) \
+     SYSCALL_ENTRY( 0x131e, NtUserAlterWindowStyle, 12 ) \
+     SYSCALL_ENTRY( 0x131f, NtUserApplyWindowAction, 0 ) \
+     SYSCALL_ENTRY( 0x1320, NtUserArrangeIconicWindows, 4 ) \
+@@ -2340,7 +2340,7 @@
+     SYSCALL_ENTRY( 0x131a, NtUserAddClipboardFormatListener, 8 ) \
+     SYSCALL_ENTRY( 0x131b, NtUserAddVisualIdentifier, 0 ) \
+     SYSCALL_ENTRY( 0x131c, NtUserAllowForegroundActivation, 0 ) \
+-    SYSCALL_ENTRY( 0x131d, NtUserAllowSetForegroundWindow, 0 ) \
++    SYSCALL_ENTRY( 0x131d, NtUserAllowSetForegroundWindow, 8 ) \
+     SYSCALL_ENTRY( 0x131e, NtUserAlterWindowStyle, 24 ) \
+     SYSCALL_ENTRY( 0x131f, NtUserApplyWindowAction, 0 ) \
+     SYSCALL_ENTRY( 0x1320, NtUserArrangeIconicWindows, 8 ) \
+@@ -3671,7 +3671,6 @@
+     SYSCALL_STUB( NtUserAcquireInteractiveControlBackgroundAccess ) \
+     SYSCALL_STUB( NtUserAddVisualIdentifier ) \
+     SYSCALL_STUB( NtUserAllowForegroundActivation ) \
+-    SYSCALL_STUB( NtUserAllowSetForegroundWindow ) \
+     SYSCALL_STUB( NtUserApplyWindowAction ) \
+     SYSCALL_STUB( NtUserAutoPromoteMouseInPointer ) \
+     SYSCALL_STUB( NtUserAutoRotateScreen ) \
+--- a/dlls/win32u/win32u.spec
++++ b/dlls/win32u/win32u.spec
+@@ -796,7 +796,7 @@
+ @ stdcall -syscall NtUserAddClipboardFormatListener(long)
+ @ stub -syscall NtUserAddVisualIdentifier
+ @ stub -syscall NtUserAllowForegroundActivation
+-@ stub -syscall NtUserAllowSetForegroundWindow
++@ stdcall -syscall NtUserAllowSetForegroundWindow(long)
+ @ stdcall -syscall NtUserAlterWindowStyle(ptr long long)
+ @ stub -syscall NtUserApplyWindowAction
+ @ stdcall -syscall NtUserArrangeIconicWindows(long)
+--- a/dlls/wow64win/user.c
++++ b/dlls/wow64win/user.c
+@@ -1542,6 +1542,13 @@
+     return NtUserAddClipboardFormatListener( hwnd );
+ }
+ 
++NTSTATUS WINAPI wow64_NtUserAllowSetForegroundWindow( UINT *args )
++{
++    DWORD pid = get_ulong( &args );
++
++    return NtUserAllowSetForegroundWindow( pid );
++}
++
+ NTSTATUS WINAPI wow64_NtUserAlterWindowStyle( UINT *args )
+ {
+     HWND hwnd = get_handle( &args );
+--- a/include/ntuser.h
++++ b/include/ntuser.h
+@@ -761,6 +761,7 @@
+ 
+ W32KAPI HKL     WINAPI NtUserActivateKeyboardLayout( HKL layout, UINT flags );
+ W32KAPI BOOL    WINAPI NtUserAddClipboardFormatListener( HWND hwnd );
++W32KAPI BOOL    WINAPI NtUserAllowSetForegroundWindow( DWORD pid );
+ W32KAPI ULONG   WINAPI NtUserAlterWindowStyle( HWND hwnd, UINT mask, UINT style );
+ W32KAPI UINT    WINAPI NtUserArrangeIconicWindows( HWND parent );
+ W32KAPI UINT    WINAPI NtUserAssociateInputContext( HWND hwnd, HIMC ctx, ULONG flags );
+--- a/include/wine/server_protocol.h
++++ b/include/wine/server_protocol.h
+@@ -4408,6 +4408,17 @@
+ };
+ 
+ 
++struct allow_set_foreground_window_request
++{
++    struct request_header __header;
++    process_id_t   pid;
++};
++struct allow_set_foreground_window_reply
++{
++    struct reply_header __header;
++};
++
++
+ struct set_focus_window_request
+ {
+     struct request_header __header;
+@@ -6514,6 +6525,7 @@
+     REQ_get_key_state,
+     REQ_set_key_state,
+     REQ_set_foreground_window,
++    REQ_allow_set_foreground_window,
+     REQ_set_focus_window,
+     REQ_set_active_window,
+     REQ_set_capture_window,
+@@ -6833,6 +6845,7 @@
+     struct get_key_state_request get_key_state_request;
+     struct set_key_state_request set_key_state_request;
+     struct set_foreground_window_request set_foreground_window_request;
++    struct allow_set_foreground_window_request allow_set_foreground_window_request;
+     struct set_focus_window_request set_focus_window_request;
+     struct set_active_window_request set_active_window_request;
+     struct set_capture_window_request set_capture_window_request;
+@@ -7150,6 +7163,7 @@
+     struct get_key_state_reply get_key_state_reply;
+     struct set_key_state_reply set_key_state_reply;
+     struct set_foreground_window_reply set_foreground_window_reply;
++    struct allow_set_foreground_window_reply allow_set_foreground_window_reply;
+     struct set_focus_window_reply set_focus_window_reply;
+     struct set_active_window_reply set_active_window_reply;
+     struct set_capture_window_reply set_capture_window_reply;
+@@ -7268,6 +7282,6 @@
+     struct alpc_create_port_reply alpc_create_port_reply;
+ };
+ 
+-#define SERVER_PROTOCOL_VERSION 973
++#define SERVER_PROTOCOL_VERSION 974
+ 
+ #endif /* __WINE_WINE_SERVER_PROTOCOL_H */
+--- a/server/process.c
++++ b/server/process.c
+@@ -68,6 +68,7 @@
+ 
+ static struct list process_list = LIST_INIT(process_list);
+ static int running_processes, user_processes;
++timeout_t last_opened_time;                    /* monotonic time when a program with windows was last started from outside */
+ static struct event *shutdown_event;           /* signaled when shutdown starts */
+ static struct timeout_user *shutdown_timeout;  /* timeout for server shutdown */
+ static int shutdown_stage;  /* current stage in the shutdown process */
+@@ -604,6 +605,7 @@
+     }
+     process->sync            = NULL;
+     process->parent_id       = 0;
++    process->opened_time     = parent ? parent->opened_time : monotonic_time;
+     process->debug_obj       = NULL;
+     process->debug_event     = NULL;
+     process->handles         = NULL;
+@@ -1438,7 +1440,10 @@
+     set_process_startup_state( process, STARTUP_DONE );
+ 
+     if (process->image_info.subsystem != IMAGE_SUBSYSTEM_WINDOWS_CUI)
++    {
+         process->idle_event = create_event( NULL, empty_str, 0, 1, 0, NULL );
++        last_opened_time = max( last_opened_time, process->opened_time );
++    }
+     if (process->debug_obj) set_process_debug_flag( process, 1 );
+     reply->suspend = (current->suspend || process->suspend);
+ }
+--- a/server/process.h
++++ b/server/process.h
+@@ -56,6 +56,7 @@
+     int                  running_threads; /* number of threads running in this process */
+     int                  user_threads;    /* number of user threads running in this process */
+     timeout_t            start_time;      /* absolute time at process start */
++    timeout_t            opened_time;     /* monotonic time when it, or the parent it goes back to, was started from outside */
+     timeout_t            end_time;        /* absolute time at process end */
+     affinity_t           affinity;        /* process affinity mask */
+     int                  priority;        /* priority class */
+@@ -94,6 +95,8 @@
+ 
+ /* process functions */
+ 
++extern timeout_t last_opened_time;  /* monotonic time when a program with windows was last started from outside */
++
+ extern unsigned int alloc_ptid( void *ptr );
+ extern void free_ptid( unsigned int id );
+ extern void *get_ptid_entry( unsigned int id );
+--- a/server/protocol.def
++++ b/server/protocol.def
+@@ -3214,6 +3214,11 @@
+     int            send_msg_new;  /* whether we have to send a msg to the new window */
+ @END
+ 
++/* Allow a process to set the foreground window */
++@REQ(allow_set_foreground_window)
++    process_id_t   pid;           /* id of the process, ~0 for all */
++@END
++
+ /* Set the current thread focus window */
+ @REQ(set_focus_window)
+     user_handle_t  handle;        /* handle to the focus window */
+--- a/server/queue.c
++++ b/server/queue.c
+@@ -34,6 +34,7 @@
+ #include "wingdi.h"
+ #include "winuser.h"
+ #include "winternl.h"
++#include "dde.h"
+ #include "ntuser.h"
+ #include "hidusage.h"
+ #include "kbd.h"
+@@ -2057,6 +2058,39 @@
+            desktop->foreground_pid == current->process->parent_id;
+ }
+ 
++/* check whether the current process may set the foreground window */
++static int can_set_foreground( struct desktop *desktop )
++{
++    struct process *process = current->process;
++    struct thread_input *input = current->queue ? current->queue->input : NULL;
++    timeout_t last_input;
++
++    if (is_current_process_foreground( desktop ) || !desktop->foreground_input) return 1;
++
++    last_input = desktop->foreground_input->user_time;
++    if (input && input->user_time >= last_input) return 1;
++
++    /* The user has opened this program since the last input: a second start of an app brings the running one to the front.
++     * On Windows Explorer has started it and is in the foreground; here it often is a file manager outside of Wine. */
++    if (process->opened_time > last_input) return 1;
++
++    /* such a program, or one that has the foreground, has allowed it */
++    if ((desktop->allowed_pid == process->id || desktop->allowed_pid == ~0) && desktop->allowed_time >= last_input) return 1;
++
++    /* The user has opened another program since then, which may have told this one by other means, as Creative Cloud does
++     * with a pipe. On Windows Explorer has started them both. */
++    return !process->parent_id && last_opened_time > last_input;
++}
++
++/* let another process set the foreground window until the next input, if the current one may do so itself */
++static int allow_set_foreground( struct desktop *desktop, process_id_t pid )
++{
++    if (!can_set_foreground( desktop )) return 0;
++    desktop->allowed_pid = pid;
++    desktop->allowed_time = monotonic_time;
++    return 1;
++}
++
+ /* user32 reserves 1 & 2 for winemouse and winekeyboard,
+  * keep this in sync with user_private.h */
+ #define WINE_MOUSE_HANDLE 1
+@@ -3282,6 +3316,10 @@
+             return;
+         }
+ 
++        /* a second start hands its file to the running app, which then comes to the front by itself, e.g. Acrobat */
++        if (msg->msg == WM_DDE_EXECUTE && thread->process != current->process && recv_queue->input)
++            allow_set_foreground( recv_queue->input->desktop, thread->process->id );
++
+         switch(msg->type)
+         {
+         case MSG_OTHER_PROCESS:
+@@ -3924,8 +3962,7 @@
+     if (set_foreground && !req->internal)
+     {
+         /* allow a process to set foreground after changing desktop, or each window to be set foreground at least once */
+-        if (!is_current_process_foreground( desktop ) && queue->input && desktop->foreground_input &&
+-            queue->input->user_time < desktop->foreground_input->user_time)
++        if (!can_set_foreground( desktop ))
+         {
+             set_error( STATUS_ACCESS_DENIED );
+             goto done;
+@@ -3942,6 +3979,23 @@
+     release_object( desktop );
+ }
+ 
++
++/* allow a process to set the foreground window */
++DECL_HANDLER(allow_set_foreground_window)
++{
++    struct desktop *desktop;
++    struct process *process;
++
++    if (req->pid != ~0)
++    {
++        if (!(process = get_process_from_id( req->pid ))) return;
++        release_object( process );
++    }
++    if (!(desktop = get_thread_desktop( current, 0 ))) return;
++    if (!allow_set_foreground( desktop, req->pid )) set_error( STATUS_ACCESS_DENIED );
++    release_object( desktop );
++}
++
+ 
+ /* set the current thread focus window */
+ DECL_HANDLER(set_focus_window)
+--- a/server/request_handlers.h
++++ b/server/request_handlers.h
+@@ -203,6 +203,7 @@
+ DECL_HANDLER(get_key_state);
+ DECL_HANDLER(set_key_state);
+ DECL_HANDLER(set_foreground_window);
++DECL_HANDLER(allow_set_foreground_window);
+ DECL_HANDLER(set_focus_window);
+ DECL_HANDLER(set_active_window);
+ DECL_HANDLER(set_capture_window);
+@@ -519,6 +520,7 @@
+     (req_handler)req_get_key_state,
+     (req_handler)req_set_key_state,
+     (req_handler)req_set_foreground_window,
++    (req_handler)req_allow_set_foreground_window,
+     (req_handler)req_set_focus_window,
+     (req_handler)req_set_active_window,
+     (req_handler)req_set_capture_window,
+@@ -1786,6 +1788,8 @@
+ C_ASSERT( offsetof(struct set_foreground_window_reply, send_msg_old) == 12 );
+ C_ASSERT( offsetof(struct set_foreground_window_reply, send_msg_new) == 16 );
+ C_ASSERT( sizeof(struct set_foreground_window_reply) == 24 );
++C_ASSERT( offsetof(struct allow_set_foreground_window_request, pid) == 12 );
++C_ASSERT( sizeof(struct allow_set_foreground_window_request) == 16 );
+ C_ASSERT( offsetof(struct set_focus_window_request, handle) == 12 );
+ C_ASSERT( sizeof(struct set_focus_window_request) == 16 );
+ C_ASSERT( offsetof(struct set_focus_window_reply, previous) == 8 );
+--- a/server/request_trace.h
++++ b/server/request_trace.h
+@@ -2283,6 +2283,11 @@
+     fprintf( stderr, ", send_msg_new=%d", req->send_msg_new );
+ }
+ 
++static void dump_allow_set_foreground_window_request( const struct allow_set_foreground_window_request *req )
++{
++    fprintf( stderr, " pid=%04x", req->pid );
++}
++
+ static void dump_set_focus_window_request( const struct set_focus_window_request *req )
+ {
+     fprintf( stderr, " handle=%08x", req->handle );
+@@ -3772,6 +3777,7 @@
+     (dump_func)dump_get_key_state_request,
+     (dump_func)dump_set_key_state_request,
+     (dump_func)dump_set_foreground_window_request,
++    (dump_func)dump_allow_set_foreground_window_request,
+     (dump_func)dump_set_focus_window_request,
+     (dump_func)dump_set_active_window_request,
+     (dump_func)dump_set_capture_window_request,
+@@ -4088,6 +4094,7 @@
+     (dump_func)dump_get_key_state_reply,
+     NULL,
+     (dump_func)dump_set_foreground_window_reply,
++    NULL,
+     (dump_func)dump_set_focus_window_reply,
+     (dump_func)dump_set_active_window_reply,
+     (dump_func)dump_set_capture_window_reply,
+@@ -4404,6 +4411,7 @@
+     "get_key_state",
+     "set_key_state",
+     "set_foreground_window",
++    "allow_set_foreground_window",
+     "set_focus_window",
+     "set_active_window",
+     "set_capture_window",
+--- a/server/user.h
++++ b/server/user.h
+@@ -80,6 +80,8 @@
+     struct timeout_user *close_timeout;    /* timeout before closing the desktop */
+     struct thread_input *foreground_input; /* thread input of foreground thread */
+     process_id_t         foreground_pid;   /* id of the foreground process */
++    process_id_t         allowed_pid;      /* id of the process that may take the foreground next, ~0 for all */
++    timeout_t            allowed_time;     /* monotonic time when it was allowed to, valid until the next input */
+     unsigned int         users;            /* processes and threads using this desktop */
+     unsigned char        alt_pressed;      /* last key press was Alt (used to determine msg on release) */
+     struct key_repeat    key_repeat;       /* key auto-repeat */
+--- a/server/winstation.c
++++ b/server/winstation.c
+@@ -279,6 +279,8 @@
+     desktop->close_timeout = NULL;
+     desktop->foreground_input = NULL;
+     desktop->foreground_pid = 0;
++    desktop->allowed_pid = 0;
++    desktop->allowed_time = 0;
+     desktop->users = 0;
+     desktop->clip_flags = 0;
+     desktop->cursor_win = 0;

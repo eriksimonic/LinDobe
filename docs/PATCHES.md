@@ -315,6 +315,9 @@ to WineHQ; help with that is very welcome.
 | 0356 | win32u, winex11, user32, wow64win | A picture drawn by the graphics card is on the screen at once, also when another process draws it, when the program is busy, and at the end of a quick sequence. Panels of extensions and Creative Cloud's pages showed the state before until the next change |
 | 0357 | winex11 | After Effects' panels are no longer squeezed, with a black strip beside them, after a change of the workspace |
 | 0358 | comctl32 | Programs whose dialogs turn pages no longer crash, .NET programs with a TaskDialog of several pages for example |
+| 0359 | server, win32u, user32, wow64win | An app that is already open comes to the front when you open a file with it from the file manager or click it in the menu again |
+| 0360 | ntdll | An open Lightroom Classic takes a photo from the file manager, also when its path has no space |
+| 0361 | shell32 | Lists of files with icons, in Bridge and Wine's Open dialog for example, no longer close another file, event or thread of the app. InDesign's documents have their icon |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
@@ -324,6 +327,6 @@ DXVK (patches-deps): `dxvk-3.1.1-flush-deferred-clears-before-external-rendering
 
 DXVK (patches-deps): `dxvk-3.1.1-device-lost-wake-waiters.patch` wakes threads waiting in Present or Map when the GPU device is lost. After Effects froze after a layout reset instead of reporting the GPU error and offering to save. Tests: tests/misc/presentlost.c, tests/misc/maplost.c.
 
-DXVK (patches-deps): `dxvk-3.1.1-thread-handle-protect-and-join-without-throw.patch` protects DXVK's thread handles from stray closes and logs instead of aborting when joining a thread fails. After Effects ended once in about 60 runs with "Joining thread failed"; defensive, the cause is not proven.
+DXVK (patches-deps): `dxvk-3.1.1-thread-handle-protect-and-join-without-throw.patch` protects DXVK's thread handles from stray closes and logs instead of aborting when joining a thread fails. After Effects ended once in about 60 runs with "Joining thread failed"; defensive, the cause is not proven. Wine's shell32 did close wrong handles, see 0361.
 
 vkd3d-proton (patches-deps): `vkd3d-proton-3.0.1-keep-allocator-for-closed-lists.patch` lets a closed command list hold its command allocator until the list is reset or released. Illustrator's enhanced Image Trace, also run by Concept to Vector, released the allocator between Close() and ExecuteCommandLists(); the Vulkan command pool was destroyed and freed command buffers were submitted, so Illustrator crashed and hung on exit (#81).

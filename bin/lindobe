@@ -322,6 +322,9 @@ if [ "$exe" = "$WINEPREFIX/drive_c/Program Files/Mister Horse Product Manager/Pr
 fi
 own_folder=$(aw_pureraw_folder "$exe")
 [ -z "$own_folder" ] || cd "$own_folder" || exit 1
+# Explorer writes quotes around each file that it opens an app with, and a Lightroom Classic that is open already ignores a
+# photo without them. Your own programs (lindobe run) may read their command line without expecting any.
+[ "$cmd" = run ] || export WINE_QUOTE_FILES=1
 wine "$exe" "${args[@]}" > "$log" 2>&1
 rc=$?
 # Adobe's background helpers outlive the app: AdobeIPCBroker.exe (started with every app) stays running after the

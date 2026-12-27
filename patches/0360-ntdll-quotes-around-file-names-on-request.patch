@@ -1,0 +1,47 @@
+ntdll: Put quotes around file names in the command line on request.
+
+Explorer writes quotes around every file that it opens a program with. Wine's loader builds the command line of the first process
+from single arguments and puts them only around those with a space. For a program that splits its command line both are the same.
+Lightroom Classic hands the whole line from its second start to the one that is open, and that one looks for the quotes: a photo
+without a space in its path was ignored.
+
+With WINE_QUOTE_FILES=1 each full path gets them. LinDobe's launcher sets it for the Adobe apps, not for other programs, because
+some read the command line themselves and don't expect any.
+
+Test: tests/misc/cmdline.c.
+
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -1451,6 +1451,23 @@
+ 
+ 
+ /***********************************************************************
++ *           needs_quotes
++ *
++ * Explorer writes quotes around every file that it opens a program with, and a program that is already open may get this
++ * command line from its second start and look for them. Other programs read their command line without expecting any, so
++ * file names without a space get them only on request.
++ */
++static BOOL needs_quotes( const WCHAR *arg )
++{
++    const char *env;
++
++    if (!*arg || wcschr( arg, ' ' ) || wcschr( arg, '\t' )) return TRUE;
++    if (!(env = getenv( "WINE_QUOTE_FILES" )) || !atoi( env )) return FALSE;
++    return (arg[1] == ':' && arg[2] == '\\') || (arg[0] == '\\' && arg[1] == '\\');
++}
++
++
++/***********************************************************************
+  *           build_command_line
+  *
+  * Build the command line of a process from the argv array.
+@@ -1491,7 +1508,7 @@
+         WCHAR *a;
+ 
+         /* check for quotes and spaces in this argument (first arg is always quoted) */
+-        has_space = (arg == wargv) || !**arg || wcschr( *arg, ' ' ) || wcschr( *arg, '\t' );
++        has_space = (arg == wargv) || needs_quotes( *arg );
+         has_quote = wcschr( *arg, '"' ) != NULL;
+ 
+         /* now transfer it to the command line */
