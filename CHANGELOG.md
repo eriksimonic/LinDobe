@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.3 - 2026-12-27
 
 - **Plug-in packages open with a double-click.** LinDobe shows what is in a `.ccx` or `.zxp` file and asks, then Adobe's own installer puts it in place. In a terminal: `lindobe plugin`. The new page [Plug-ins and presets](docs/PLUGINS.md) also covers the other kinds of plug-ins.
 - **Photoshop's brushes, actions, patterns, gradients, styles and shapes open with a double-click, too.** Files of other programs with the same endings keep theirs.
