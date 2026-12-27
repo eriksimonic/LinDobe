@@ -7,6 +7,7 @@
 - **Pictures are up to date at once.** Panels of extensions and Creative Cloud's pages often showed the state before your last click until you moved the mouse. The same happened to previews while an app was busy, and to the last picture of a quick sequence (patch 0356).
 - **After Effects' panels fill their place after a change of the workspace.** Some were squeezed beside a black strip until something in them changed, and the title of the Properties panel could be a row of bars (patch 0357 and a fix from DXVK 3.2).
 - **Fixes in LinDobe's DXVK also reach you when you start the apps from the menu.** This file lies in your prefix, and after an update only LinDobe's window and `lindobe setup` renewed it. Now the start of an app does it, too. A DXVK that you installed yourself stays.
+- **Programs whose dialogs turn pages no longer crash.** That can happen with your own C# or VB.NET program when it shows a .NET TaskDialog with several pages (patch 0358).
 - **No more scraps of text in Lightroom Classic's Preferences.** After a change of the page, bits of the previous one stayed beside and below the titles of the frames and in the separator lines (patches 0354 and 0355).
 
 ## 0.9.2 - 2026-12-27

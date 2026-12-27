@@ -314,6 +314,7 @@ to WineHQ; help with that is very welcome.
 | 0355 | comctl32, user32 | Separator lines in Lightroom Classic's Preferences no longer show scraps of the previous page |
 | 0356 | win32u, winex11, user32, wow64win | A picture drawn by the graphics card is on the screen at once, also when another process draws it, when the program is busy, and at the end of a quick sequence. Panels of extensions and Creative Cloud's pages showed the state before until the next change |
 | 0357 | winex11 | After Effects' panels are no longer squeezed, with a black strip beside them, after a change of the workspace |
+| 0358 | comctl32 | Programs whose dialogs turn pages no longer crash, .NET programs with a TaskDialog of several pages for example |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
