@@ -9,7 +9,9 @@ have can be debugged. **Reports are opt-in and you see each one before it is sen
 - LinDobe and Wine versions, the downloaded translation layers (DXVK, vkd3d-proton,
   nvidia-libs) and the names of the Adobe apps installed in your prefix;
 - distribution, kernel, desktop and session type (Wayland/X11);
-- CPU model, amount of RAM, GPU models, NVIDIA driver and Mesa versions, Vulkan devices;
+- CPU model, amount of RAM, GPU models, and the Vulkan and OpenCL devices with their driver
+  versions; with an AMD card also its chip (`gfx1033`, for example) and whether `/dev/kfd`,
+  which its OpenCL needs, can be used;
 - which app was run, its exit code and how long it ran, and whether it crashed;
 - your own note, if you add one (`--note "what I was doing"`);
 - the last ~120 lines of that run's Wine log (error lines; informational lines removed).
@@ -33,7 +35,11 @@ lindobe report --log ~/.local/share/lindobe/logs/premiere-20261005-101500.log
 - With the GitHub CLI logged in (`gh auth login`), the report is filed as an issue
   labelled `report`, under your GitHub account.
 - Without it, your browser opens a pre-filled issue page; review it and click
-  *Submit new issue*.
+  *Submit new issue*. GitHub takes only about 2500 characters that way, so the log is
+  missing there. To add it, drop the report's file into the text field. If you came from
+  the LinDobe window, the whole report is in your clipboard: paste it over the text.
+- **No GitHub account?** In the LinDobe window, *Copy* puts the report into the clipboard,
+  short enough for a comment on Reddit. Paste it where we talk.
 
 ## Automatic reports after crashes
 
