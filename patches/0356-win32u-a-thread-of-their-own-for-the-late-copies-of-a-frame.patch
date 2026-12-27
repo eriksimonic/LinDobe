@@ -1,0 +1,469 @@
+win32u: Give the late copies of a frame a thread of their own.
+
+A child window that is drawn with Vulkan or Direct3D has its picture copied into the main window right after each present, and
+again a few times later, because the graphics card may finish the frame after the present (0211). The window's own thread made
+these late copies, or the next present did. So the picture stayed one frame behind until the next one came
+ - in windows that another process draws: Chromium has a process of its own that draws into a window of the browser process
+   (Creative Cloud, the panels of Adobe extensions),
+ - while the window's thread was busy and another one showed a preview or the progress,
+ - at the end of a fast sequence, which got only one early copy.
+
+The copies have a thread of their own now. It starts with the first copy and ends after 5 seconds without work. A surface that
+comes to rest is copied twice more, 40 and 290 ms after its last present.
+
+The first frame of a new swapchain could be lost as well: the window is redirected on Wine's connection to the X server, and the
+driver presents on another one. Now the redirection is complete before the driver knows the window.
+
+Test: tests/misc/lateframes.c and lateframes.py. In these cases 0.9.2 showed 114 of 200 frames wrong, with this patch 0 of 1200 are.
+
+--- a/dlls/user32/user_main.c
++++ b/dlls/user32/user_main.c
+@@ -165,6 +165,20 @@
+     return LdrLoadDll( L"c:\\windows\\system32", 0, &str, &module );
+ }
+ 
++static DWORD WINAPI surface_thread( void *arg )
++{
++    return NtUserCallNoParam( NtUserCallNoParam_RunSurfaceCopies );
++}
++
++static NTSTATUS WINAPI User32StartSurfaceThread( void *args, ULONG size )
++{
++    HANDLE thread = CreateThread( NULL, 0, surface_thread, NULL, 0, NULL );
++
++    if (!thread) return STATUS_UNSUCCESSFUL;
++    CloseHandle( thread );
++    return STATUS_SUCCESS;
++}
++
+ static NTSTATUS WINAPI User32UnpackDDEMessage( void *args, ULONG size )
+ {
+     const struct unpack_dde_message_params *params = args;
+--- a/dlls/win32u/message.c
++++ b/dlls/win32u/message.c
+@@ -2274,9 +2274,6 @@
+     case WM_WINE_SETPIXELFORMAT:
+         set_window_pixel_format( hwnd, wparam, lparam );
+         return 0;
+-    case WM_WINE_CLIENT_SURFACE_RECOPY:
+-        client_surface_run_scheduled();  /* the wait that follows is capped at the next due copy */
+-        return 0;
+     case WM_WINE_TRACKMOUSEEVENT:
+     {
+         TRACKMOUSEEVENT info;
+@@ -3438,38 +3435,8 @@
+     process_driver_events( QS_ALLINPUT, wake_mask, changed_mask );
+     if (!(changed_mask & QS_SMRESULT) && (event = get_user_thread_info()->idle_event)) NtSetEvent( event, NULL );
+ 
+-    for (;;)
+-    {
+-        /* run the scheduled offscreen copies that are due and wake up in time for the next one */
+-        LARGE_INTEGER cap, *wait_abs = abs;
+-        DWORD next = timeout ? client_surface_run_scheduled() : INFINITE;
+-        BOOL capped = FALSE;
+-
+-        if (next != INFINITE)
+-        {
+-            NtQuerySystemTime( &now );
+-            cap.QuadPart = now.QuadPart + (LONGLONG)next * 10000;
+-            if (!abs || cap.QuadPart < abs->QuadPart)
+-            {
+-                wait_abs = &cap;
+-                capped = TRUE;
+-            }
+-        }
+-
+-        do ret = NtWaitForMultipleObjects( count, handles, type, !!(flags & MWMO_ALERTABLE), wait_abs );
+-        while (ret == count - 1 && !process_driver_events( QS_ALLINPUT, wake_mask, changed_mask ));
+-
+-        if (!capped || ret != STATUS_TIMEOUT) break;
+-        if (abs)
+-        {
+-            NtQuerySystemTime( &now );
+-            if (now.QuadPart >= abs->QuadPart)
+-            {
+-                client_surface_run_scheduled();
+-                break;
+-            }
+-        }
+-    }
++    do ret = NtWaitForMultipleObjects( count, handles, type, !!(flags & MWMO_ALERTABLE), abs );
++    while (ret == count - 1 && !process_driver_events( QS_ALLINPUT, wake_mask, changed_mask ));
+ 
+     if (HIWORD(ret)) /* is it an error code? */
+     {
+--- a/dlls/win32u/spy.c
++++ b/dlls/win32u/spy.c
+@@ -1127,7 +1127,7 @@
+     "CCM_SETNOTIFYWINDOW"
+ };
+ 
+-#define SPY_MAX_WINEMSGNUM   (WM_WINE_CLIENT_SURFACE_RECOPY - WM_WINE_DESTROYWINDOW)
++#define SPY_MAX_WINEMSGNUM   (WM_WINE_SETPIXELFORMAT - WM_WINE_DESTROYWINDOW)
+ static const char * const WINEMessageTypeNames[SPY_MAX_WINEMSGNUM + 1] =
+ {
+     "WM_WINE_DESTROYWINDOW",
+@@ -1144,7 +1144,6 @@
+     "WM_WINE_UPDATEWINDOWSTATE",
+     "WM_WINE_TRACKMOUSEEVENT",
+     "WM_WINE_SETPIXELFORMAT",
+-    "WM_WINE_CLIENT_SURFACE_RECOPY",
+ };
+ 
+ #define SPY_MAX_WINE_DRIVER_MSGNUM (WM_WINE_SETCURSOR - WM_WINE_CLIPCURSOR)
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -7643,6 +7643,10 @@
+         display_mode_changed( FALSE );
+         return TRUE;
+ 
++    case NtUserCallNoParam_RunSurfaceCopies:
++        client_surface_copy_loop();
++        return 0;
++
+     /* temporary exports */
+     case NtUserExitingThread:
+         exiting_thread_id = GetCurrentThreadId();
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -2322,8 +2322,6 @@
+ 
+     TRACE( "queue %p, present_info %p\n", queue, present_info );
+ 
+-    client_surface_run_scheduled();  /* offscreen copies that came due */
+-
+     if (present_info->swapchainCount > ARRAY_SIZE(swapchains_buffer) &&
+         !(swapchains = malloc( present_info->swapchainCount * sizeof(*swapchains) )))
+         return VK_ERROR_OUT_OF_HOST_MEMORY;
+@@ -2414,7 +2412,8 @@
+      * later copy with no new present showed the new one). These late copies are scheduled,
+      * not waited for here: DXVK presents every swapchain of a device from one thread, and a
+      * wait or sleep at each present delayed every other swapchain (After Effects' ~40 panels
+-     * appeared one after another). */
++     * appeared one after another). The last of them come when no other present followed: the
++     * end of a fast sequence, or a frame that a busy GPU finished late, stayed one behind. */
+     if (res >= VK_SUCCESS)
+     {
+         static int delay_us = -1;
+@@ -2437,7 +2436,7 @@
+             if (ids && i < ids->swapchainCount && ids->pPresentIds) id = ids->pPresentIds[i];
+             else if (ids2 && i < ids2->swapchainCount && ids2->pPresentIds) id = ids2->pPresentIds[i];
+ 
+-            if (id) client_surface_schedule_present( swapchain->surface->client, 3 );
++            if (id) client_surface_schedule_present( swapchain->surface->client, 3, FALSE );
+             if (now - swapchain->last_present > 25) recopy = TRUE;
+             swapchain->last_present = now;
+ 
+@@ -2445,12 +2444,12 @@
+                                                   app_present_modes[i] : swapchain->app_mode ))
+                 pace_offscreen_present_grid( swapchain );
+         }
+-        for (uint32_t i = 0; recopy && delay_ms && i < present_info->swapchainCount; i++)
++        for (uint32_t i = 0; delay_ms && i < present_info->swapchainCount; i++)
+         {
+             struct swapchain *swapchain = swapchain_from_handle( client_swapchains[i] );
+             if (!swapchain->surface->client->offscreen) continue;
+-            client_surface_schedule_present( swapchain->surface->client, delay_ms );
+-            client_surface_schedule_present( swapchain->surface->client, 4 * delay_ms );
++            if (recopy) client_surface_schedule_present( swapchain->surface->client, delay_ms, FALSE );
++            client_surface_schedule_present( swapchain->surface->client, 4 * delay_ms, TRUE );
+         }
+     }
+ 
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -363,8 +363,8 @@
+ extern BOOL client_surface_get_size( struct client_surface *surface, SIZE *virtual_size, SIZE *monitor_size );
+ extern void present_offscreen_client_surfaces( HWND toplevel );
+ extern void client_surface_recopy( struct client_surface *surface );
+-extern void client_surface_schedule_present( struct client_surface *surface, DWORD delay_ms );
+-extern DWORD client_surface_run_scheduled(void);
++extern void client_surface_schedule_present( struct client_surface *surface, DWORD delay_ms, BOOL final );
++extern void client_surface_copy_loop(void);
+ extern const WCHAR vkd3d_surface_prop[];
+ extern void use_window_client_surface( struct client_surface *surface, BOOL use );
+ extern struct client_surface *get_unused_client_surface( HWND hwnd, int format, BOOL raw );
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -403,7 +403,7 @@
+         added = TRUE;
+     }
+     pthread_mutex_unlock( &repaint_lock );
+-    if (added) client_surface_schedule_present( surface, 400 );
++    if (added) client_surface_schedule_present( surface, 400, FALSE );
+ }
+ 
+ static void client_surface_update_locked( struct client_surface *surface )
+@@ -579,78 +579,122 @@
+ /* Scheduled copies of offscreen client surfaces to their toplevel. Late copies (after a present completed, or
+  * after sparse presents) used to sleep inside the present call; DXVK presents every swapchain of a device from one
+  * thread, so each panel of an application with many swapchains waited for the previous panel's sleep. They are
+- * now queued with a due time and run by whichever thread gets there first: the next present on any thread, or a
+- * thread about to wait for messages (wait_message caps its timeout at the next due time). A posted internal
+- * message wakes the window's thread when the queue becomes non-empty. */
++ * now queued with a due time and run by a thread of their own, which ends when it had nothing to do for a while.
++ * The window's thread can't do it: it may be busy while another thread shows a preview or the progress, and it is of
++ * no use when the window belongs to another process. Chromium's GPU process draws into a window of the browser
++ * process, so each frame after a pause stayed one behind until the next one (Creative Cloud, the panels of Adobe
++ * extensions). */
+ 
+ /* One entry per surface with up to four due times: After Effects queues ~3 copies for each of ~40 panels in one
+  * layout change, and a flat list of copies filled up and dropped the newest ones, the ones most likely to show
+- * the final frame. A due time that does not fit is merged into the closest one (the later of the two wins). */
++ * the final frame. A due time that does not fit is merged into the closest one (the later of the two wins).
++ * The final copies are for a surface that came to rest: each present moves them. */
+ #define MAX_SCHEDULED_DUES 4
++#define FINAL_COPIES       2
++#define FINAL_COPY_DELAY   250          /* ms from one final copy to the next */
+ static pthread_mutex_t scheduled_lock = PTHREAD_MUTEX_INITIALIZER;
+ static struct
+ {
+     struct client_surface *surface;     /* holds a reference */
+     DWORD due[MAX_SCHEDULED_DUES];      /* NtGetTickCount() times */
+     unsigned int due_count;
++    DWORD final;                        /* time of the next final copy */
++    unsigned int final_count;           /* final copies that are left */
+ } scheduled_copies[128];
+ static LONG scheduled_count;            /* entries (surfaces) in scheduled_copies */
++static HANDLE copy_event;               /* wakes the thread that runs the copies */
++static BOOL copy_thread;                /* it is there, or about to start */
+ 
+-void client_surface_schedule_present( struct client_surface *surface, DWORD delay_ms )
++static void wake_copy_thread(void)
+ {
+-    DWORD due = NtGetTickCount() + delay_ms;
+-    HWND hwnd = surface->hwnd;
+-    BOOL wake = FALSE, queued = TRUE;
+-    LONG i;
++    BOOL start = FALSE;
+ 
+-    if (!hwnd) return;
+     pthread_mutex_lock( &scheduled_lock );
+-    for (i = 0; i < scheduled_count; i++) if (scheduled_copies[i].surface == surface) break;
+-    if (i < scheduled_count)
++    if (!copy_event && NtCreateEvent( &copy_event, EVENT_ALL_ACCESS, NULL, SynchronizationEvent, FALSE )) copy_event = 0;
++    if (copy_event && !copy_thread) start = copy_thread = TRUE;
++    pthread_mutex_unlock( &scheduled_lock );
++
++    if (start)
+     {
+-        unsigned int j, closest = 0;
+-        LONG best = MAXLONG;
++        void *ret_ptr;
++        ULONG ret_len;
++
++        TRACE( "starting a thread for the copies\n" );
++        if (!KeUserModeCallback( NtUserStartSurfaceThread, NULL, 0, &ret_ptr, &ret_len )) return;
++        WARN( "no thread for the copies\n" );
++        pthread_mutex_lock( &scheduled_lock );
++        copy_thread = FALSE;
++        pthread_mutex_unlock( &scheduled_lock );
++    }
++    else if (copy_event) NtSetEvent( copy_event, NULL );
++}
++
++void client_surface_schedule_present( struct client_surface *surface, DWORD delay_ms, BOOL final )
++{
++    DWORD due = NtGetTickCount() + delay_ms;
++    BOOL wake = TRUE, queued = TRUE;
++    LONG i, entry;
++    unsigned int j;
++
++    if (!surface->hwnd) return;
+ 
++    pthread_mutex_lock( &scheduled_lock );
++    /* the thread waits for the first copy in the queue: wake it for an earlier one only */
++    for (i = 0, entry = scheduled_count; i < scheduled_count; i++)
++    {
++        if (scheduled_copies[i].surface == surface) entry = i;
++        if (scheduled_copies[i].final_count && (LONG)(scheduled_copies[i].final - due) <= 0) wake = FALSE;
+         for (j = 0; j < scheduled_copies[i].due_count; j++)
+-        {
+-            LONG diff = (LONG)(scheduled_copies[i].due[j] - due);
+-            if (diff < 0) diff = -diff;
+-            if (diff < best) { best = diff; closest = j; }
+-        }
+-        if (best <= 2) ;  /* same copy already queued */
+-        else if (scheduled_copies[i].due_count < MAX_SCHEDULED_DUES)
+-            scheduled_copies[i].due[scheduled_copies[i].due_count++] = due;
+-        else if ((LONG)(due - scheduled_copies[i].due[closest]) > 0)
+-            scheduled_copies[i].due[closest] = due;
++            if ((LONG)(scheduled_copies[i].due[j] - due) <= 0) wake = FALSE;
+     }
+-    else if (scheduled_count < ARRAY_SIZE(scheduled_copies))
++    if (entry < ARRAY_SIZE(scheduled_copies))
+     {
+-        client_surface_add_ref( surface );
+-        scheduled_copies[i].surface = surface;
+-        scheduled_copies[i].due[0] = due;
+-        scheduled_copies[i].due_count = 1;
+-        wake = !scheduled_count;
+-        InterlockedExchange( &scheduled_count, scheduled_count + 1 );
++        if (entry == scheduled_count)
++        {
++            client_surface_add_ref( surface );
++            memset( &scheduled_copies[entry], 0, sizeof(scheduled_copies[entry]) );
++            scheduled_copies[entry].surface = surface;
++            scheduled_count++;
++        }
++        if (final)
++        {
++            scheduled_copies[entry].final = due;
++            scheduled_copies[entry].final_count = FINAL_COPIES;
++        }
++        else
++        {
++            unsigned int closest = 0;
++            LONG best = MAXLONG;
++
++            for (j = 0; j < scheduled_copies[entry].due_count; j++)
++            {
++                LONG diff = (LONG)(scheduled_copies[entry].due[j] - due);
++                if (diff < 0) diff = -diff;
++                if (diff < best) { best = diff; closest = j; }
++            }
++            if (best <= 2) ;  /* same copy already queued */
++            else if (scheduled_copies[entry].due_count < MAX_SCHEDULED_DUES)
++                scheduled_copies[entry].due[scheduled_copies[entry].due_count++] = due;
++            else if ((LONG)(due - scheduled_copies[entry].due[closest]) > 0)
++                scheduled_copies[entry].due[closest] = due;
++        }
+     }
+     else queued = FALSE;
+     pthread_mutex_unlock( &scheduled_lock );
+ 
+     if (!queued) WARN( "%s: too many surfaces with scheduled copies, dropping one\n", debugstr_client_surface( surface ) );
+-    TRACE( "%s due in %u ms%s\n", debugstr_client_surface( surface ), delay_ms, wake ? ", waking" : "" );
+-    if (wake) NtUserPostMessage( hwnd, WM_WINE_CLIENT_SURFACE_RECOPY, 0, 0 );
++    TRACE( "%s due in %u ms%s%s\n", debugstr_client_surface( surface ), delay_ms, final ? " if at rest" : "", wake ? ", waking" : "" );
++    if (queued && wake) wake_copy_thread();
+ }
+ 
+ /* runs the copies that are due (one copy per surface, however many of its due times passed); returns the ms
+  * until the next one, or INFINITE when none is queued */
+-DWORD client_surface_run_scheduled(void)
++static DWORD client_surface_run_scheduled(void)
+ {
+     struct client_surface *run[ARRAY_SIZE(scheduled_copies)], *done[ARRAY_SIZE(scheduled_copies)];
+     unsigned int run_count = 0, done_count = 0, i, j;
+-    DWORD now, next = INFINITE;
+-
+-    if (!ReadNoFence( &scheduled_count )) return INFINITE;
++    DWORD now = NtGetTickCount(), next = INFINITE;
+ 
+-    now = NtGetTickCount();
+     pthread_mutex_lock( &scheduled_lock );
+     for (i = 0; i < scheduled_count;)
+     {
+@@ -668,16 +712,26 @@
+             if ((DWORD)left < next) next = left;
+             j++;
+         }
++        if (scheduled_copies[i].final_count)
++        {
++            LONG left = (LONG)(scheduled_copies[i].final - now);
++            if (left <= 0)
++            {
++                due = TRUE;
++                scheduled_copies[i].final_count--;
++                scheduled_copies[i].final = now + (left = FINAL_COPY_DELAY);
++            }
++            if (scheduled_copies[i].final_count && (DWORD)left < next) next = left;
++        }
+         if (due)
+         {
+             client_surface_add_ref( scheduled_copies[i].surface );
+             run[run_count++] = scheduled_copies[i].surface;
+         }
+-        if (!scheduled_copies[i].due_count)
++        if (!scheduled_copies[i].due_count && !scheduled_copies[i].final_count)
+         {
+             done[done_count++] = scheduled_copies[i].surface;  /* the queue's reference */
+-            scheduled_copies[i] = scheduled_copies[scheduled_count - 1];
+-            InterlockedExchange( &scheduled_count, scheduled_count - 1 );
++            scheduled_copies[i] = scheduled_copies[--scheduled_count];
+             continue;
+         }
+         i++;
+@@ -693,6 +747,26 @@
+     return next;
+ }
+ 
++/* the thread that runs the copies */
++void client_surface_copy_loop(void)
++{
++    BOOL idle = FALSE;
++
++    while (!idle)
++    {
++        DWORD next = client_surface_run_scheduled();
++        LARGE_INTEGER timeout;
++
++        timeout.QuadPart = (LONGLONG)(next == INFINITE ? 5000 : next) * -10000;
++        if (NtWaitForSingleObject( copy_event, FALSE, &timeout ) != STATUS_TIMEOUT || next != INFINITE) continue;
++
++        pthread_mutex_lock( &scheduled_lock );
++        if (!scheduled_count) { copy_thread = FALSE; idle = TRUE; }
++        pthread_mutex_unlock( &scheduled_lock );
++    }
++    TRACE( "ends\n" );
++}
++
+ /* Re-copy offscreen client surfaces (Vulkan / OpenGL content presented into a child or
+  * layered window) to their toplevel. Their content is only copied at present time, so a
+  * later flush of the GDI window surface would otherwise overwrite it for good. */
+--- a/dlls/winex11.drv/init.c
++++ b/dlls/winex11.drv/init.c
+@@ -366,6 +366,9 @@
+ 
+ #ifdef SONAME_LIBXCOMPOSITE
+         if (usexcomposite) pXCompositeRedirectWindow( gdi_display, surface->window, CompositeRedirectManual );
++        /* the host Vulkan driver presents on another connection: the redirection gives the window a new pixmap, a
++         * first frame that arrives before it is lost */
++        XSync( gdi_display, False );
+ #endif
+     }
+ 
+--- a/dlls/wow64win/user.c
++++ b/dlls/wow64win/user.c
+@@ -1348,6 +1348,11 @@
+     return dispatch_callback( NtUserLoadDriver, arg, size );
+ }
+ 
++static NTSTATUS WINAPI wow64_NtUserStartSurfaceThread( void *arg, ULONG size )
++{
++    return dispatch_callback( NtUserStartSurfaceThread, arg, size );
++}
++
+ static NTSTATUS WINAPI wow64_NtUserLoadImage( void *arg, ULONG size )
+ {
+     struct load_image_params *params = arg;
+--- a/include/ntuser.h
++++ b/include/ntuser.h
+@@ -95,7 +95,8 @@
+     USER32_CALLBACK_ENTRY(DragDropLeave) \
+     USER32_CALLBACK_ENTRY(DragDropDrag) \
+     USER32_CALLBACK_ENTRY(DragDropDrop) \
+-    USER32_CALLBACK_ENTRY(DragDropPost)
++    USER32_CALLBACK_ENTRY(DragDropPost) \
++    USER32_CALLBACK_ENTRY(StartSurfaceThread)
+ 
+ enum
+ {
+@@ -653,7 +654,6 @@
+     WM_WINE_UPDATEWINDOWSTATE,
+     WM_WINE_TRACKMOUSEEVENT,
+     WM_WINE_SETPIXELFORMAT,
+-    WM_WINE_CLIENT_SURFACE_RECOPY,  /* run scheduled copies of offscreen client surfaces */
+     WM_WINE_FIRST_DRIVER_MSG = 0x80001000,  /* range of messages reserved for the USER driver */
+     WM_WINE_CLIPCURSOR = 0x80001ff0, /* internal driver notification messages */
+     WM_WINE_SETCURSOR,
+@@ -1088,6 +1088,8 @@
+     /* temporary exports */
+     NtUserExitingThread,
+     NtUserThreadDetach,
++    /* LinDobe's own */
++    NtUserCallNoParam_RunSurfaceCopies,
+ };
+ 
+ static inline HWND NtUserGetDesktopWindow(void)

@@ -560,6 +560,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
+- patches-deps/dxvk-3.1.1-use-the-new-size-when-a-swap-chain-is-resized.patch (2026-12-27): backport of upstream DXVK
+  3dbf33cb22, part of DXVK 3.2. ResizeBuffers gave the presenter the size from before. tests/misc/swapsize.c: the first
+  change of each window was wrong before, none after. The title of After Effects' Properties panel.
 - 0286 (2026-12-25): new; kernelbase version info maps the file with LOAD_LIBRARY_AS_DATAFILE instead of
   LOAD_LIBRARY_AS_IMAGE_RESOURCE, which relocated all of Photoshop.exe (266 MB) 144 times per star rating in Lightroom
   Classic. tests/misc/verinfo.c.
@@ -762,3 +765,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0355 (2026-12-27): new; the inside of etched lines (SS_ETCHEDHORZ, SS_ETCHEDVERT) gets the parent's brush, in comctl32 and
   user32. It's empty until a program makes the control larger. tests/misc/etched.c: 24 of 32 wrong before, none after. Wine's
   tests comctl32 button, static and misc, user32 static and dialog, uxtheme system with 0354 and 0355: the same as before.
+- 0356 (2026-12-27): new, on top of 0211; the copies of a frame that come after its present (the graphics card may still be
+  drawing it) are made by a thread of their own, no longer by the window's thread or the next present. tests/misc/lateframes.c
+  with another process, a busy window and a quick sequence: 114 of 200 wrong before, 0 of 1200 after, on KDE, GNOME, Sway,
+  Cinnamon and without a window manager. Creative Cloud's Apps page no longer needs Chromium's --disable-gpu-vsync. In native
+  Wayland mode, a window that another process draws still stays empty.
+- 0357 (2026-12-27): new; winex11 waits until the X server has the new size of a surface before the driver makes a swapchain for
+  it. tests/misc/swapsize.c with "busy": 4 to 5 of 100 wrong before, 0 of 400 after. After Effects' six workspaces, three rounds
+  each. Together with DXVK's fix for the size (below).

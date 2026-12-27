@@ -1,5 +1,6 @@
 """What the launcher puts right at a start: font paths from the Flatpak (bin/fonts.sh), a graphics card that Adobe turned
-off (bin/gpu-retry.sh), and no links into a runtime that Wine can write to (scripts/setup-prefix.sh)."""
+off (bin/gpu-retry.sh), an older build of DXVK (bin/dxvk.sh), and no links into a runtime that Wine can write to
+(scripts/setup-prefix.sh)."""
 import os, pathlib, subprocess, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -32,7 +33,8 @@ class Repairs(unittest.TestCase):
 
     def sh(self, command, **env):
         self.log.write_text('')
-        r = subprocess.run(['bash', '-euo', 'pipefail', '-c', 'source "$1/bin/fonts.sh"; source "$1/bin/gpu-retry.sh"\n'
+        r = subprocess.run(['bash', '-euo', 'pipefail', '-c',
+                            'for f in fonts gpu-retry dxvk; do source "$1/bin/$f.sh"; done\n'
                             'wine() { (IFS="|"; echo "$*") >> "$LOG"; }\n' + command, 'sh', str(ROOT)],
                            env=dict(os.environ, WINEPREFIX=str(self.prefix), LOG=str(self.log), **env),
                            capture_output=True, text=True, timeout=20)
@@ -85,6 +87,30 @@ class Repairs(unittest.TestCase):
         retry = lines.index('[ "$(aw_server_state)" = none ] && aw_retry_gpu')
         for step in ('follow_desktop_dpi', 'aw_follow_theme', 'aw_fix_flatpak_fonts', 'aw_pureraw_settings'):
             self.assertLess(retry, lines.index(step), step)
+
+    def test_dxvk_follows_the_package(self):
+        source, home = self.prefix / 'source', self.prefix / 'home'
+        package, windows = source / 'lib/adobewine-gpu/x64', self.prefix / 'drive_c/windows/system32'
+        package.mkdir(parents=True); windows.mkdir()
+        mine = lambda text, version='v3.1.1+': f'MZ\0{version}\0v14.0.0\0DXVK_SWAPCHAIN_LIMIT\0{text}'.encode()
+        def start():
+            out, _ = self.sh('true && aw_follow_dxvk; echo on', LINDOBE_SRC=str(source), LINDOBE_HOME=str(home))
+            self.assertEqual(sorted(f.name for f in windows.iterdir()), ['d3d11.dll', 'dxgi.dll'])
+            return (windows / 'd3d11.dll').read_bytes(), out
+        (windows / 'dxgi.dll').write_bytes(b'MZ\0v3.1.1\0v14.0.0\0')
+        old = windows / 'd3d11.dll'
+        for text in (mine('old'), b'MZ\0v3.1.1\0somebody else\'s DXVK'):    # a package without the file
+            old.write_bytes(text); self.assertEqual(start(), (text, 'on\n'))
+        (package / 'd3d11.dll').write_bytes(mine('new'))
+        self.assertEqual(start(), (text, 'on\n'))                          # somebody else's stays
+        old.write_bytes(mine('old')); found, out = start()
+        self.assertEqual(found, mine('new')); self.assertIn('Renewed', out)
+        self.assertEqual(start(), (mine('new'), 'on\n'))                   # nothing to do any more
+        (package / 'd3d11.dll').write_bytes(mine('newer', 'v3.2.1+'))      # needs its own dxgi.dll: setup's work
+        self.assertEqual(start(), (mine('new'), 'on\n'))
+        built = home / 'deps/adobewine-gpu/x64'; built.mkdir(parents=True)  # one that the user built with the script
+        (built / 'd3d11.dll').write_bytes(mine('built')); (built / 'd3d12core.dll').touch()
+        self.assertEqual(start()[0], mine('built'))
 
     def test_no_links_into_a_writable_runtime(self):
         line = [l for l in (ROOT / 'scripts/setup-prefix.sh').read_text().splitlines() if l.startswith('if [ "${LINDOBE_LINK_DLLS')]

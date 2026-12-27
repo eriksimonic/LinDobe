@@ -1,0 +1,24 @@
+winex11.drv: Have the new size of a surface at the X server before its swapchain is made.
+
+Wine changes the size of a child window's surface on its own connection to the X server, and the Vulkan driver reads it on
+another one. A swapchain is at least as large as the window, so one that was made while the old size was still valid got the
+larger one of both widths and of both heights. The program drew its picture for the new size, the rest stayed black, and the copy
+squeezed both into the window: After Effects' composition and its timeline after a change of the workspace.
+
+Test: tests/misc/swapsize.c and swapsize.py with "busy": 4 to 5 of 100 changes were wrong, now 0 of 400 are.
+
+--- a/dlls/winex11.drv/init.c
++++ b/dlls/winex11.drv/init.c
+@@ -315,7 +315,11 @@
+     TRACE( "client window %p/%lx, requesting position %d,%d size %d,%d mask %#x\n", hwnd,
+            surface->window, changes.x, changes.y, changes.width, changes.height, mask );
+     XConfigureWindow( gdi_display, surface->window, mask, &changes );
+-    XFlush( gdi_display );  /* the host Vulkan driver may read the size on another connection */
++    /* The host Vulkan driver reads the size on a connection of its own. The new size has to be at the X server by
++     * then: a swapchain is never smaller than the window, so one made while the old size was still valid got the old
++     * width and the new height, and its picture was squeezed with a black strip beside it. */
++    if (mask & (CWWidth | CWHeight)) XSync( gdi_display, False );
++    else XFlush( gdi_display );
+ }
+ 
+ static void client_surface_update_offscreen( HWND hwnd, struct x11drv_client_surface *surface )
