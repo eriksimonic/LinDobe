@@ -87,6 +87,10 @@ else:
     assert app.launch_uris([sys.argv[2]], None)
 '''
 
+# How Photoshop's preset files begin
+PRESETS = {'abr': b'\0\x06\0\x028BIMsamp', 'atn': b'\0\0\0\x10\0\0\0\x0f', 'asl': b'\0\x028BSL\0\x03',
+           'grd': b'8BGR\0\x05', 'csh': b'cush\0\0\0\x02', 'pat': b'8BPT\0\x01'}
+
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
@@ -456,6 +460,10 @@ class LauncherTests(unittest.TestCase):
                 path = self.root / f"Client's project & review.{suffix}"
                 path.write_bytes(b'<?xml version="1.0"?><project/>')
                 files[path] = command
+        for suffix, contents in PRESETS.items():
+            path = self.root / f"Client's brushes & more.{suffix}"
+            path.write_bytes(contents)
+            files[path] = 'photoshop'
         return files
 
     def test_native_formats_are_recognized_and_associated_with_installed_apps(self):
@@ -471,6 +479,70 @@ class LauncherTests(unittest.TestCase):
                 self.assertNotIn(mime, ('text/plain', 'application/xml', 'application/octet-stream'))
                 self.assertEqual(handler, f'lindobe-{files[path]}.desktop')
         self.assertFalse((Path(self.env['XDG_CONFIG_HOME']) / 'mimeapps.list').exists())
+
+    def test_other_files_with_a_presets_name_stay_what_they_are(self):
+        self.install_native_apps({'photoshop'})
+        self.env['XDG_DATA_DIRS'] = '/usr/share'   # the desktop's own types
+        others = {'aliases.csh': b'alias ls ls -F\n', 'run.csh': b'#!/bin/csh\necho hi\n', 'table.asl': b'DefinitionBlock ("x")\n',
+                  'gimp.pat': b'\0\0\0\x1c\0\0\0\x01\0\0\0\x08\0\0\0\x08\0\0\0\x01GPATtest\0' + bytes(64),
+                  'map.grd': b'DSBB' + bytes(40)}
+        for name, contents in others.items(): (self.root / name).write_bytes(contents)
+        for name, contents in PRESETS.items(): (self.root / f'mine.{name}').write_bytes(contents)
+        for path, (mime, _) in zip(others, json.loads(self.gio('files', *(self.root / name for name in others)).stdout)):
+            with self.subTest(file=path): self.assertNotEqual(mime, 'application/x-photoshop-preset')
+        mine = [self.root / f'mine.{name}' for name in PRESETS]
+        for path, (mime, handler) in zip(mine, json.loads(self.gio('files', *mine).stdout)):
+            with self.subTest(file=path.name):
+                self.assertEqual((mime, handler), ('application/x-photoshop-preset', 'lindobe-photoshop.desktop'))
+
+    def test_plugin_packages_open_with_the_plugin_command(self):
+        self.install_native_apps(set())
+        for name in ("Client's panel & more.ccx", 'Bodymovin (1).ZXP'):
+            package = self.root / name
+            package.write_bytes(b'PK\x03\x04')
+            self.assertEqual(json.loads(self.gio('files', package).stdout)[0],
+                             ['application/x-adobe-plugin', 'lindobe-plugin.desktop'])
+            self.gio('launch-file', package)
+            command = ['-B', str(self.source / 'scripts/plugin.py'), str(package)]
+            deadline = time.monotonic() + 5
+            while command not in [call[1] for call in self.calls('python3')] and time.monotonic() < deadline: time.sleep(0.02)
+            self.assertIn(command, [call[1] for call in self.calls('python3')])
+        self.assertEqual(self.launches(), [])   # plugin.py starts what it needs
+        self.assertIn('NoDisplay=true', (self.apps / 'lindobe-plugin.desktop').read_text())
+
+    def test_an_update_brings_new_file_types_and_leaves_changes_alone(self):
+        self.install_native_apps({'photoshop', 'aftereffects'})
+        types = self.data / 'mime/packages/lindobe.xml'
+        plugin, photoshop = self.apps / 'lindobe-plugin.desktop', self.apps / 'lindobe-photoshop.desktop'
+        full = types.read_text()
+        def before_the_update():
+            types.write_text(full.replace('application/x-photoshop-preset', 'application/x-old').replace('application/x-adobe-plugin', 'application/x-older'))
+        before_the_update()
+        plugin.unlink()
+        (self.apps / 'lindobe-animate.desktop').unlink()             # the user took it out of the menu
+        photoshop.write_text('[Desktop Entry]\nType=Application\nName=My Photoshop\nExec=env MY=1 photoshop %F\nMimeType=image/tiff\n')
+        def start():
+            self.run_script('bin/lindobe', 'premiere')
+            deadline = time.monotonic() + 5
+            while types.read_text() != full and time.monotonic() < deadline: time.sleep(0.02)
+            time.sleep(0.5)
+        start()
+        self.assertEqual(types.read_text(), full)
+        self.assertEqual(photoshop.read_text(), '[Desktop Entry]\nType=Application\nName=My Photoshop\nExec=env MY=1 photoshop %F\n'
+                                                'MimeType=image/tiff;application/x-photoshop-preset;\n')
+        self.assertTrue(plugin.exists())
+        self.assertFalse((self.apps / 'lindobe-animate.desktop').exists())
+        plugin.unlink()                                              # taken out as well: it stays out
+        start()
+        self.assertFalse(plugin.exists())
+        # another LinDobe's entries, and no entries at all
+        before_the_update()
+        old = types.read_text()
+        off = self.apps / 'lindobe-off.desktop'
+        off.write_text(off.read_text().replace('Exec=', 'Exec=/elsewhere'))
+        self.run_script('bin/lindobe', 'premiere')
+        time.sleep(0.5)
+        self.assertEqual(types.read_text(), old)
 
     def test_file_manager_dispatch_preserves_project_path(self):
         files = self.native_files()

@@ -27,7 +27,7 @@ class Sandbox(unittest.TestCase):
         """Every app and every command that runs Wine needs the sandbox, the others and typing errors don't."""
         apps = [line.split('|')[0] for line in (ROOT / 'config' / 'apps.txt').read_text().splitlines() if line.strip()]
         self.assertIn('photoshop', apps)
-        yes = apps + ['run', 'pipe', 'winecfg', 'regedit', 'drives', 'theme', 'files', 'off']
+        yes = apps + ['run', 'pipe', 'winecfg', 'regedit', 'drives', 'theme', 'files', 'plugin', 'off']
         no = ['', '-h', '--help', 'help', 'version', '--version', '-V', 'setup', 'launchers', 'report', 'update', 'mcp',
               'shell', 'fix-signin', 'photoshp', 'photo.hop', 'Adobe Photoshop 2027']
         for name in yes + no:

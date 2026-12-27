@@ -67,6 +67,8 @@ build() {
   x86_64-w64-mingw32-gcc -O2 -o winclose.exe tools/winclose/winclose.c
   x86_64-w64-mingw32-gcc -O2 -municode -o winlook.exe tools/mcp/winlook.c -lgdi32
   x86_64-w64-mingw32-gcc -O2 -o d3d12fl.exe tools/d3d12fl/d3d12fl.c
+  x86_64-w64-mingw32-windres -I tools/ask tools/ask/ask.rc ask-manifest.o
+  x86_64-w64-mingw32-gcc -O2 -mwindows -o ask.exe tools/ask/ask.c ask-manifest.o -lcomctl32
 }
 
 package() {
@@ -75,7 +77,7 @@ package() {
   cd "$srcdir/LinDobe-${pkgver}"
   install -d "$pkgdir/opt/lindobe/lib"
   cp -r bin config scripts shims tools patches docs README.md LICENSE VERSION "$pkgdir/opt/lindobe/"
-  install -m644 d3d12.dll winclose.exe winlook.exe d3d12fl.exe "$pkgdir/opt/lindobe/lib/"
+  install -m644 d3d12.dll winclose.exe winlook.exe d3d12fl.exe ask.exe "$pkgdir/opt/lindobe/lib/"
   # After Effects' composition viewers: patched vkd3d-proton and CUDA bridge (patches-deps), built with
   # the Wine just installed (winegcc); setup-prefix.sh installs them from lib/adobewine-gpu.
   # makepkg's host CFLAGS/LDFLAGS would leak into the MinGW cross build.

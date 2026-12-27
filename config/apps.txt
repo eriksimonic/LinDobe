@@ -1,4 +1,4 @@
-photoshop|Adobe Photoshop|Adobe Photoshop {year}|Photoshop.exe|Graphics;2DGraphics;RasterGraphics;|image/vnd.adobe.photoshop;image/png;image/jpeg;image/tiff;
+photoshop|Adobe Photoshop|Adobe Photoshop {year}|Photoshop.exe|Graphics;2DGraphics;RasterGraphics;|image/vnd.adobe.photoshop;image/png;image/jpeg;image/tiff;application/x-photoshop-preset;
 illustrator|Adobe Illustrator|Adobe Illustrator {year}|Support Files/Contents/Windows/Illustrator.exe|Graphics;2DGraphics;VectorGraphics;|application/illustrator;application/postscript;image/svg+xml;application/pdf;
 premiere|Adobe Premiere Pro|Adobe Premiere Pro {year}|Adobe Premiere Pro.exe|AudioVideo;Video;AudioVideoEditing;|application/x-premiere;
 audition|Adobe Audition|Adobe Audition {year}|Adobe Audition.exe|AudioVideo;Audio;AudioVideoEditing;|audio/x-wav;audio/wav;audio/mpeg;audio/flac;application/x-audition;
