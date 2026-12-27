@@ -13,8 +13,8 @@ Problems in Wine itself go to WineHQ; problems in Adobe software go to Adobe.
 
 - It stores nothing outside `~/.local/share/lindobe`, `~/.config/lindobe` and the
   desktop menu entries you ask for.
-- It downloads only Wine, DXVK, vkd3d-proton, nvidia-libs, OpenCL headers, wine-gecko
-  and wine-mono, from their official locations, with pinned versions and checksums where
+- It downloads only Wine, DXVK, vkd3d-proton, nvidia-libs, OpenCL headers, wine-gecko,
+  wine-mono and, for older Intel graphics, Intel's OpenCL driver, from their official locations, with pinned versions and checksums where
   the upstream provides fixed release files.
 - Once a day the LinDobe window asks GitHub's API for LinDobe's newest release (a plain request, nothing about
   you or your computer is in it; `LINDOBE_UPDATE_CHECK=0` turns it off). An update is installed only after you

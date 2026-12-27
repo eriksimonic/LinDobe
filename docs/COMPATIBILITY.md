@@ -52,13 +52,14 @@ H.264/HEVC) work through nvidia-libs.
 | AMD before Vega: RX 400/500 and older (RADV) | Photoshop should work, After Effects on the processor and without Advanced 3D. **Premiere 2027 and Media Encoder 2027 can't start** | AMD's OpenCL driver for Linux leaves these cards out |
 | Intel Iris Xe (ANV) | **works (tested)** | Photoshop most-used 30/30, same results as NVIDIA. Premiere renders on the GPU with OpenCL (needs Intel's OpenCL driver; patches 0128, 0178-0179 and the DXVK counter), real-click tests 7/7. After Effects 2027 offers Advanced 3D and draws it (0178-0179, from Neutron). No Quick Sync through Wine |
 | Intel Arc (ANV) | untested | The same Premiere path should apply, Adobe's check accepts Arc A and B |
-| Intel UHD, 8th to 10th generation (ANV) | untested | Premiere and Media Encoder need Intel's OpenCL driver in its version 24.35 ("legacy"); the one in the Flatpak is for the 11th generation and newer |
+| Intel HD, UHD and Iris, 5th to 10th generation (ANV) | untested | Intel's current OpenCL driver leaves these chips out, so `lindobe setup` fetches the older one (24.35). Adobe wants at least 20 execution units here: HD and UHD 520, 530, 620 and 630 have 23 or 24, the smaller 510 and 610 have 12. Slow for video, but it should start. **If you have one, please tell us how it goes** |
 | Hybrid Intel/AMD + NVIDIA | **works (tested)** | LinDobe enables PRIME offload automatically |
 
 What we could check without these cards: Adobe's own graphics check accepts an RX 7900 XTX, an RX 9070 XT, a Radeon 780M and the
 Steam Deck's chip by their numbers, and eleven of Intel's from Coffee Lake to Panther Lake and Arc. 599 OpenCL programs that
 Premiere's check, After Effects and Photoshop 2027 gave us compile with AMD's drivers 7.2.4 and 10.2 for 19 chips, from Vega to
-RDNA 4. How they run there, only a real card can tell.
+RDNA 4. How they run there, only a real card can tell. For Intel, 280 programs of After Effects compile for 13 generations, from
+Broadwell to Panther Lake, and Premiere 2027 opens a project with Intel's older driver while that pretends to have a UHD 620.
 
 ## Community reports
 

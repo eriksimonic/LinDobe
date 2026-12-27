@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Premiere and Media Encoder say what they are missing.** On AMD and Intel graphics without the OpenCL driver of the card's maker, the 2027 versions show "No graphics processor suitable for GPU-accelerated rendering was found" and only "Exit". LinDobe now names the package to install, also in a notification when you start them from the menu. The Flatpak has these drivers inside.
+- **Laptops with Intel graphics of the 5th to 10th generation** (2015 to 2020, for example UHD 620) can start Premiere and Media Encoder 2027. Intel's current OpenCL driver leaves these chips out, so `lindobe setup` fetches the older one from Intel on such a computer, 150 MB; LinDobe's window does it by itself after the update. Adobe also didn't recognize the chips from before 2018, which was a gap in our DXVK. Tested without such a laptop, with Intel's driver pretending to have a UHD 620: if you have one, please tell us how it goes.
 - **No more scraps of text in Lightroom Classic's Preferences.** After a change of the page, bits of the previous one stayed beside and below the titles of the frames and in the separator lines (patches 0354 and 0355).
 
 ## 0.9.2 - 2026-12-27

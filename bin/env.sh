@@ -75,6 +75,12 @@ fi
 if [ -e /.flatpak-info ] && [ -z "${OCL_ICD_VENDORS:-}${OCL_ICD_FILENAMES:-}" ] && [ -d /app/etc/OpenCL/vendors ]; then
   export OCL_ICD_VENDORS=/app/etc/OpenCL/vendors
 fi
+# Intel graphics of the 5th to 10th generation: Intel's current OpenCL driver leaves them out. On such a computer `lindobe setup`
+# has fetched the older one (scripts/fetch-intel-opencl.sh); it works beside the current one.
+if [ -f "$LINDOBE_HOME/deps/intel-opencl/libigdrcl_legacy1.so" ] && [ -z "${OCL_ICD_FILENAMES:-}" ]; then
+  export OCL_ICD_FILENAMES="$LINDOBE_HOME/deps/intel-opencl/libigdrcl_legacy1.so"
+  export LD_LIBRARY_PATH="$LINDOBE_HOME/deps/intel-opencl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 # Wine's Wayland driver (opt-in): on an in-between desktop scale (125%, 140%, 175%), draw windows at the next 50%
 # step and let the compositor scale them down, as macOS does (patch 0257; LogPixels follows, see bin/desktop-dpi.sh).
 # Set WINE_WAYLAND_SCALE_UP=0 to draw at the desktop's own scale. No effect with the X11 driver (the default).

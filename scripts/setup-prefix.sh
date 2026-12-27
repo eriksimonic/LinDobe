@@ -35,6 +35,12 @@ done
 for t in winetricks cabextract; do command -v $t >/dev/null || { echo "$t is required (install it from your distribution)" >&2; exit 1; }; done
 DEPS="$LINDOBE_HOME/deps"
 ls -d "$DEPS"/dxvk-*/ >/dev/null 2>&1 || "$LINDOBE_SRC/scripts/fetch-deps.sh"
+# Premiere and Media Encoder need the graphics maker's OpenCL driver; Intel's current one leaves out its older chips.
+if chip=$(python3 -B "$LINDOBE_SRC/scripts/gpu-info.py" older-intel 2>/dev/null) && [ -n "$chip" ]; then
+  echo "Intel graphics ($chip): fetching Intel's OpenCL driver for older chips, about 150 MB"
+  "$LINDOBE_SRC/scripts/fetch-intel-opencl.sh" ||
+    echo "note: Intel's OpenCL driver could not be fetched; without it Premiere and Media Encoder don't start. Run setup again later." >&2
+fi
 SYS="$WINEPREFIX/drive_c/windows/system32"
 SYS32="$WINEPREFIX/drive_c/windows/syswow64"
 
