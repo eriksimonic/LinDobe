@@ -180,6 +180,7 @@ modules:
           - ../../patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch
           - ../../patches-deps/dxvk-3.1.1-device-lost-wake-waiters.patch
           - ../../patches-deps/dxvk-3.1.1-thread-handle-protect-and-join-without-throw.patch
+          - ../../patches-deps/dxvk-3.1.1-use-the-new-size-when-a-swap-chain-is-resized.patch
         dest: deps/src/dxvk-adobewine
       - type: git
         url: https://github.com/SveSop/nvcuda.git

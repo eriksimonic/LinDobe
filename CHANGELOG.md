@@ -4,6 +4,9 @@
 
 - **Premiere and Media Encoder say what they are missing.** On AMD and Intel graphics without the OpenCL driver of the card's maker, the 2027 versions show "No graphics processor suitable for GPU-accelerated rendering was found" and only "Exit". LinDobe now names the package to install, also in a notification when you start them from the menu. The Flatpak has these drivers inside.
 - **Laptops with Intel graphics of the 5th to 10th generation** (2015 to 2020, for example UHD 620) can start Premiere and Media Encoder 2027. Intel's current OpenCL driver leaves these chips out, so `lindobe setup` fetches the older one from Intel on such a computer, 150 MB; LinDobe's window does it by itself after the update. Adobe also didn't recognize the chips from before 2018, which was a gap in our DXVK. Tested without such a laptop, with Intel's driver pretending to have a UHD 620: if you have one, please tell us how it goes.
+- **Pictures are up to date at once.** Panels of extensions and Creative Cloud's pages often showed the state before your last click until you moved the mouse. The same happened to previews while an app was busy, and to the last picture of a quick sequence (patch 0356).
+- **After Effects' panels fill their place after a change of the workspace.** Some were squeezed beside a black strip until something in them changed, and the title of the Properties panel could be a row of bars (patch 0357 and a fix from DXVK 3.2).
+- **Fixes in LinDobe's DXVK also reach you when you start the apps from the menu.** This file lies in your prefix, and after an update only LinDobe's window and `lindobe setup` renewed it. Now the start of an app does it, too. A DXVK that you installed yourself stays.
 - **No more scraps of text in Lightroom Classic's Preferences.** After a change of the page, bits of the previous one stayed beside and below the titles of the frames and in the separator lines (patches 0354 and 0355).
 
 ## 0.9.2 - 2026-12-27

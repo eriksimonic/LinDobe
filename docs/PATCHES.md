@@ -312,8 +312,12 @@ to WineHQ; help with that is very welcome.
 | 0353 | win32u | The buttons in the title bar have the colour of the title: black in the light look, where they were hardly visible, and dimmed in inactive windows |
 | 0354 | comctl32 | No scraps of the previous page around the titles of frames in Lightroom Classic's Preferences; the frame's line leaves a small gap around the title |
 | 0355 | comctl32, user32 | Separator lines in Lightroom Classic's Preferences no longer show scraps of the previous page |
+| 0356 | win32u, winex11, user32, wow64win | A picture drawn by the graphics card is on the screen at once, also when another process draws it, when the program is busy, and at the end of a quick sequence. Panels of extensions and Creative Cloud's pages showed the state before until the next change |
+| 0357 | winex11 | After Effects' panels are no longer squeezed, with a black strip beside them, after a change of the workspace |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
+
+DXVK (patches-deps): `dxvk-3.1.1-use-the-new-size-when-a-swap-chain-is-resized.patch` backports upstream DXVK 3dbf33cb22, part of DXVK 3.2. The first picture after a change of a swap chain's size was drawn at the old size, so the title of After Effects' Properties panel was a row of vertical bars. Test: tests/misc/swapsize.c.
 
 DXVK (patches-deps): `dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch` runs pending clears before a swap chain's image is shown. Upstream DXVK 3.1.1 kept every resized swap-chain image alive (1.8 GB after 400 resizes) and lost a clear made right before Present. Test: tests/misc/resizeleak.c.
 

@@ -1,0 +1,30 @@
+Backport of DXVK 3dbf33cb22, which is part of DXVK 3.2.
+
+ResizeBuffers told the presenter the size from before, so after the first change of a swap chain's size the next picture went into
+an image of the old size. Programs that draw all the time replace it with the next frame. A panel that draws once keeps it: the
+title of After Effects' Properties panel became a row of vertical bars that way.
+
+Test: tests/misc/swapsize.c and swapsize.py. The first change of a window's size was always wrong, now none of 60 is.
+
+From 3dbf33cb2205dd0d573cbc7a65e3855d97a4800b Mon Sep 17 00:00:00 2001
+From: ficool2 <34815548+ficool2@users.noreply.github.com>
+Date: Fri, 25 Sep 2026 12:21:32 +0100
+Subject: [PATCH] [d3d11] Fix incorrect swapchain resize dimensions
+
+---
+ src/d3d11/d3d11_swapchain.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
+index d61d447f9e3..6060a3e0f7a 100644
+--- a/src/d3d11/d3d11_swapchain.cpp
++++ b/src/d3d11/d3d11_swapchain.cpp
+@@ -184,7 +184,7 @@ namespace dxvk {
+       m_presenter->setSurfaceFormat(GetSurfaceFormat(pDesc->Format));
+ 
+     if (m_desc.Width != pDesc->Width || m_desc.Height != pDesc->Height)
+-      m_presenter->setSurfaceExtent({ m_desc.Width, m_desc.Height });
++      m_presenter->setSurfaceExtent({ pDesc->Width, pDesc->Height });
+ 
+     m_desc = *pDesc;
+     CreateBackBuffers();

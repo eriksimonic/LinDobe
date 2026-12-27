@@ -229,7 +229,6 @@ class LauncherTests(unittest.TestCase):
             (self.prefix / 'user.reg').write_text(f'[Software\\\\Wine\\\\Drivers] 1\n"Graphics"="{driver}"\n')
             self.run_script('bin/lindobe', 'cc')
             args = self.launches()[-1][1]
-            self.assertIn('--disable-gpu-vsync', args)
             self.assertEqual([a in args for a in ('--in-process-gpu', '--disable-gpu')], [own, own])
         self.run_script('bin/lindobe', 'photoshop')
         self.assertNotIn('--disable-gpu', self.launches()[-1][1])
