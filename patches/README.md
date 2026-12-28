@@ -804,3 +804,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0363 (2026-12-27): new; PeekMessage( PM_NOREMOVE ) reports a DDE message that can't be unpacked instead of looking for the next
   one: it stayed in the queue and was found again and again. One empty WM_DDE_EXECUTE was enough to hang a program. Found while
   looking for other loops of the kind of 0362. tests/misc/peekgone.c, "dde".
+- 0365 (2026-12-28): new, follow-up to 0331; winewayland exports its toplevels with xdg-foreign and comdlg32 passes the handle to the
+  portal as wayland:HANDLE. The handle is in the name of a window property (__wine_wayland_handle:...), which the server frees with
+  the window. tests/misc/hostdlg.c with GTK's portal: a click on the owner covered the dialog before, on GNOME 50, and doesn't now,
+  nor on COSMIC 1.12. xdg-desktop-portal-cosmic doesn't use the parent. Wine's tests filedlg and itemdlg: no failures.
